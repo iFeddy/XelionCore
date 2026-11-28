@@ -136,11 +136,22 @@ func TestRuntime2_PassiveSkillBonuses(t *testing.T) {
 		t.Errorf("sin arma no debería aplicar Sword1 mastery (got flat=%d rate=%d)", unarmed.WeaponFlatPlus, unarmed.WeaponRatePermille)
 	}
 
-	// Con espada 1H equipada -> max(3,7)=7 plano + 100 permille (+10%)
+	// Con espada 1H equipada -> debe coincidir con el máximo de las pasivas aprendidas (IDs 0, 9, 10) en PassiveSkill.shn
 	player.Char.Equips = map[byte]uint16{10: swordID}
 	armed := ds.SkillCatalog.ComputePassiveBonuses(player)
-	if armed.WeaponFlatPlus != 7 || armed.WeaponRatePermille != 100 {
-		t.Errorf("con espada 1H esperado flat=7 rate=100, got flat=%d rate=%d", armed.WeaponFlatPlus, armed.WeaponRatePermille)
+	expFlat, expRate := 0, 0
+	for _, pid := range []uint16{0, 9, 10} {
+		if ps := ds.SkillCatalog.PassivesByID[pid]; ps != nil {
+			if ps.MstPl[1] > expFlat {
+				expFlat = ps.MstPl[1]
+			}
+			if ps.MstRt[1] > expRate {
+				expRate = ps.MstRt[1]
+			}
+		}
+	}
+	if armed.WeaponFlatPlus != expFlat || armed.WeaponRatePermille != expRate || expRate == 0 {
+		t.Errorf("con espada 1H esperado flat=%d rate=%d, got flat=%d rate=%d", expFlat, expRate, armed.WeaponFlatPlus, armed.WeaponRatePermille)
 	}
 }
 
