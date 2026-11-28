@@ -2802,12 +2802,163 @@ func (h *Handler) broadcastUnequipAppearance(player *ZonePlayer, equipSlot byte)
 	player.CurrentMap.Broadcast(pw, 0)
 }
 
-// handleItemReloc implementa sp_NC_ITEM_RELOC_REQ (0x300B) y gds_NC_ITEMDB_RELOCSUC_ACK / EXCHANGESUC_ACK (Zone.exe VA 0x533070 / 0x533350):
-//   - Lee from (ITEM_INVEN uint16) y to (ITEM_INVEN uint16)
-//   - Si el destino está vacío: mueve el ítem (RelocateItem), envía 0x3001/0x3002 para origen (vacío) y destino (ocupado)
-//   - Si el destino tiene un ítem del mismo ID y apilable (< MaxLot): combina stacks
-//   - Si el destino tiene otro ítem: intercambia posiciones (ExchangeItem)
-//   - Envía PROTO_NC_ITEM_RELOC_ACK (0x300C) con err = 0x0241 (577)
+// checkItemStateMask valida el bitmask oficial de estado de jugador de Zone.exe ((1 << exeState) & mask).
+// Mapea Go State 0/1/2 -> exe state 2 (Normal/InGame), 3 -> Dead, 4 -> Resting, 5 -> Vendor, 6 -> Booth/Mount.
+func checkItemStateMask(p *ZonePlayer, mask uint8) bool {
+	if p == nil {
+		return false
+	}
+	exeState := p.State
+	if exeState == 0 || exeState == 1 {
+		exeState = 2
+	}
+	if exeState >= 8 {
+		return false
+	}
+	return ((uint8(1) << exeState) & mask) != 0
+}
+
+func bagMaxSlots(box uint8) int16 {
+	switch box {
+	case 8:
+		return 32
+	case 9:
+		return 96
+	case 6:
+		return 576 // 16 páginas * 36 slots (so_accountstoragefill 0x44C530)
+	case 4:
+		return 144
+	case 0, 2, 3, 13, 14, 15, 16:
+		return 256
+	default:
+		return 0
+	}
+}
+
+func isRelocFromBox(box uint8) bool {
+	switch box {
+	case 0, 2, 3, 4, 6, 9, 13, 14, 15, 16:
+		return true
+	default:
+		return false
+	}
+}
+
+func isRelocToBox(box uint8) bool {
+	switch box {
+	case 0, 3, 6, 9, 13, 14, 16:
+		return true
+	default:
+		return false
+	}
+}
+
+func isSplitFromBox(box uint8) bool {
+	switch box {
+	case 0, 4, 6, 9:
+		return true
+	default:
+		return false
+	}
+}
+
+func isSplitToBox(box uint8) bool {
+	switch box {
+	case 0, 6, 9:
+		return true
+	default:
+		return false
+	}
+}
+
+func isDropAllowedBox(box uint8) bool {
+	switch box {
+	case 3, 8, 9, 13, 14, 16:
+		return true
+	default:
+		return false
+	}
+}
+
+func (h *Handler) canRelocBetweenBoxes(it *database.Item, fromBox, toBox uint8) bool {
+	if it == nil || fromBox == toBox {
+		return true
+	}
+	if toBox == 6 || toBox == 4 {
+		rule := h.getBelongRule(it.ItemID)
+		if rule.NoStorage || h.isItemBound(it) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h *Handler) findFreeInvenSlotExcluding(charID int, exclude int16) (int16, bool) {
+	if h.charRepo == nil {
+		return 0, false
+	}
+	items, err := h.charRepo.GetCharacterItems(charID)
+	if err != nil {
+		return 0, false
+	}
+	used := make(map[int16]bool)
+	for _, it := range items {
+		if it.StorageType == 9 {
+			used[it.Storage] = true
+		}
+	}
+	for slot := int16(0); slot < 96; slot++ {
+		if slot == exclude {
+			continue
+		}
+		if !used[slot] {
+			return slot, true
+		}
+	}
+	return 0, false
+}
+
+// sp_ArrangeInven_nClassifyGrade (Zone.exe VA 0x00560DF0..0x00560E58)
+func classifyArrangeGrade(grade uint32) uint8 {
+	switch grade {
+	case 0:
+		return 7
+	case 1:
+		return 6
+	case 2:
+		return 5
+	case 3:
+		return 3
+	case 4:
+		return 0
+	case 5:
+		return 4
+	case 6:
+		return 2
+	case 7:
+		return 1
+	default:
+		return 7
+	}
+}
+
+// sp_Send_NC_ITEM_SOMEONEPICK_CMD (Zone.exe VA 0x0052F0E0..0x0052F1A9)
+func (h *Handler) broadcastSomeonePick(player *ZonePlayer, itemID uint16, lot uint32) {
+	if player == nil || player.Char == nil || player.CurrentMap == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SOMEONEPICK_CMD)
+	pw.WriteString(player.Char.Name, 20)
+	pw.WriteUint16(itemID)
+	pw.WriteUint32(lot)
+	player.CurrentMap.Broadcast(pw, 0)
+}
+
+// handleItemReloc implementa sp_NC_ITEM_RELOC_REQ (0x300B, VA 0x00537170) y sp_ItemReloc (VA 0x00536780):
+//   - Valida bitmask 0x56, tablas de cajas permitidas (Box 8 prohibido -> 0x0243, TO Box 4 -> 0x0246),
+//     bounds -> 0x0244, origen vacío -> 0x0245, iba_CanInvenReloc -> 0x024A.
+//   - Fusiona stacks en todas las cajas válidas o intercambia/mueve.
+//   - Envía PROTO_NC_ITEM_RELOC_ACK (0x300C) con err = 0x0241 en éxito.
 func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -2823,47 +2974,70 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
+	sendRelocErr := func(code uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
+		ack.WriteUint16(code)
+		_ = client.SendPacket(ack)
+	}
+
 	fromBox := uint8(fromLoc >> 10)
 	fromSlot := int16(fromLoc & 0x03FF)
 	toBox := uint8(toLoc >> 10)
 	toSlot := int16(toLoc & 0x03FF)
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-		ack.WriteUint16(0x0242)
-		_ = client.SendPacket(ack)
+	// sp_NC_ITEM_RELOC_REQ (0x005371E7): bitmask 0x56 (estados 1, 2, 4, 6)
+	if !checkItemStateMask(player, 0x56) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendRelocErr(0x0242)
 		return
 	}
 
-	// sp_ItemReloc (0x00536780): Box 2 (Reward Inventory) es solo origen, nunca destino (err 0x0243).
-	if toBox == 2 {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-		ack.WriteUint16(0x0243)
-		_ = client.SendPacket(ack)
+	// sp_ItemReloc (0x005370E4 / 0x00537128): validación de cajas FROM y TO
+	if !isRelocFromBox(fromBox) {
+		sendRelocErr(0x0243)
+		return
+	}
+	if toBox == 4 {
+		sendRelocErr(0x0246)
+		return
+	}
+	if !isRelocToBox(toBox) {
+		sendRelocErr(0x0243)
+		return
+	}
+
+	// Bounds de slot (0x00536BA4..0x00536BDF -> 0x0244)
+	if fromSlot < 0 || fromSlot >= bagMaxSlots(fromBox) || toSlot < 0 || toSlot >= bagMaxSlots(toBox) {
+		sendRelocErr(0x0244)
 		return
 	}
 
 	if fromBox == toBox && fromSlot == toSlot {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-		ack.WriteUint16(0x0241)
-		_ = client.SendPacket(ack)
+		sendRelocErr(0x0241)
 		return
 	}
 
 	srcItem := h.findItemAt(player.Char.ID, fromBox, fromSlot)
 	if srcItem == nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-		ack.WriteUint16(0x0242) // Reloc fail
-		_ = client.SendPacket(ack)
+		sendRelocErr(0x0245) // 0x00536D90..0x00536DC3: celda origen vacía
 		return
 	}
 
 	dstItem := h.findItemAt(player.Char.ID, toBox, toSlot)
+
+	// iba_CanInvenReloc (0x00536C1F..0x00536CB5 -> 0x024A)
+	if !h.canRelocBetweenBoxes(srcItem, fromBox, toBox) {
+		sendRelocErr(0x024A)
+		return
+	}
+	if dstItem != nil && !h.canRelocBetweenBoxes(dstItem, toBox, fromBox) {
+		sendRelocErr(0x024A)
+		return
+	}
+
 	if fromBox == 2 && dstItem != nil {
-		// No se puede intercambiar un ítem desde inventario dentro del Reward Inventory (Box 2);
-		// solo apilar si cabe entero en un stack compatible del Box 9.
+		// Box 2 (Reward Inventory) es solo origen: solo fusiona si cabe entero en stack compatible
 		mergedAll := false
-		if dstItem.ItemID == srcItem.ItemID && toBox == 9 && h.itemStore != nil {
+		if dstItem.ItemID == srcItem.ItemID && h.itemStore != nil {
 			if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil && info.MaxLot > 1 {
 				srcLot := uint32(srcItem.Flags)
 				if srcLot == 0 {
@@ -2884,26 +3058,22 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 			}
 		}
 		if !mergedAll {
-			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-			ack.WriteUint16(0x0243)
-			_ = client.SendPacket(ack)
+			sendRelocErr(0x0243)
 			return
 		}
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-		ack.WriteUint16(0x0241)
-		_ = client.SendPacket(ack)
+		sendRelocErr(0x0241)
 		return
 	}
+
 	if dstItem == nil {
-		// Mover a celda vacía
 		_ = h.charRepo.SetItemStorage(srcItem.ItemKey, toBox, toSlot)
 		srcItem.StorageType = toBox
 		srcItem.Storage = toSlot
 
 		h.sendCellChange(client, fromBox, fromSlot, nil, 0xFFFF)
 		h.sendCellChange(client, toBox, toSlot, srcItem, 0xFFFF)
-	} else if dstItem.ItemID == srcItem.ItemID && toBox == 9 && fromBox == 9 {
-		// Verificar si es apilable (MaxLot > 1)
+	} else if dstItem.ItemID == srcItem.ItemID {
+		// Fusiona stacks en todas las cajas válidas (0x00536E93..0x0053706E)
 		maxLot := uint32(1)
 		if h.itemStore != nil {
 			if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil && info.MaxLot > 1 {
@@ -2945,7 +3115,6 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 			h.sendCellChange(client, fromBox, fromSlot, dstItem, toLoc)
 		}
 	} else {
-		// Intercambio de celdas (Exchange)
 		_ = h.charRepo.ExchangeItemStorage(srcItem.ItemKey, toBox, toSlot, dstItem.ItemKey, fromBox, fromSlot)
 		srcItem.StorageType = toBox
 		srcItem.Storage = toSlot
@@ -2955,20 +3124,13 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 		h.sendCellChange(client, fromBox, fromSlot, dstItem, toLoc)
 	}
 
-	if fromBox == 8 || toBox == 8 {
-		h.syncPlayerEquipsAndStats(player)
-	}
-
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
-	ack.WriteUint16(0x0241) // Éxito oficial en Zone.exe (0x0241)
-	_ = client.SendPacket(ack)
+	sendRelocErr(0x0241)
 }
 
-// handleItemSplit implementa sp_NC_ITEM_SPLIT_REQ (0x300D) y gds_NC_ITEMDB_SPLITSUC_ACK (Zone.exe VA 0x539740):
-// handleItemSplit implementa sp_NC_ITEM_SPLIT_REQ (0x300D, 8B) y gds_NC_ITEMDB_SPLITSUC_ACK (Zone.exe VA 0x539740):
-//   - Lee from (ITEM_INVEN uint16), to (ITEM_INVEN uint16), lot (unsigned int uint32)
-//   - Reduce el stack origen en `lot` y crea un nuevo ítem en `to` con `Flags = lot`
-//   - Envía 0x3001 para ambas celdas y PROTO_NC_ITEM_SPLIT_ACK (0x300E) con err = 0x0441 (1089)
+// handleItemSplit implementa sp_NC_ITEM_SPLIT_REQ (0x300D, VA 0x00539A40) y gds_NC_ITEMDB_SPLITSUC_ACK (VA 0x00539740):
+//   - Bitmask 0x56 -> 0x0442; fromLoc == toLoc -> 0x0445 antes de box checks
+//   - Cajas válidas: FROM {0,4,6,9}, TO {0,6,9} (TO Box 4 -> 0x044C, inválido -> 0x0444, Box 6 cerrado -> 0x0443)
+//   - Bounds -> 0x0445; iba_CanInvenReloc -> 0x300C con 0x024A; unsigned splitLot >= curLot -> 0x0449
 func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -2994,8 +3156,15 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x00539AC5..0x00539B0B: bitmask 0x56 -> 0x0442
+	if !checkItemStateMask(player, 0x56) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendSplitErr(0x0442)
+		return
+	}
+
+	// 0x00539B6E..0x00539B92: fromLoc == toLoc -> 0x0445 antes de box checks
+	if fromLoc == toLoc {
+		sendSplitErr(0x0445)
 		return
 	}
 
@@ -3004,11 +3173,27 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 	toBox := uint8(toLoc >> 10)
 	toSlot := int16(toLoc & 0x03FF)
 
-	if fromBox != 9 || toBox != 9 {
+	// 0x0053A570 / 0x0053A598: cajas permitidas {0, 4 (FROM), 6, 9}
+	if !isSplitFromBox(fromBox) {
+		sendSplitErr(0x0444)
+		return
+	}
+	if toBox == 4 {
+		sendSplitErr(0x044C)
+		return
+	}
+	if !isSplitToBox(toBox) {
+		sendSplitErr(0x0444)
+		return
+	}
+	// 0x00539BCD..0x00539BE9: Box 6 requiere storage abierto -> 0x0443
+	if (fromBox == 6 || toBox == 6) && !player.AccountStorageOpen && player.OpenNPCMobID == 0 {
 		sendSplitErr(0x0443)
 		return
 	}
-	if fromLoc == toLoc {
+
+	// 0x00539ED0..0x00539F93: slot bounds -> 0x0445
+	if fromSlot < 0 || fromSlot >= bagMaxSlots(fromBox) || toSlot < 0 || toSlot >= bagMaxSlots(toBox) {
 		sendSplitErr(0x0445)
 		return
 	}
@@ -3023,36 +3208,39 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 		sendSplitErr(0x0446)
 		return
 	}
-	if splitLot == 0 || srcItem.Flags <= int32(splitLot) {
+
+	// 0x0053A060..0x0053A0B5: iba_CanInvenReloc -> PROTO_NC_ITEM_RELOC_ACK (0x300C) con 0x024A
+	if !h.canRelocBetweenBoxes(srcItem, fromBox, toBox) {
+		relocAck := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
+		relocAck.WriteUint16(0x024A)
+		_ = client.SendPacket(relocAck)
+		return
+	}
+
+	// 0x0053A0E2..0x0053A0E4: comparación unsigned splitLot >= curLot -> 0x0449
+	curLot := uint32(srcItem.Flags)
+	if splitLot == 0 || splitLot >= curLot {
 		sendSplitErr(0x0449)
 		return
 	}
 
-	srcItem.Flags -= int32(splitLot)
+	srcItem.Flags = int32(curLot - splitLot)
 	_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
 
-	newItem := &database.Item{StorageType: toBox, Owner: player.Char.ID, Storage: int16(toSlot), ItemID: srcItem.ItemID, Flags: int32(int(splitLot))}
+	newItem := &database.Item{StorageType: toBox, Owner: player.Char.ID, Storage: int16(toSlot), ItemID: srcItem.ItemID, Flags: int32(splitLot)}
 	err = h.charRepo.CreateItem(newItem)
 	if err != nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SPLIT_ACK)
-		ack.WriteUint16(0x0442)
-		_ = client.SendPacket(ack)
+		sendSplitErr(0x0442)
 		return
 	}
 
 	h.sendCellChange(client, fromBox, fromSlot, srcItem, 0xFFFF)
 	h.sendCellChange(client, toBox, toSlot, newItem, 0xFFFF)
 
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SPLIT_ACK)
-	ack.WriteUint16(0x0441) // Éxito oficial en Zone.exe (0x0441)
-	_ = client.SendPacket(ack)
+	sendSplitErr(0x0441)
 }
 
-// handleItemEquip implementa sp_NC_ITEM_EQUIP_REQ (0x300F) y gds_NC_ITEMDB_EQUIPSUC_ACK (Zone.exe VA 0x52CBA0):
-//   - Lee invenslot (uint8) del inventario (Box 9)
-//   - Determina el slot de equipamiento desde ItemInfo.shn (info.Equip)
-//   - Mueve o intercambia el ítem con Box 8 (Equip), recalcula stats y transmite cambio visual al mapa
-//   - Envía PROTO_NC_ITEM_EQUIP_ACK (0x3011) con err = 0x0281 (641)
+// handleItemEquip implementa sp_NC_ITEM_EQUIP_REQ (0x300F, VA 0x0052B8D0) y gds_NC_ITEMDB_EQUIPSUC_ACK (VA 0x0052CBA0):
 func (h *Handler) handleItemEquip(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -3064,35 +3252,50 @@ func (h *Handler) handleItemEquip(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	sendEquipErr := func(code uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-		ack.WriteUint16(0x0282)
+		ack.WriteUint16(code)
 		_ = client.SendPacket(ack)
+	}
+
+	// 0x0052B952..0x0052B998: bitmask 0x46 -> 0x0282
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendEquipErr(0x0282)
+		return
+	}
+	// 0x0052B9B7..0x0052BA18: invenSlot < BagMax -> 0x0283
+	if int16(invenSlot) >= bagMaxSlots(9) {
+		sendEquipErr(0x0283)
+		return
+	}
+	// 0x0052BC0D..0x0052BC2B: equip-in-progress lock -> 0x0292
+	if player.EquipInProgress {
+		sendEquipErr(0x0292)
 		return
 	}
 
+	// 0x0052BADF..0x0052BB17: celda vacía -> 0x0284
 	srcItem := h.findItemAt(player.Char.ID, 9, int16(invenSlot))
 	if srcItem == nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-		ack.WriteUint16(0x0283)
-		_ = client.SendPacket(ack)
+		sendEquipErr(0x0284)
 		return
 	}
 
-	equipSlot := slotWeapon
-	if h.itemStore != nil {
-		if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil {
-			if info.Equip > 0 && info.Equip != 255 {
-				equipSlot = byte(info.Equip)
-			}
-		}
+	// 0x0052BB9E..0x0052BBBE: eec_EquipLocation == 0 (no equipable) -> 0x0283
+	if h.itemStore == nil {
+		sendEquipErr(0x0283)
+		return
+	}
+	info, ok := h.itemStore.GetItemInfo(srcItem.ItemID)
+	if !ok || info == nil || info.Equip == 0 || info.Equip == 255 {
+		sendEquipErr(0x0283)
+		return
 	}
 
-	h.equipItemToSlot(player, srcItem, invenSlot, equipSlot)
+	h.equipItemToSlot(player, srcItem, invenSlot, byte(info.Equip))
 }
 
-// handleItemRingEquip implementa sp_NC_ITEM_RINGEQUIP_REQ (0x3010):
-//   - Lee invenslot (uint8) y ringslot (uint8)
+// handleItemRingEquip implementa sp_NC_ITEM_RINGEQUIP_REQ (0x3010, VA 0x0052C5B0):
 func (h *Handler) handleItemRingEquip(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -3108,18 +3311,43 @@ func (h *Handler) handleItemRingEquip(client *network.Client, pkt *protocol.Pack
 		return
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	sendEquipErr := func(code uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-		ack.WriteUint16(0x0282)
+		ack.WriteUint16(code)
 		_ = client.SendPacket(ack)
+	}
+
+	// 0x0052C629..0x0052C66F: bitmask 0x46 -> 0x0282
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendEquipErr(0x0282)
+		return
+	}
+	// 0x0052C698..0x0052C6ED: bounds & slot anillo -> 0x0283
+	if int16(invenSlot) >= bagMaxSlots(9) || (ringSlot != 0x0F && ringSlot != 0x10) {
+		sendEquipErr(0x0283)
+		return
+	}
+	// 0x0052C71D..0x0052C72B: equip-in-progress lock -> 0x0292
+	if player.EquipInProgress {
+		sendEquipErr(0x0292)
 		return
 	}
 
+	// 0x0052C7AE..0x0052C7DD: celda vacía -> 0x0284
 	srcItem := h.findItemAt(player.Char.ID, 9, int16(invenSlot))
-	if srcItem == nil || (ringSlot != 0x0F && ringSlot != 0x10) {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-		ack.WriteUint16(0x0283)
-		_ = client.SendPacket(ack)
+	if srcItem == nil {
+		sendEquipErr(0x0284)
+		return
+	}
+
+	// 0x0052C8A2..0x0052C8E9: validar que el ítem sea un anillo (Equip 0x0F o 0x10) -> 0x0283
+	if h.itemStore == nil {
+		sendEquipErr(0x0283)
+		return
+	}
+	info, ok := h.itemStore.GetItemInfo(srcItem.ItemID)
+	if !ok || info == nil || (info.Equip != 0x0F && info.Equip != 0x10) {
+		sendEquipErr(0x0283)
 		return
 	}
 
@@ -3128,6 +3356,9 @@ func (h *Handler) handleItemRingEquip(client *network.Client, pkt *protocol.Pack
 
 func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, invenSlot byte, equipSlot byte) {
 	client := player.Client
+	player.EquipInProgress = true
+	defer func() { player.EquipInProgress = false }()
+
 	if !h.canEquipItem(player, srcItem) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
 		ack.WriteUint16(0x0285) // Restricción de clase o nivel en Zone.exe (0x0285)
@@ -3135,9 +3366,55 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 		return
 	}
 
+	// 0x0052BC68..0x0052BFF1: conflictos de 2H / offhand (eec_ConflictWithNewEquip -> 0x028E si sin slot libre)
+	var conflictSlot byte
+	var conflictItem *database.Item
+	if h.itemStore != nil {
+		if srcInfo, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && srcInfo != nil {
+			if equipSlot == Slot_Weapon && srcInfo.TwoHand {
+				if off := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon2)); off != nil {
+					conflictSlot = Slot_Weapon2
+					conflictItem = off
+				}
+			} else if equipSlot == Slot_Weapon2 {
+				if mainW := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon)); mainW != nil {
+					if mInfo, mok := h.itemStore.GetItemInfo(mainW.ItemID); mok && mInfo != nil && mInfo.TwoHand {
+						conflictSlot = Slot_Weapon
+						conflictItem = mainW
+					}
+				}
+			}
+		}
+	}
+
+	var conflictFreeSlot int16 = -1
+	if conflictItem != nil {
+		fs, hasFree := h.findFreeInvenSlotExcluding(player.Char.ID, int16(invenSlot))
+		if !hasFree {
+			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
+			ack.WriteUint16(0x028E) // Sin espacio para desequipar slot conflictivo (0x0052BFDE)
+			_ = client.SendPacket(ack)
+			return
+		}
+		conflictFreeSlot = fs
+	}
+
+	// 0x0052BBC4 / 0x0052C2E3: Bind-on-Equip (IA_IsDataPutOnBelonged)
+	if h.getBelongRule(srcItem.ItemID).PutOnBelonged && h.charRepo != nil {
+		_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotIsPutOnBelonged, 1)
+	}
+
 	dstEquip := h.findItemAt(player.Char.ID, 8, int16(equipSlot))
 	invenLoc := (uint16(9) << 10) | (uint16(invenSlot) & 0x03FF)
 	equipLoc := (uint16(8) << 10) | (uint16(equipSlot) & 0x03FF)
+
+	if conflictItem != nil && conflictFreeSlot >= 0 {
+		_ = h.charRepo.SetItemStorage(conflictItem.ItemKey, 9, conflictFreeSlot)
+		conflictItem.StorageType = 9
+		conflictItem.Storage = conflictFreeSlot
+		h.sendCellChange(client, 8, int16(conflictSlot), nil, 0xFFFF)
+		h.sendCellChange(client, 9, conflictFreeSlot, conflictItem, 0xFFFF)
+	}
 
 	if dstEquip == nil {
 		_ = h.charRepo.SetItemStorage(srcItem.ItemKey, 8, int16(equipSlot))
@@ -3157,55 +3434,95 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 		h.sendCellChange(client, 9, int16(invenSlot), dstEquip, equipLoc)
 	}
 
+	// 0x0052C502..0x0052C55E: al reemplazar minimon en 0x19/0x1C desactivar AutoPick si corresponde
+	if equipSlot == 0x19 || equipSlot == 0x1C {
+		player.IsAutoPick = false
+	}
+
 	var upgrade byte
 	if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
 		if upg, ok := opts[iotUpgradeGrade]; ok && upg > 0 {
 			upgrade = byte(upg)
 		}
 	}
-	h.syncPlayerEquipsAndStats(player)
-	h.broadcastEquipAppearance(player, equipSlot, srcItem.ItemID, upgrade)
 
+	// gds_NC_ITEMDB_EQUIPSUC_ACK (0x0052CC97..0x0052CD1A):
+	// primero envía PROTO_NC_ITEM_EQUIP_ACK (0x3011, 0x0281), luego recalcula stats y difunde apariencia.
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-	ack.WriteUint16(0x0281) // Éxito oficial en Zone.exe (0x0281)
+	ack.WriteUint16(0x0281)
 	_ = client.SendPacket(ack)
+
+	h.syncPlayerEquipsAndStats(player)
+	if conflictItem != nil {
+		h.broadcastUnequipAppearance(player, conflictSlot)
+	}
+	h.broadcastEquipAppearance(player, equipSlot, srcItem.ItemID, upgrade)
 }
 
-func (h *Handler) canEquipItem(player *ZonePlayer, item *database.Item) bool {
-	if player == nil || player.Char == nil || item == nil {
+func (h *Handler) canEquipItem(player *ZonePlayer, it *database.Item) bool {
+	if player == nil || player.Char == nil || it == nil {
 		return false
 	}
 	if h.itemStore == nil {
 		if player.Client != nil {
 			log.Printf("[Zone][%s] cannot validate equipment item %d: official item data is not loaded",
-				player.Client.RemoteAddr(), item.ItemID)
+				player.Client.RemoteAddr(), it.ItemID)
 		}
 		return false
 	}
-	info, ok := h.itemStore.GetItemInfo(item.ItemID)
-	if !ok || info == nil || uint32(player.Char.Level) < info.DemandLv {
+	info, ok := h.itemStore.GetItemInfo(it.ItemID)
+	if !ok || info == nil {
 		return false
 	}
-	allowed, known := h.itemStore.CanUseItemByClassID(item.ItemID, player.Char.Job)
+	// sp_NC_ITEM_EQUIP_REQ (0x0052BB6B..0x0052BB9C): iac_FindOption(item, 0x0D) reduce DemandLv
+	effDemand := info.DemandLv
+	if h.charRepo != nil && it.ItemKey > 0 {
+		if opts, err := h.charRepo.GetItemOptions(it.ItemKey); err == nil {
+			var lvlRed uint32
+			if v, ok := opts[0x0D]; ok && v > 0 {
+				lvlRed = uint32(v)
+			}
+			for slotIdx := int16(0); slotIdx < 8; slotIdx++ {
+				if packed, ok := opts[iotRandomOptSlotBase+slotIdx]; ok && packed > 0 {
+					if uint8((packed>>16)&0xFF) == 0x0D {
+						lvlRed += uint32(packed & 0xFFFF)
+					}
+				}
+			}
+			if lvlRed < effDemand {
+				effDemand -= lvlRed
+			} else {
+				effDemand = 0
+			}
+		}
+	}
+	if uint32(player.Char.Level) < effDemand {
+		return false
+	}
+	allowed, known := h.itemStore.CanUseItemByClassID(it.ItemID, player.Char.Job)
 	return known && allowed
 }
 
+// sortInventoryItems implementa el orden exacto de so_ply_ArrangeInven (0x005635DC..0x00563740):
+// 1) SortOrder asc, 2) sp_ArrangeInven_nClassifyGrade(Grade) asc, 3) DemandLv DESC (~uint16), 4) ItemID asc.
 func sortInventoryItems(items []*database.Item, store *item.Store) {
 	sort.SliceStable(items, func(i, j int) bool {
-		leftOrder, leftGrade, leftID := int(^uint(0)>>1), uint32(0), items[i].ItemID
-		rightOrder, rightGrade, rightID := int(^uint(0)>>1), uint32(0), items[j].ItemID
+		leftOrder, leftGrade, leftLv, leftID := int(^uint(0)>>1), uint8(7), uint32(0), items[i].ItemID
+		rightOrder, rightGrade, rightLv, rightID := int(^uint(0)>>1), uint8(7), uint32(0), items[j].ItemID
 		if store != nil {
 			if info, ok := store.GetItemInfo(items[i].ItemID); ok && info != nil {
 				if info.SortOrder >= 0 {
 					leftOrder = info.SortOrder
 				}
-				leftGrade = info.Grade
+				leftGrade = classifyArrangeGrade(info.Grade)
+				leftLv = info.DemandLv
 			}
 			if info, ok := store.GetItemInfo(items[j].ItemID); ok && info != nil {
 				if info.SortOrder >= 0 {
 					rightOrder = info.SortOrder
 				}
-				rightGrade = info.Grade
+				rightGrade = classifyArrangeGrade(info.Grade)
+				rightLv = info.DemandLv
 			}
 		}
 		if leftOrder != rightOrder {
@@ -3214,6 +3531,9 @@ func sortInventoryItems(items []*database.Item, store *item.Store) {
 		if leftGrade != rightGrade {
 			return leftGrade < rightGrade
 		}
+		if leftLv != rightLv {
+			return leftLv > rightLv // ~uint16(DemandLv) -> descendente (0x00563669)
+		}
 		if leftID != rightID {
 			return leftID < rightID
 		}
@@ -3221,10 +3541,7 @@ func sortInventoryItems(items []*database.Item, store *item.Store) {
 	})
 }
 
-// handleItemUnequip implementa sp_NC_ITEM_UNEQUIP_REQ (0x3012) y gds_NC_ITEMDB_UNEQUIPSUC_ACK (Zone.exe VA 0x53B0A0):
-//   - Lee equipslot (uint8) e invenslot (uint8)
-//   - Mueve el ítem de Box 8 a Box 9, recalcula stats, transmite PROTO_NC_BRIEFINFO_UNEQUIP_CMD (0x1C04)
-//   - Envía PROTO_NC_ITEM_EQUIP_ACK (0x3011) con err = 0x0281 (641)
+// handleItemUnequip implementa sp_NC_ITEM_UNEQUIP_REQ (0x3012, VA 0x0053A990) y gds_NC_ITEMDB_UNEQUIPSUC_ACK (VA 0x0053B0A0):
 func (h *Handler) handleItemUnequip(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -3240,31 +3557,34 @@ func (h *Handler) handleItemUnequip(client *network.Client, pkt *protocol.Packet
 		return
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	sendUnequipErr := func(code uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_UNEQUIP_ACK)
-		ack.WriteUint16(0x02C2)
+		ack.WriteUint16(code)
 		_ = client.SendPacket(ack)
+	}
+
+	// 0x0053AA15..0x0053AB30: bitmask 0x46 y bounds -> 0x02C2
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendUnequipErr(0x02C2)
+		return
+	}
+	if int16(equipSlot) >= bagMaxSlots(8) || int16(invenSlot) >= bagMaxSlots(9) {
+		sendUnequipErr(0x02C2)
 		return
 	}
 
+	// 0x0053ABEE..0x0053AC2E: slot de equipo vacío -> 0x02C4
 	srcEquip := h.findItemAt(player.Char.ID, 8, int16(equipSlot))
 	if srcEquip == nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_UNEQUIP_ACK)
-		ack.WriteUint16(0x02C2)
-		_ = client.SendPacket(ack)
+		sendUnequipErr(0x02C4)
 		return
 	}
 
+	// 0x0053AC35..0x0053AC4F: destino ocupado -> rechazar estrictamente con 0x02C4
 	targetSlot := int16(invenSlot)
 	if h.findItemAt(player.Char.ID, 9, targetSlot) != nil {
-		if freeSlot, found := h.findFreeInvenSlot(player.Char.ID); found {
-			targetSlot = freeSlot
-		} else {
-			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_UNEQUIP_ACK)
-			ack.WriteUint16(0x02C4)
-			_ = client.SendPacket(ack)
-			return
-		}
+		sendUnequipErr(0x02C4)
+		return
 	}
 
 	_ = h.charRepo.SetItemStorage(srcEquip.ItemKey, 9, targetSlot)
@@ -3274,18 +3594,22 @@ func (h *Handler) handleItemUnequip(client *network.Client, pkt *protocol.Packet
 	h.sendCellChange(client, 9, targetSlot, srcEquip, 0xFFFF)
 	h.sendCellChange(client, 8, int16(equipSlot), nil, 0xFFFF)
 
-	h.syncPlayerEquipsAndStats(player)
-	h.broadcastUnequipAppearance(player, equipSlot)
+	// 0x0053B1B3..0x0053B1DC: desactivar minimon AutoPick si ya no quedan minimons en 0x19/0x1C
+	if equipSlot == 0x19 || equipSlot == 0x1C {
+		if h.findItemAt(player.Char.ID, 8, 0x19) == nil && h.findItemAt(player.Char.ID, 8, 0x1C) == nil {
+			player.IsAutoPick = false
+		}
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-	ack.WriteUint16(0x0281) // Éxito oficial en Zone.exe (0x0281)
+	ack.WriteUint16(0x0281)
 	_ = client.SendPacket(ack)
+
+	h.syncPlayerEquipsAndStats(player)
+	h.broadcastUnequipAppearance(player, equipSlot)
 }
 
-// handleItemDrop implementa sp_NC_ITEM_DROP_REQ (0x3007, 14B) y gds_NC_ITEMDB_DROPALLSUC_ACK (Zone.exe VA 0x52A060 / 0x52AB80):
-//   - Lee slot (ITEM_INVEN uint16: box<<10 | cell), lot (unsigned int uint32), loc (SHINE_XY_TYPE: x int32, y int32)
-//   - Elimina o reduce el ítem en Box 9, envía 0x3001, spawnea el ítem en el suelo del mapa (0x1C0A)
-//   - Envía PROTO_NC_ITEM_DROP_ACK (0x3008) con err = 0x0301
+// handleItemDrop implementa sp_NC_ITEM_DROP_REQ (0x3007, VA 0x00529F50) e id_Drop (VA 0x0048DC90):
 func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || player.CurrentMap == nil || h.charRepo == nil {
@@ -3318,22 +3642,58 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil {
+	// 0x00529FC9..0x0052A00F: bitmask 0x46 -> 0x0302
+	if !checkItemStateMask(player, 0x46) {
 		sendDropErr(0x0302)
 		return
 	}
+	// 0x0052A016..0x0052A118: MiniHouse no permite drop -> 0x030E
+	if player.InsideMiniHouseOwner != 0 {
+		sendDropErr(0x030E)
+		return
+	}
+	// 0x0052A031..0x0052A03A / 0x0052A3AB: trade activo -> PROTO_NC_ITEM_RELOC_ACK (0x300C) con 0x0242
+	if player.ActiveTrade != nil {
+		relocAck := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_RELOC_ACK)
+		relocAck.WriteUint16(0x0242)
+		_ = client.SendPacket(relocAck)
+		return
+	}
+	// 0x0052A11D..0x0052A132: cooldown de uso de ítem [esi+0x1D84] -> 0x0302
+	if !player.ItemUseEndAt.IsZero() && time.Now().Before(player.ItemUseEndAt) {
+		sendDropErr(0x0302)
+		return
+	}
+	// 0x0052A137..0x0052A174: booth activo -> 0x030F
 	if player.ActiveBooth != nil {
 		sendDropErr(0x030F)
 		return
 	}
-	if box != 9 {
-		sendDropErr(0x030D) // Sólo Box 9 droppable en Zone.exe (0x030D)
+	// 0x0052A3F4 / 0x0052A37F: cajas válidas {3,8,9,13,14,16}, inválida -> 0x0303
+	if !isDropAllowedBox(box) || slot < 0 || slot >= bagMaxSlots(box) {
+		sendDropErr(0x0303)
 		return
 	}
 
-	srcItem := h.findItemAt(player.Char.ID, 9, slot)
+	srcItem := h.findItemAt(player.Char.ID, box, slot)
 	if srcItem == nil {
-		sendDropErr(0x0303) // Drop slot vacío / no encontrado
+		sendDropErr(0x0303)
+		return
+	}
+
+	// 0x0052A274: iba_Judge (NoDrop / bound) -> 0x030D
+	if h.getBelongRule(srcItem.ItemID).NoDrop || h.isItemBound(srcItem) {
+		sendDropErr(0x030D)
+		return
+	}
+
+	curLot := uint32(srcItem.Flags)
+	if curLot == 0 {
+		curLot = 1
+	}
+	// 0x0052A288..0x0052A29C: Zone.exe rechaza drop parcial (curLot > dropLot -> 0x0303)
+	if dropLot != 0 && curLot > dropLot {
+		sendDropErr(0x0303)
 		return
 	}
 
@@ -3343,22 +3703,13 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		dropOpts = append(dropOpts, iac.StatOptions...)
 	}
 
-	curLot := uint32(srcItem.Flags)
-	if curLot == 0 {
-		curLot = 1
-	}
-	actualDrop := dropLot
-	var remFlags int
-	if actualDrop == 0 || actualDrop >= curLot {
-		actualDrop = curLot
-		remFlags = int(actualDrop)
-		_ = h.charRepo.DeleteItem(srcItem.ItemKey)
-		h.sendCellChange(client, 9, slot, nil, 0xFFFF)
-	} else {
-		srcItem.Flags = int32(curLot - actualDrop)
-		remFlags = int(actualDrop)
-		_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
-		h.sendCellChange(client, 9, slot, srcItem, 0xFFFF)
+	actualDrop := curLot
+	remFlags := int(actualDrop)
+	_ = h.charRepo.DeleteItem(srcItem.ItemKey)
+	h.sendCellChange(client, box, slot, nil, 0xFFFF)
+	if box == 8 {
+		h.syncPlayerEquipsAndStats(player)
+		h.broadcastUnequipAppearance(player, byte(slot))
 	}
 
 	di := player.CurrentMap.SpawnDroppedItem(srcItem.ItemID, actualDrop, remFlags, dropX, dropY, player.MapObjectID, player.Char.ID)
@@ -3366,16 +3717,11 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		di.StatOptions = dropOpts
 	}
 
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DROP_ACK)
-	ack.WriteUint16(0x0301) // Éxito oficial en Zone.exe (0x0301)
-	_ = client.SendPacket(ack)
+	sendDropErr(0x0301)
 }
 
-// handleItemPick implementa sp_NC_ITEM_PICK_REQ (0x3009) y so_ply_itempickresult (Zone.exe VA 0x5308D0):
-//   - Lee itemhandle (uint16)
-//   - Consume el ítem del mapa (enviando 0x1C0E PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
-//   - Inserta en Box 9 del jugador, envía 0x3001 PROTO_NC_ITEM_CELLCHANGE_CMD
-//   - Envía PROTO_NC_ITEM_PICK_ACK (0x300A, 10 bytes): itemid(2), lot(4), error(2 = 0x0341), itemhandle(2)
+// handleItemPick implementa sp_NC_ITEM_PICK_REQ (0x3009, VA 0x00530A50), so_ply_PickupItem (VA 0x0052FAF0)
+// y sp_Send_NC_ITEM_SOMEONEPICK_CMD (VA 0x0052F0E0):
 func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || player.CurrentMap == nil || h.charRepo == nil {
@@ -3387,16 +3733,22 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
+	// so_ply_itempickresult (0x005308D0): en errores != 0x034B pasa 0xFFFF como itemhandle
 	sendPickErr := func(code uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_ACK)
 		ack.WriteUint16(0xFFFF)
 		ack.WriteUint32(0)
 		ack.WriteUint16(code)
-		ack.WriteUint16(itemHandle)
+		if code == 0x034B {
+			ack.WriteUint16(itemHandle)
+		} else {
+			ack.WriteUint16(0xFFFF)
+		}
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x00530AC9..0x00530B10: bitmask 0x46 -> 0x0342
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendPickErr(0x0342)
 		return
 	}
@@ -3404,7 +3756,7 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	ent := player.CurrentMap.GetEntity(itemHandle)
 	pre, ok := ent.(*ZoneDroppedItem)
 	if !ok || pre == nil {
-		sendPickErr(0x034B) // Item not found on field (Zone.exe 0x034B)
+		sendPickErr(0x034B)
 		return
 	}
 
@@ -3415,33 +3767,58 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
-	// Verificar propiedad temporal del drop antes de consumirlo del suelo
 	if pre.OwnerCharID != 0 && !pre.AllCanLoot && pre.OwnerCharID != player.Char.ID {
 		if pre.OwnerExpiresAt.IsZero() || time.Now().Before(pre.OwnerExpiresAt) {
-			sendPickErr(0x0345) // Ownership locked (ii_PickAll push 0x345)
+			sendPickErr(0x0345)
 			return
 		}
 	}
 
+	var mergeTarget *database.Item
 	var freeSlot int16
 	if !pre.IsCenDrop {
-		// exe: 0x0052FC5E..0x0052FC8C (so_ply_PickupItem -> gKQItemDataBox.kqidb_CanPickUp -> 0x034A)
+		dropLot := uint64(pre.Lot)
+		if dropLot == 0 {
+			dropLot = 1
+		}
 		if h.dataStore != nil && h.dataStore.KQItemBox != nil {
-			dropLot := uint64(pre.Lot)
-			if dropLot == 0 {
-				dropLot = 1
-			}
 			owned := h.sp_GetItemInvenLot(player, pre.ItemID)
 			if !h.dataStore.KQItemBox.kqidb_CanPickUp(pre.ItemID, owned+dropLot) {
 				sendPickErr(kqErrPickupLimit)
 				return
 			}
 		}
-		var hasFree bool
-		freeSlot, hasFree = h.findFreeInvenSlot(player.Char.ID)
-		if !hasFree {
-			sendPickErr(0x0346) // Inventory full (ii_PickAll push 0x346)
-			return
+
+		// ii_PickMerge (0x0052FCA8..0x0052FE68): buscar stack compatible en Box 9 antes de pedir slot libre
+		maxLot := uint32(1)
+		if h.itemStore != nil {
+			if info, ok := h.itemStore.GetItemInfo(pre.ItemID); ok && info != nil && info.MaxLot > 1 {
+				maxLot = info.MaxLot
+			}
+		}
+		if maxLot > 1 {
+			if existingItems, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+				for _, it := range existingItems {
+					if it != nil && it.StorageType == 9 && it.ItemID == pre.ItemID {
+						exLot := uint32(it.Flags)
+						if exLot == 0 {
+							exLot = 1
+						}
+						if exLot+uint32(dropLot) <= maxLot {
+							mergeTarget = it
+							break
+						}
+					}
+				}
+			}
+		}
+		if mergeTarget == nil {
+			var hasFree bool
+			freeSlot, hasFree = h.findFreeInvenSlot(player.Char.ID)
+			if !hasFree {
+				sendPickErr(0x0346)
+				return
+			}
 		}
 	}
 
@@ -3466,31 +3843,38 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		cenCmd.WriteUint64(uint64(player.Char.TCharacterState.Money))
 		_ = client.SendPacket(cenCmd)
 
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_ACK)
-		ack.WriteUint16(dropped.ItemID)
-		ack.WriteUint32(uint32(lot))
-		ack.WriteUint16(0x0341)
-		ack.WriteUint16(itemHandle)
-		_ = client.SendPacket(ack)
+		// so_ply_PickupMoney (0x0052FE80..0x0052FF8A): emite 0x3014 (sin 0x300A)
+		h.broadcastSomeonePick(player, dropped.ItemID, uint32(lot))
 		return
 	}
 
-	newItem := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: int16(freeSlot), ItemID: dropped.ItemID, Flags: int32(lot)}
-	err = h.charRepo.CreateItem(newItem)
-	if err != nil {
-		return
-	}
-	for _, opt := range dropped.StatOptions {
-		_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
+	if mergeTarget != nil {
+		exLot := uint32(mergeTarget.Flags)
+		if exLot == 0 {
+			exLot = 1
+		}
+		mergeTarget.Flags = int32(exLot + uint32(lot))
+		_ = h.charRepo.UpdateItemFlags(mergeTarget.ItemKey, int(mergeTarget.Flags))
+		h.sendCellChange(client, 9, mergeTarget.Storage, mergeTarget, 0xFFFF)
+	} else {
+		newItem := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: int16(freeSlot), ItemID: dropped.ItemID, Flags: int32(lot)}
+		err = h.charRepo.CreateItem(newItem)
+		if err != nil {
+			return
+		}
+		for _, opt := range dropped.StatOptions {
+			_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
+		}
+		h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, 0xFFFF)
 	}
 
-	h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, 0xFFFF)
+	h.broadcastSomeonePick(player, dropped.ItemID, uint32(lot))
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_ACK)
-	ack.WriteUint16(dropped.ItemID) // itemid (2B)
-	ack.WriteUint32(dropped.Lot)    // lot (4B)
-	ack.WriteUint16(0x0341)         // error = 0x0341 (éxito oficial en so_ply_itempickresult)
-	ack.WriteUint16(itemHandle)     // itemhandle (2B)
+	ack.WriteUint16(dropped.ItemID)
+	ack.WriteUint32(dropped.Lot)
+	ack.WriteUint16(0x0341)
+	ack.WriteUint16(itemHandle)
 	_ = client.SendPacket(ack)
 }
 
@@ -3641,27 +4025,44 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	_ = client.SendPacket(ack)
 }
 
-// handleAutoArrangeInven implementa sp_NC_ITEM_AUTO_ARRANGE_INVEN_REQ (0x304A, Zone.exe VA 0x51C360):
-//   - Ordena los ítems de Box 9 por la categoría oficial ItemSort.shn y los criterios de ItemInfo.shn
-//   - Compacta las posiciones desde el slot 0 y envía el ACK oficial 0x30A8
+// handleAutoArrangeInven implementa sp_NC_ITEM_AUTO_ARRANGE_INVEN_REQ (0x304A, VA 0x0051C360)
+// y so_ply_ArrangeInven (VA 0x00563500):
+//   - Bitmask 0x46 -> 0x30AA; Booth (state 6) -> 0x30AB; Trade -> 0x30AC; Cooldown 50 ticks (5s) -> 0x30A9
+//   - Fusiona stacks parciales con mismo ItemID (MaxLot > 1), ordena con nClassifyGrade + DemandLv desc
+//   - Envía PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_ACK (0x304B, 0x30A8) PRIMERO, luego cambios de celda.
 func (h *Handler) handleAutoArrangeInven(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
 		return
 	}
 
-	if player.State == 3 {
+	sendArrangeAck := func(code uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_ACK)
-		ack.WriteUint16(0x30AA)
+		ack.WriteUint16(code)
 		_ = client.SendPacket(ack)
+	}
+
+	// 0x0051C3E8..0x0051C41B: bitmask 0x46 -> 0x30AA
+	if !checkItemStateMask(player, 0x46) {
+		sendArrangeAck(0x30AA)
 		return
 	}
-	if player.ActiveTrade != nil || player.ActiveBooth != nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_ACK)
-		ack.WriteUint16(0x30AC)
-		_ = client.SendPacket(ack)
+	// 0x0051C46D..0x0051C477: Booth (state 6) -> 0x30AB
+	if player.ActiveBooth != nil || player.State == 6 {
+		sendArrangeAck(0x30AB)
 		return
 	}
+	// 0x0051C4AA..0x0051C4B8: Trade -> 0x30AC
+	if player.ActiveTrade != nil {
+		sendArrangeAck(0x30AC)
+		return
+	}
+	// 0x0051C4BD..0x0051C4D2: so_ply_ArrangeInvenDelayCheck (50 ticks = 5s) -> 0x30A9
+	if !player.LastArrangeAt.IsZero() && time.Since(player.LastArrangeAt) < 5*time.Second {
+		sendArrangeAck(0x30A9)
+		return
+	}
+	player.LastArrangeAt = time.Now()
 
 	items, err := h.charRepo.GetCharacterItems(player.Char.ID)
 	if err != nil {
@@ -3669,25 +4070,66 @@ func (h *Handler) handleAutoArrangeInven(client *network.Client, pkt *protocol.P
 			client.RemoteAddr(), player.Char.ID, err)
 		return
 	}
-	inventory := make([]*database.Item, 0, len(items))
+	rawInven := make([]*database.Item, 0, len(items))
+	oldSlots := make([]int16, 0, len(items))
 	for _, it := range items {
 		if it != nil && it.StorageType == 9 {
+			rawInven = append(rawInven, it)
+			oldSlots = append(oldSlots, it.Storage)
+		}
+	}
+
+	// Ordenar y fusionar stacks parciales (0x00563750..0x005637D3)
+	sortInventoryItems(rawInven, h.itemStore)
+	inventory := make([]*database.Item, 0, len(rawInven))
+	for _, it := range rawInven {
+		merged := false
+		if h.itemStore != nil && len(inventory) > 0 {
+			if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil && info.MaxLot > 1 {
+				prev := inventory[len(inventory)-1]
+				if prev.ItemID == it.ItemID {
+					prevLot := uint32(prev.Flags)
+					if prevLot == 0 {
+						prevLot = 1
+					}
+					curLot := uint32(it.Flags)
+					if curLot == 0 {
+						curLot = 1
+					}
+					if prevLot < info.MaxLot {
+						space := info.MaxLot - prevLot
+						if curLot <= space {
+							prev.Flags = int32(prevLot + curLot)
+							_ = h.charRepo.UpdateItemFlags(prev.ItemKey, int(prev.Flags))
+							_ = h.charRepo.DeleteItem(it.ItemKey)
+							merged = true
+						} else {
+							prev.Flags = int32(info.MaxLot)
+							it.Flags = int32(curLot - space)
+							_ = h.charRepo.UpdateItemFlags(prev.ItemKey, int(prev.Flags))
+							_ = h.charRepo.UpdateItemFlags(it.ItemKey, int(it.Flags))
+						}
+					}
+				}
+			}
+		}
+		if !merged {
 			inventory = append(inventory, it)
 		}
 	}
-	sortInventoryItems(inventory, h.itemStore)
 
 	itemKeys := make([]int64, len(inventory))
-	oldSlots := make([]int16, len(inventory))
 	for i, it := range inventory {
 		itemKeys[i] = it.ItemKey
-		oldSlots[i] = it.Storage
 	}
 	if err := h.charRepo.ArrangeInventory(player.Char.ID, itemKeys); err != nil {
 		log.Printf("[Zone][%s] auto-arrange: failed to persist inventory for character %d: %v",
 			client.RemoteAddr(), player.Char.ID, err)
 		return
 	}
+
+	// 0x0051C521..0x0051C53A: emite PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_ACK (0x30A8) PRIMERO
+	sendArrangeAck(0x30A8)
 
 	for _, slot := range oldSlots {
 		h.sendCellChange(client, 9, slot, nil, 0xFFFF)
@@ -3697,10 +4139,6 @@ func (h *Handler) handleAutoArrangeInven(client *network.Client, pkt *protocol.P
 		it.StorageType = 9
 		h.sendCellChange(client, 9, int16(slot), it, 0xFFFF)
 	}
-
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_ACK)
-	ack.WriteUint16(0x30A8) // Código oficial en sp_NC_ITEM_AUTO_ARRANGE_INVEN_REQ (VA 0x51C360)
-	_ = client.SendPacket(ack)
 }
 
 // handleSoulStoneHPBuy implementa sp_NC_SOULSTONE_HP_BUY_REQ (0x5001) y gds_NC_ITEMDB_BUYHPSOULSTONESUC_ACK (VA 0x52D820):

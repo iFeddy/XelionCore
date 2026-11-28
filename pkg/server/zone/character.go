@@ -276,6 +276,14 @@ type ZonePlayer struct {
 	GuildStorageOpen bool
 	LogoutPending    bool
 	LogoutType       byte
+
+	// Campos de sincronización 1:1 de Items (Zone.exe)
+	EquipInProgress        bool      // [esi+0x173CC] lock de equip en curso (0x0292)
+	LastArrangeAt          time.Time // so_ply_ArrangeInvenDelayCheck (50 ticks / 5s -> 0x30A9)
+	ItemUseEndAt           time.Time // [esi+0x1D84] timer de uso/drop de ítem (USEABORT_CMD)
+	ChargedWithdrawPending bool      // [esi+0x2A758] withdraw en curso (0x104B)
+	ChatColorID            uint32    // so_ply_ChatColorInfoApply (0x563AC0)
+	ItemCooldowns          map[uint16]time.Time
 }
 
 // ActivePetState mantiene el estado vivo en mapa de la mascota invocada por un jugador.

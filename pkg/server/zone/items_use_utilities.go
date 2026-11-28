@@ -107,18 +107,25 @@ func (h *Handler) handleMinimonEquipReq(client *network.Client, pkt *protocol.Pa
 		_ = client.SendPacket(ack)
 	}
 	// Verificado en Zone.exe sp_NC_ITEM_MINIMON_EQUIP_REQ (0x0052D020):
-	// estado inválido / vendor / trade -> 0x0282; slot inválido / sin ítem / no es Minimon -> 0x0283; nivel/clase -> 0x0285; éxito -> 0x0281.
-	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// bitmask 0x46 -> 0x0282; lock -> 0x0292; bounds/slot -> 0x0283; vacío -> 0x0284; clase/nivel -> 0x0285; éxito -> 0x0281.
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendEquipAck(0x0282)
 		return
 	}
-	if equipSlot != 0x19 && equipSlot != 0x1C {
+	if int16(slotNo) >= bagMaxSlots(9) || (equipSlot != 0x19 && equipSlot != 0x1C) {
 		sendEquipAck(0x0283)
 		return
 	}
+	if player.EquipInProgress {
+		sendEquipAck(0x0292)
+		return
+	}
+	player.EquipInProgress = true
+	defer func() { player.EquipInProgress = false }()
+
 	it := h.findItemAt(player.Char.ID, 9, int16(slotNo))
 	if it == nil {
-		sendEquipAck(0x0283)
+		sendEquipAck(0x0284)
 		return
 	}
 	if tbl := h.getSHN("MinimonInfo"); tbl != nil && h.itemStore != nil {
@@ -129,29 +136,35 @@ func (h *Handler) handleMinimonEquipReq(client *network.Client, pkt *protocol.Pa
 			}
 		}
 	}
-	if h.itemStore != nil {
-		if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
-			if info.DemandLv > 0 && int(player.Char.Level) < int(info.DemandLv) {
-				sendEquipAck(0x0285)
-				return
-			}
-		}
+	if !h.canEquipItem(player, it) {
+		sendEquipAck(0x0285)
+		return
 	}
-	// Colocar en slot de equipamiento (Box 8) e informar
+	if h.getBelongRule(it.ItemID).PutOnBelonged && h.charRepo != nil {
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotIsPutOnBelonged, 1)
+	}
+	// Colocar en slot de equipamiento (Box 8) e informar ambas celdas
 	prevEquip := h.findItemAt(player.Char.ID, 8, int16(equipSlot))
+	invenLoc := (uint16(9) << 10) | (uint16(slotNo) & 0x03FF)
+	equipLoc := (uint16(8) << 10) | (uint16(equipSlot) & 0x03FF)
 	if prevEquip != nil {
 		_ = h.charRepo.ExchangeItemStorage(it.ItemKey, 8, int16(equipSlot), prevEquip.ItemKey, 9, int16(slotNo))
 		prevEquip.StorageType = 9
 		prevEquip.Storage = int16(slotNo)
-		h.sendCellChangeFull(client, 9, int16(slotNo), prevEquip, 0xFFFF)
+		it.StorageType = 8
+		it.Storage = int16(equipSlot)
+		h.sendCellChangeFull(client, 8, int16(equipSlot), it, invenLoc)
+		h.sendCellChangeFull(client, 9, int16(slotNo), prevEquip, equipLoc)
 	} else {
 		_ = h.charRepo.SetItemStorage(it.ItemKey, 8, int16(equipSlot))
+		it.StorageType = 8
+		it.Storage = int16(equipSlot)
+		h.sendCellChangeFull(client, 9, int16(slotNo), nil, 0xFFFF)
+		h.sendCellChangeFull(client, 8, int16(equipSlot), it, 0xFFFF)
 	}
-	it.StorageType = 8
-	it.Storage = int16(equipSlot)
-	h.sendCellChangeFull(client, 8, int16(equipSlot), it, 0xFFFF)
-	h.syncPlayerEquipsAndStats(player)
 	sendEquipAck(0x0281)
+	h.syncPlayerEquipsAndStats(player)
+	h.broadcastEquipAppearance(player, equipSlot, it.ItemID, 0)
 }
 
 func (h *Handler) readMinimonSlots(pkt *protocol.Packet) [12]uint16 {
