@@ -864,7 +864,7 @@ func init() {
 					wasPoly := st != nil && st.PolymorphID != 0
 					player.RemoveAbState(id)
 					if wasPoly {
-						broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0, id)
+						broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0xFFFF, id)
 					}
 					if player.Client != nil {
 						inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)

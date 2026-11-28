@@ -271,7 +271,7 @@ func (gl *MapGameLoop) tick1s() {
 				wasPoly := st.PolymorphID != 0
 				p.RemoveAbState(id)
 				if wasPoly {
-					broadcastPolymorph(gl.zMap, p.MapObjectID, 0, id)
+					broadcastPolymorph(gl.zMap, p.MapObjectID, 0xFFFF, id)
 				}
 				if gl.zMap.handler != nil {
 					gl.zMap.handler.syncPlayerAbStateParams(p)
