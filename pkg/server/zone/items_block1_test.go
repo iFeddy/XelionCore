@@ -106,7 +106,7 @@ func TestBlock1_EquipRingUnequipRelocSplitDropPickArrange(t *testing.T) {
 	// 2. Equip: ítem no equipable (Equip == 0) -> 0x0283 (NO fallback a weapon)
 	var nonEquipID uint16
 	for id := uint16(1); id < 20000; id++ {
-		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Equip == 0 && info.MaxLot > 1 {
+		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Equip == 0 && info.MaxLot > 1 && !h.getBelongRule(id).NoDrop {
 			nonEquipID = id
 			break
 		}

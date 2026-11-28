@@ -1795,6 +1795,14 @@ func (h *Handler) handleRewardInvenOpen(client *network.Client, pkt *protocol.Pa
 		return
 	}
 
+	// sp_NC_ITEM_REWARDINVENOPEN_REQ (0x004FC0D7..0x004FC11D): bitmask 0x56 -> 0x302E con 0x1203
+	if !checkItemStateMask(player, 0x56) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		fail := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_REWARDINVENOPENFAIL_ACK)
+		fail.WriteUint16(0x1203)
+		_ = client.SendPacket(fail)
+		return
+	}
+
 	page, err := pkt.Reader.ReadUint16()
 	if err != nil {
 		page = 0
@@ -1828,8 +1836,8 @@ func (h *Handler) handleRewardInvenOpen(client *network.Client, pkt *protocol.Pa
 	_ = client.SendPacket(ack)
 }
 
-// resolveChargedGoodsBundle resuelve un GoodsNo de tChargeItem usando ItemShop.shn (ItemMall::im_FindStruct)
-// o fallback directo por ID en ItemInfoServer.shn cuando GoodsNo corresponde a un ítem individual.
+// resolveChargedGoodsBundle resuelve un GoodsNo de tChargeItem usando ItemShop.shn (ItemMall::im_FindStruct).
+// sp_NC_ITEM_CHARGED_WITHDRAW_REQ (0x004928E5): límite < 32 ítems por paquete.
 func (h *Handler) resolveChargedGoodsBundle(ci *database.ChargedItem) []struct {
 	itemID uint16
 	lot    uint32
@@ -1852,20 +1860,11 @@ func (h *Handler) resolveChargedGoodsBundle(ci *database.ChargedItem) []struct {
 				}
 				if info, ok := h.itemStore.GetItemInfoByName(inxName); ok && info != nil {
 					rawEntries = append(rawEntries, bundleEntry{itemID: info.ID, lot: lot})
-					if len(rawEntries) >= 10 { // im_AddSet máximo 10 ítems por paquete en Zone.exe
+					if len(rawEntries) >= 31 { // < 32 en 0x004928E5
 						break
 					}
 				}
 			}
-		}
-	}
-	if len(rawEntries) == 0 {
-		if info, ok := h.itemStore.GetItemInfo(uint16(ci.GoodsNo)); ok && info != nil {
-			lot := ci.Amount
-			if lot == 0 {
-				lot = 1
-			}
-			rawEntries = append(rawEntries, bundleEntry{itemID: info.ID, lot: lot})
 		}
 	}
 	out := make([]struct {
@@ -1904,16 +1903,18 @@ func (h *Handler) findFreeInvenSlots(charID int, needed int) ([]int16, bool) {
 	return slots, len(slots) == needed
 }
 
-// handleChargedInvenOpen implementa sp_NC_ITEM_CHARGEDINVENOPEN_REQ (0x3020) y so_ply_FillChargedInven (0x3021)
-// según Zone.pdb (RVA 0x913C0 y 0x91F30):
-//   - Lee uint16 page (24 slots por página: from = page * 24, to = page * 24 + 23)
-//   - Consulta tChargeItem (usp_Charge_ItemSelectList) filtrando por userNo e isDraw = 0
-//   - Responde con 0x3021 (PROTO_NC_ITEM_CHARGEDINVENOPEN_ACK):
-//     ErrorCode (uint16 = 0x1041), nPartMark (uint8 = 3), NumOfChargedItem (uint16),
-//     seguido de PROTO_CHARGED_ITEM_INFO[NumOfChargedItem] (16 bytes cada uno: ItemOrderNo, ItemCode, ItemAmount, ItemRegisterDate).
+// handleChargedInvenOpen implementa sp_NC_ITEM_CHARGEDINVENOPEN_REQ (0x3020, VA 0x004923C0) y so_ply_FillChargedInven (0x3021):
 func (h *Handler) handleChargedInvenOpen(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
+		return
+	}
+
+	// 0x00492437..0x00492472: bitmask 0x5E -> 0x3021 con 0x1042
+	if !checkItemStateMask(player, 0x5E) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_CHARGEDINVENOPEN_ACK)
+		ack.WriteUint16(0x1042)
+		_ = client.SendPacket(ack)
 		return
 	}
 
@@ -1939,25 +1940,19 @@ func (h *Handler) handleChargedInvenOpen(client *network.Client, pkt *protocol.P
 	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_CHARGEDINVENOPEN_ACK)
-	ack.WriteUint16(0x1041)                 // ErrorCode = 0x1041 (4161 = éxito en so_ply_FillChargedInven, Zone.exe 0x492F8E)
-	ack.WriteByte(3)                        // nPartMark = 3 (first=1 | last=1, Zone.exe 0x493007)
-	ack.WriteUint16(uint16(len(pageItems))) // NumOfChargedItem
+	ack.WriteUint16(0x1041)
+	ack.WriteByte(3)
+	ack.WriteUint16(uint16(len(pageItems)))
 	for _, ci := range pageItems {
-		ack.WriteUint32(ci.RowNo)                                    // 0x00: ItemOrderNo (4 bytes)
-		ack.WriteUint32(ci.GoodsNo)                                  // 0x04: ItemCode (4 bytes)
-		ack.WriteUint32(ci.Amount)                                   // 0x08: ItemAmount (4 bytes)
-		ack.WriteUint32(database.PackShineDateTime(ci.RegisterDate)) // 0x0C: ItemRegisterDate (ShineDateTime, 4 bytes)
+		ack.WriteUint32(ci.RowNo)
+		ack.WriteUint32(ci.GoodsNo)
+		ack.WriteUint32(ci.Amount)
+		ack.WriteUint32(database.PackShineDateTime(ci.RegisterDate))
 	}
 	_ = client.SendPacket(ack)
 }
 
-// handleChargedWithdraw implementa sp_NC_ITEM_CHARGED_WITHDRAW_REQ (0x3022) y so_ply_ChargedWithdraw (0x3023)
-// según Zone.exe (VA 0x00492660 / 0x00492D90):
-//   - Lee ItemOrderNo (uint32)
-//   - Verifica espacio libre en Box 9 antes de retirar
-//   - Ejecuta usp_Charge_ItemDraw(rowNo, userNo, @RET)
-//   - Crea los ítems reales en tItem (StorageType=9), envía PROTO_NC_ITEM_CELLCHANGE_CMD (0x3001)
-//   - Responde con PROTO_NC_ITEM_CHARGED_WITHDRAW_ACK (0x3023): ItemOrderNo(4B) + err(2B, 0x1041 éxito)
+// handleChargedWithdraw implementa sp_NC_ITEM_CHARGED_WITHDRAW_REQ (0x3022, VA 0x00492660) y so_ply_ChargedWithdraw (0x3023):
 func (h *Handler) handleChargedWithdraw(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
@@ -1976,14 +1971,27 @@ func (h *Handler) handleChargedWithdraw(client *network.Client, pkt *protocol.Pa
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x00492704: bitmask 0x5E -> 0x1042
+	if !checkItemStateMask(player, 0x5E) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendWithdrawAck(0x1042)
 		return
 	}
-	if !player.ChargedInvenOpened {
-		sendWithdrawAck(0x1043) // ChargedInven no abierto aún en sp_NC_ITEM_CHARGED_WITHDRAW_REQ
+	// 0x00492751: mapa nulo -> 0x1046
+	if player.CurrentMap == nil {
+		sendWithdrawAck(0x1046)
 		return
 	}
+	if !player.ChargedInvenOpened {
+		sendWithdrawAck(0x1043)
+		return
+	}
+	// 0x0049285D: withdraw en curso -> 0x104B
+	if player.ChargedWithdrawPending {
+		sendWithdrawAck(0x104B)
+		return
+	}
+	player.ChargedWithdrawPending = true
+	defer func() { player.ChargedWithdrawPending = false }()
 
 	shopRepo := h.getChargedShopRepo()
 	if shopRepo == nil || h.charRepo == nil {
@@ -2004,19 +2012,23 @@ func (h *Handler) handleChargedWithdraw(client *network.Client, pkt *protocol.Pa
 		}
 	}
 	if target == nil {
-		sendWithdrawAck(0x1044) // ItemOrderNo no encontrado
+		sendWithdrawAck(0x1044)
 		return
 	}
 
 	bundle := h.resolveChargedGoodsBundle(target)
 	if len(bundle) == 0 {
-		sendWithdrawAck(0x104C) // ItemData no encontrado
+		sendWithdrawAck(0x1044) // 0x004927E9: ItemMall::im_FindStruct nulo -> 0x1044
+		return
+	}
+	if len(bundle) >= 32 {
+		sendWithdrawAck(0x1047) // 0x004928E5
 		return
 	}
 
 	freeSlots, hasSlots := h.findFreeInvenSlots(player.Char.ID, len(bundle))
 	if !hasSlots {
-		sendWithdrawAck(0x1045) // Inventario Box 9 lleno
+		sendWithdrawAck(0x1045)
 		return
 	}
 
@@ -2041,13 +2053,19 @@ func (h *Handler) handleChargedWithdraw(client *network.Client, pkt *protocol.Pa
 			sendWithdrawAck(0x1047)
 			return
 		}
+		// 0x00492AD5..0x00492AF1: tipo 0x18 inicializa cantidad/durabilidad = MaxLot
+		if h.itemStore != nil {
+			if info, ok := h.itemStore.GetItemInfo(entry.itemID); ok && info != nil && info.Class == 0x18 && info.MaxLot > 0 {
+				_ = h.charRepo.SetItemOption(newIt.ItemKey, iotAmount, int64(info.MaxLot))
+			}
+		}
 		h.sendCellChange(client, 9, freeSlots[i], newIt, 0xFFFF)
 		if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 			h.gameLogDispatcher.EnqueueType6(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(newIt.ItemID), newIt.ItemKey)
 		}
 	}
 
-	sendWithdrawAck(0x1041) // Éxito oficial en so_ply_ChargedWithdraw (VA 0x00492DF5)
+	sendWithdrawAck(0x1041)
 }
 
 // SetWorldID asigna el worldNo para auditoría oficial y telemetría.

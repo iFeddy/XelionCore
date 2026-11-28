@@ -94,11 +94,11 @@
 - **Alcance:** Corregir los 9 handlers en `handler.go` y `items_use_utilities.go` + helpers de estado/bitmask, conflicto 2H/multi-slot, bind-on-equip, `0x0D` level reduction, cajas válidas de reloc/split/drop, prohibición de drop parcial, merge en pick + `PROTO_NC_ITEM_SOMEONEPICK_CMD` (`0x3014`), y ordenamiento/merge/cooldown de auto-arrange (`nClassifyGrade`, `DemandLv` desc, `0x304B` primero). Tests unitarios dedicados y commit.
 
 ### Bloque 2 — Shop, Repurchase, Storage, Guild/Academy Storage, Charged y Reward Inven
-- **Estado:** **En progreso**
+- **Estado:** **Completado**
 - **Alcance:** Corregir los 14 handlers en `items_shop_storage.go` y `handler.go` (menú NPC, `DemandLv`, monedas Fame/GBCoin/GuildToken/ItemMoney multi-stack, error codes exactos, `0x2072` NpcReaction, clamping en sell/deposit/withdraw/guild/academy, capacidad 42 en recompra + merge, paginación 36 slots/16 páginas en storage, 4 páginas en account storage open, broadcasts `0x7493`/`0x9872`/`0x9874`, validaciones de charged/reward inven y cap 32). Tests unitarios y commit.
 
 ### Bloque 3 — Forge, Upgrades, Gems/Sockets, Dismantle, Mix y Random Options
-- **Estado:** **Pendiente**
+- **Estado:** **En progreso**
 - **Alcance:** Corregir los 12 handlers en `items_forge_craft.go` (tablas `ItemUpgrade`/`AccUpgrade`/`BRAccUpgrade`, fórmulas exactas de fallo/protección/crítico/Tier6+ sin destrucción en NewUpgrade, 2 modos de MoverUpgrade + RareMover, máx 1 socket creado + `totalSocket`, validación de gemas/grado/duplicado/`ActionEffectItem`, `ItemDismantle` por `curLv` con cantidad e ítem fijo, validaciones/init de `MixItem`, `rot_FillOption` ponderado + `ItemKey` en Accept + consumo real de `recoverCount` en Recover). Tests unitarios y commit.
 
 ### Bloque 4 — Item Use, ActiveSkill, Revive, Endurance, Utilities, Scrolls, Class Change, Furniture y Dice
