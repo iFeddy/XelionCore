@@ -1165,6 +1165,9 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Add player to map and broadcast spawn
 	player.CurrentMap.AddPlayer(player)
 
+	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
+	h.sendAbStateInformAfterLogin(player)
+
 	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
 	h.onPlayerMapLoginCompleteKQ(player)
 

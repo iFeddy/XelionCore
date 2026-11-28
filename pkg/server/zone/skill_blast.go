@@ -779,3 +779,31 @@ func (h *Handler) restorePlayerAbStates(player *ZonePlayer, states []*database.C
 		}
 	}
 }
+
+// sendAbStateInformAfterLogin emite PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD (0x242A) para todos los AbStates
+// activos del jugador una vez completado el ingreso al mapa (Zone.exe aeo_InformAfterLogin VA 0x00409A20).
+func (h *Handler) sendAbStateInformAfterLogin(player *ZonePlayer) {
+	if player == nil || player.Client == nil || len(player.ActiveStates) == 0 {
+		return
+	}
+	now := time.Now()
+	for id, st := range player.ActiveStates {
+		if st == nil || st.ExpiresAt.IsZero() {
+			continue
+		}
+		restMs := int(st.ExpiresAt.Sub(now).Milliseconds())
+		if restMs <= 0 {
+			continue
+		}
+		noEff := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD)
+		noEff.WriteUint32(uint32(id))
+		noEff.WriteUint32(uint32(restMs))
+		_ = player.Client.SendPacket(noEff)
+		if st.PolymorphID != 0 {
+			broadcastPolymorph(player.CurrentMap, player.MapObjectID, st.PolymorphID, id)
+		}
+	}
+	if h != nil {
+		h.syncPlayerAbStateParams(player)
+	}
+}
