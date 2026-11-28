@@ -584,3 +584,27 @@ func TestRuntime9_AbStateSaveTypeInfoRules(t *testing.T) {
 			player.HasAbState(100), player.HasAbState(101), player.HasAbState(102), player.HasAbState(103))
 	}
 }
+
+func TestRuntime10_ActiveSkillInfoServerParityCheck(t *testing.T) {
+	asSHN, err := shn.ReadFile("../../../data/ActiveSkill.shn")
+	if err != nil {
+		t.Fatalf("ActiveSkill.shn: %v", err)
+	}
+	srvSHN, err := shn.ReadFile("../../../data/ActiveSkillInfoServer.shn")
+	if err != nil {
+		t.Fatalf("ActiveSkillInfoServer.shn: %v", err)
+	}
+	ds := &DataStore{
+		ActiveSkillSHN: asSHN,
+		SHNTables:      map[string]*shn.File{"ActiveSkill": asSHN, "ActiveSkillInfoServer": srvSHN},
+	}
+	if err := ValidateActiveSkillParity(ds); err != nil {
+		t.Fatalf("Con los SHNs reales en paridad no debe fallar: %v", err)
+	}
+	// Simular desfase de filas -> debe retornar error para abortar el arranque
+	badSrv := &shn.File{Rows: srvSHN.Rows[:len(srvSHN.Rows)-1]}
+	ds.SHNTables["ActiveSkillInfoServer"] = badSrv
+	if err := ValidateActiveSkillParity(ds); err == nil {
+		t.Fatalf("Con distinta cantidad de filas entre ActiveSkill y ActiveSkillInfoServer debe retornar error")
+	}
+}

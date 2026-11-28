@@ -288,6 +288,9 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	if err != nil || ds.ActiveSkillSHN == nil {
 		log.Printf("[Zone][Data] Warning: ActiveSkill.shn load error: %v", err)
 	} else {
+		if err := ValidateActiveSkillParity(ds); err != nil {
+			return nil, err
+		}
 		log.Printf("[Zone][Data] Loaded ActiveSkill.shn (%d skills).", ds.ActiveSkillSHN.RecordCount)
 		ds.ActiveSkillMap = make(map[uint16]bool, len(ds.ActiveSkillSHN.Rows))
 		for i := range ds.ActiveSkillSHN.Rows {
@@ -361,4 +364,21 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	ds.LoadKQOfficialData(dataDir)
 
 	return ds, nil
+}
+
+// ValidateActiveSkillParity exige paridad exacta de filas entre ActiveSkill.shn y ActiveSkillInfoServer.shn.
+// Si difieren en cantidad de filas, retorna error para abortar el arranque de ZoneService.
+func ValidateActiveSkillParity(ds *DataStore) error {
+	if ds == nil || ds.ActiveSkillSHN == nil {
+		return nil
+	}
+	srvSHN := ds.GetSHN("ActiveSkillInfoServer")
+	if srvSHN == nil {
+		return fmt.Errorf("ActiveSkillInfoServer.shn no cargado (ActiveSkill.shn tiene %d filas)", len(ds.ActiveSkillSHN.Rows))
+	}
+	if len(ds.ActiveSkillSHN.Rows) != len(srvSHN.Rows) {
+		return fmt.Errorf("desfase de filas entre ActiveSkill.shn (%d) y ActiveSkillInfoServer.shn (%d): abortando arranque de zona",
+			len(ds.ActiveSkillSHN.Rows), len(srvSHN.Rows))
+	}
+	return nil
 }
