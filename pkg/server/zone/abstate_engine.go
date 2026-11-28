@@ -652,6 +652,19 @@ func (p *ZonePlayer) HasAbState(id uint16) bool {
 	return p.GetAbState(id) != nil
 }
 
+// broadcastPolymorph emite PROTO_NC_CHAR_POLYMORPH_CMD (0x10AF, 8B: player[2] + polymorph[2] + AbstateIndex[4])
+// al mapa (incluyendo al propio jugador). mobID=0 revierte al modelo normal.
+func broadcastPolymorph(zMap *ZoneMap, playerHandle, mobID, abID uint16) {
+	if zMap == nil {
+		return
+	}
+	poly := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_POLYMORPH_CMD)
+	poly.WriteUint16(playerHandle)
+	poly.WriteUint16(mobID)
+	poly.WriteUint32(uint32(abID))
+	zMap.Broadcast(poly, 0)
+}
+
 // handleDepolymorphCmd implementa PROTO_NC_CHAR_DEPOLYMORPH_CMD (0x10B0).
 func (h *Handler) handleDepolymorphCmd(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
@@ -671,6 +684,7 @@ func (h *Handler) handleDepolymorphCmd(client *network.Client, pkt *protocol.Pac
 
 	// Notificar actualización de estado según Zone.exe (0x2429 ABSTATEINFORM_CMD 8B + 0x2428 ABSTATERESET_CMD 6B)
 	if removedID != 0 {
+		broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0, removedID)
 		if player.Client != nil {
 			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
 			inform.WriteUint32(uint32(removedID))

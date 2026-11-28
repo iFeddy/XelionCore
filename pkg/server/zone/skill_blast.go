@@ -483,6 +483,9 @@ func (h *Handler) applyOneAbStateToPlayer(target *ZonePlayer, abID uint16, name 
 		setCmd.WriteUint16(target.MapObjectID)
 		setCmd.WriteUint32(uint32(abID))
 		target.CurrentMap.broadcastSkillAOI(setCmd, target.MapObjectID, target.MapObjectID)
+		if st.PolymorphID != 0 {
+			broadcastPolymorph(target.CurrentMap, target.MapObjectID, st.PolymorphID, abID)
+		}
 	}
 }
 
@@ -665,7 +668,7 @@ func (h *Handler) clearPlayerAbStatesByRule(player *ZonePlayer, keepFn func(AbSt
 		cat = h.dataStore.SkillCatalog
 	}
 	removed := 0
-	for id := range player.ActiveStates {
+	for id, st := range player.ActiveStates {
 		saveType := 0
 		if cat != nil {
 			if abDef := cat.LookupAbStateByIndex(id); abDef != nil {
@@ -675,7 +678,11 @@ func (h *Handler) clearPlayerAbStatesByRule(player *ZonePlayer, keepFn func(AbSt
 		if keepFn(cat.AbStateSaveRule(saveType)) {
 			continue
 		}
+		wasPoly := st != nil && st.PolymorphID != 0
 		player.RemoveAbState(id)
+		if wasPoly {
+			broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0, id)
+		}
 		if player.Client != nil {
 			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
 			inform.WriteUint32(uint32(id))

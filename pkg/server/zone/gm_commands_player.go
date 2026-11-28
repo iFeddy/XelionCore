@@ -860,8 +860,12 @@ func init() {
 
 			if strings.EqualFold(arg, "clear") {
 				removed := 0
-				for id := range player.ActiveStates {
+				for id, st := range player.ActiveStates {
+					wasPoly := st != nil && st.PolymorphID != 0
 					player.RemoveAbState(id)
+					if wasPoly {
+						broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0, id)
+					}
 					if player.Client != nil {
 						inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
 						inform.WriteUint32(uint32(id))
