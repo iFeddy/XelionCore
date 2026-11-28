@@ -688,8 +688,9 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 			_ = h.charRepo.SaveCharLevelExp(player.Char.ID, int16(player.Char.Level), player.Char.TCharacterState.Exp)
 			_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
 
-			// 3. CALL usp_Char_SetRestExpExecTime oficial
+			// 3. CALL usp_Char_SetRestExpExecTime oficial y persistir AbStates (tCharacterState)
 			_ = h.charRepo.SetRestExpExecTime(player.Char.ID, time.Now())
+			h.savePlayerAbStates(player)
 
 			_ = h.charRepo.UpdateCharacter(player.Char)
 		}
@@ -986,13 +987,14 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	}
 	_ = p.Client.SendPacket(questsRepeat)
 
-	// 7. 0x103E - PROTO_NC_CHAR_CLIENT_PASSIVE_CMD (Siempre, clasificado por PassiveSkill.shn)
+	// 7. 0x103E - PROTO_NC_CHAR_CLIENT_PASSIVE_CMD (Siempre; en tSkill las pasivas tienen offset +0x7530)
 	var activeSkills []*database.CharacterSkill
 	var passiveSkills []*database.CharacterSkill
 	if h.charRepo != nil && p.Char != nil {
 		skills, _ := h.charRepo.GetCharacterSkills(p.Char.ID)
+		p.SyncLearnedSkills(skills)
 		for _, sk := range skills {
-			if h.dataStore != nil && h.dataStore.IsPassiveSkill(sk.SkillNo) {
+			if sk.SkillNo >= PassiveSkillIDOffset {
 				passiveSkills = append(passiveSkills, sk)
 			} else {
 				activeSkills = append(activeSkills, sk)
@@ -1003,7 +1005,8 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	passiveSkillsPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_PASSIVE_CMD)
 	passiveSkillsPkt.WriteUint16(uint16(len(passiveSkills)))
 	for _, ps := range passiveSkills {
-		passiveSkillsPkt.WriteUint16(ps.SkillNo)
+		// El cliente espera el ID base de PassiveSkill.shn (< 0x3E8 = 1000, Zone.exe cpl_Store VA 0x00447B23)
+		passiveSkillsPkt.WriteUint16(ps.SkillNo - PassiveSkillIDOffset)
 	}
 	_ = p.Client.SendPacket(passiveSkillsPkt)
 
@@ -1051,7 +1054,9 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	raidNo := uint16(0xFFFF)
 	if h.charRepo != nil && p.Char != nil {
 		_, _ = h.charRepo.GetCharacterOptions(p.Char.ID)
-		_, _ = h.charRepo.GetCharacterStates(p.Char.ID)
+		if savedStates, err := h.charRepo.GetCharacterStates(p.Char.ID); err == nil && len(savedStates) > 0 {
+			h.restorePlayerAbStates(p, savedStates)
+		}
 		_, _ = h.charRepo.GetItemActionCoolTime(p.Char.ID)
 		_, _ = h.charRepo.GetRestExpExecTime(p.Char.ID)
 		if ptNo, _, _, err := h.charRepo.GetPartyByChar(p.Char.ID); err == nil && ptNo > 0 {
@@ -1160,6 +1165,9 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Add player to map and broadcast spawn
 	player.CurrentMap.AddPlayer(player)
 
+	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
+	h.sendAbStateInformAfterLogin(player)
+
 	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
 	h.onPlayerMapLoginCompleteKQ(player)
 
@@ -1224,6 +1232,7 @@ func (h *Handler) handleMoveWalk(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
+	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayerCmd(player, int(fromX), int(fromY), int(toX), int(toY), true)
 }
 
@@ -1248,6 +1257,7 @@ func (h *Handler) handleMoveRun(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
+	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayerCmd(player, int(fromX), int(fromY), int(toX), int(toY), false)
 
 	// Verificar activación de Gate si el jugador corrió hacia el portal
@@ -2345,10 +2355,14 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 		}
 	}
 
+	// Aplicar AbStateSaveTypeInfo.shn (IsSaveLink == 0 se limpia al cambiar de mapa)
+	h.clearPlayerAbStatesOnMapLink(player)
+
 	// Si el mapa destino está en otra zona (inter-zone transfer -> PROTO_NC_MAP_LINKOTHER_CMD 0x180A, sizeof=30, wire=32)
 	if (h.multiNode || h.zoneNo > 0) && targetZoneNo != h.zoneNo && h.charRepo != nil {
 		ip, port, isOnline, err := h.charRepo.ResolveMapEndpoint(h.worldID, targetZoneNo)
 		if err == nil && isOnline && ip != "" && port > 0 {
+			h.savePlayerAbStatesForLink(player)
 			randomID := uint16(time.Now().UnixNano() & 0xFFFF)
 			if randomID == 0 {
 				randomID = 1

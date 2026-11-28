@@ -102,6 +102,9 @@ func (gl *MapGameLoop) tick100ms() {
 	gl.zMap.TickMonsters100ms(now)
 
 	for _, p := range players {
+		if p.PendingCast != nil && !now.Before(p.PendingCast.ExecuteAt) && gl.zMap.handler != nil {
+			gl.zMap.handler.FinishPendingSkillCast(p, now)
+		}
 		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() {
 			if now.Sub(p.LastAttackTime) >= 1000*time.Millisecond {
 				gl.executeAutoAttack(p, now)
@@ -265,7 +268,16 @@ func (gl *MapGameLoop) tick1s() {
 			}
 
 			if !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
+				wasPoly := st.PolymorphID != 0
 				p.RemoveAbState(id)
+				if wasPoly {
+					broadcastPolymorph(gl.zMap, p.MapObjectID, 0xFFFF, id)
+				}
+				if gl.zMap.handler != nil {
+					gl.zMap.handler.syncPlayerAbStateParams(p)
+				} else {
+					p.RecalculateAbStateStats()
+				}
 				if p.Client != nil {
 					informCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
 					informCmd.WriteUint32(uint32(id))
@@ -411,9 +423,101 @@ func (gl *MapGameLoop) tick1s() {
 			_ = p.Client.SendPacket(spUpdate)
 		}
 	}
+	// Expirar AbStates en monstruos y difundir PROTO_NC_BAT_ABSTATERESET_CMD (0x2428)
+	for _, m := range gl.zMap.GetAllMonsters() {
+		if m == nil {
+			continue
+		}
+		var expiredIDs []uint16
+		m.mu.Lock()
+		for id, st := range m.ActiveStates {
+			if st != nil && !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
+				delete(m.ActiveStates, id)
+				expiredIDs = append(expiredIDs, id)
+			}
+		}
+		m.mu.Unlock()
+		for _, id := range expiredIDs {
+			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			resetCmd.WriteUint16(m.Handle)
+			resetCmd.WriteUint32(uint32(id))
+			gl.zMap.Broadcast(resetCmd, 0)
+		}
+	}
+
+	// Tick de zonas persistentes en el suelo (MagicField: Inferno, FrostNova, etc.)
+	gl.tickMagicFields(now)
+
 	// Tick de script Lua KQ activo (1 Hz, Zone.exe CinemaComplex @ 0x005089A0)
 	if gl.zMap.KQScriptActive {
 		gl.zMap.TickKQScript()
+	}
+}
+
+// AddMagicField registra una zona persistente en el mapa.
+func (zm *ZoneMap) AddMagicField(mf *ActiveMagicField) {
+	if zm == nil || mf == nil {
+		return
+	}
+	zm.mu.Lock()
+	zm.magicFields = append(zm.magicFields, mf)
+	zm.mu.Unlock()
+}
+
+// tickMagicFields aplica ticks periódicos de daño/AbState de zonas persistentes en el suelo y expira las vencidas.
+func (gl *MapGameLoop) tickMagicFields(now time.Time) {
+	if gl == nil || gl.zMap == nil {
+		return
+	}
+	gl.zMap.mu.Lock()
+	if len(gl.zMap.magicFields) == 0 {
+		gl.zMap.mu.Unlock()
+		return
+	}
+	active := gl.zMap.magicFields[:0]
+	var ready []*ActiveMagicField
+	for _, mf := range gl.zMap.magicFields {
+		if mf == nil || mf.Caster == nil || mf.SkillDef == nil || now.After(mf.ExpiresAt) {
+			continue
+		}
+		if mf.Caster.CurrentMap != gl.zMap || mf.Caster.State == 3 {
+			continue
+		}
+		active = append(active, mf)
+		interval := mf.TickInterval
+		if interval <= 0 {
+			interval = time.Second
+		}
+		if mf.LastTickAt.IsZero() || now.Sub(mf.LastTickAt) >= interval {
+			mf.LastTickAt = now
+			ready = append(ready, mf)
+		}
+	}
+	gl.zMap.magicFields = active
+	gl.zMap.mu.Unlock()
+
+	if gl.zMap.handler == nil {
+		return
+	}
+	for _, mf := range ready {
+		mobs := selectAoEMonsters(gl.zMap, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
+		if len(mobs) == 0 {
+			continue
+		}
+		var hitTargets []skillDamageTarget
+		var deadHandles []uint16
+		for _, mob := range mobs {
+			res, isDead := gl.zMap.handler.resolveSkillBlastOnEntity(mf.Caster, mob, mf.SkillDef, mf.EmpDmg, mf.EmpKeep)
+			hitTargets = append(hitTargets, res)
+			if isDead {
+				deadHandles = append(deadHandles, mob.Handle)
+			}
+		}
+		emitSkillBashHitDamage(gl.zMap, mf.CastIndex, mf.Caster.MapObjectID, hitTargets)
+		emitSkillBashHitBlast(gl.zMap, mf.CastIndex, mf.Caster.MapObjectID, mf.SkillDef.ID)
+		for _, dh := range deadHandles {
+			emitReallyKill(gl.zMap, dh, mf.Caster.MapObjectID)
+		}
 	}
 }
 

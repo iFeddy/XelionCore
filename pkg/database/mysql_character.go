@@ -671,20 +671,23 @@ func (r *MySQLCharacterRepository) DecStatPoint(charNo int, statType byte) error
 	return nil
 }
 
-// GetCharacterStates obtiene la lista de estados anormales persistidos invocando p_Char_GetStateAll.
+// GetCharacterStates obtiene la lista de estados anormales persistidos con tiempo restante
+// invocando p_Char_GetStateAllWithRestTime (11 columnas oficiales).
 func (r *MySQLCharacterRepository) GetCharacterStates(charNo int) ([]*CharacterStateData, error) {
-	rows, err := r.db.Query("CALL p_Char_GetStateAll(?)", charNo)
+	rows, err := r.db.Query("CALL p_Char_GetStateAllWithRestTime(?)", charNo)
 	if err != nil {
-		return nil, fmt.Errorf("error calling p_Char_GetStateAll(%d): %w", charNo, err)
+		return nil, fmt.Errorf("error calling p_Char_GetStateAllWithRestTime(%d): %w", charNo, err)
 	}
 	defer rows.Close()
 
 	var states []*CharacterStateData
 	for rows.Next() {
 		s := &CharacterStateData{CharNo: charNo}
+		var casterLv, casterAtk int
 		if err := rows.Scan(
-			&s.StateNo, &s.StateLevel, &s.StateTime, &s.StateCount,
+			&s.StateNo, &s.StateLevel, &s.StateTime, &s.RestTime, &s.StateCount,
 			&s.PowerDamage, &s.PowerSP, &s.PowerKeepTime, &s.PowerCoolTime,
+			&casterLv, &casterAtk,
 		); err == nil {
 			states = append(states, s)
 		}
