@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iFeddy/XelionCore/pkg/data/abstate"
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -34,12 +33,9 @@ func setupFase12TestEnvironment(t *testing.T) (*Handler, *ZoneMap, *ZonePlayer, 
 	classStore := classparam.NewStore()
 	_ = classStore.LoadDir(filepath.Join(dataDir, "World", "ClassParam"))
 
-	abstateDB, _ := abstate.LoadFromDir(filepath.Join(dataDir, "AbState"))
-
 	ds := &DataStore{
 		CombatStore: combatStore,
 		ClassStore:  classStore,
-		AbState:     abstateDB,
 	}
 
 	charRepo := database.NewMemoryCharacterRepositoryWithFile("")

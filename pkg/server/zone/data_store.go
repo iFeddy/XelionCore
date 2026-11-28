@@ -5,7 +5,6 @@ import (
 	"log"
 	"path/filepath"
 
-	"github.com/iFeddy/XelionCore/pkg/data/abstate"
 	"github.com/iFeddy/XelionCore/pkg/data/areabmp"
 	"github.com/iFeddy/XelionCore/pkg/data/blockinfo"
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
@@ -41,7 +40,6 @@ type DataStore struct {
 	DropStore          *drop.Store
 	CombatStore        *combat.Store
 	NPCItem            *npcitem.Database
-	AbState            *abstate.Database
 	MiscStore          *misc.Store
 	QuestParser        *questparser.Store
 	Script             *script.Database
@@ -246,14 +244,6 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 		log.Printf("[Zone][Data] Warning: NPCItemList load error: %v", err)
 	} else {
 		log.Printf("[Zone][Data] Loaded %d merchant inventories.", len(ds.NPCItem.Merchants))
-	}
-
-	// 13. AbState (Buffs / Debuffs)
-	ds.AbState, err = abstate.LoadFromDir(filepath.Join(dataDir, "AbState"))
-	if err != nil {
-		log.Printf("[Zone][Data] Warning: AbState load error: %v", err)
-	} else {
-		log.Printf("[Zone][Data] Loaded %d abnormal state configurations.", len(ds.AbState.States))
 	}
 
 	// 14. Misc Store

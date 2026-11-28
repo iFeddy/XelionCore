@@ -1,10 +1,8 @@
 package zone
 
 import (
-	"sync"
 	"time"
 
-	"github.com/iFeddy/XelionCore/pkg/data/abstate"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -652,54 +650,6 @@ func (p *ZonePlayer) IsStunned() bool {
 // HasAbState verifica si el jugador tiene activo un AbState por su ID oficial.
 func (p *ZonePlayer) HasAbState(id uint16) bool {
 	return p.GetAbState(id) != nil
-}
-
-// AbStateEngine gobierna la aplicación de estados, cálculo de ticks DoT/HoT y limpieza de expirados.
-type AbStateEngine struct {
-	mu sync.RWMutex
-	db *abstate.Database
-}
-
-// NewAbStateEngine inicializa el motor de estados anormales.
-func NewAbStateEngine(db *abstate.Database) *AbStateEngine {
-	return &AbStateEngine{
-		db: db,
-	}
-}
-
-// CreateActiveState instancia un ActiveAbState a partir de la definición JSON o SHN.
-func (e *AbStateEngine) CreateActiveState(stateID uint16, level int) *ActiveAbState {
-	st := &ActiveAbState{
-		ID:          stateID,
-		Level:       level,
-		DotInterval: 1 * time.Second,
-	}
-
-	if e.db != nil {
-		if cfg, ok := e.db.GetByID(stateID); ok && cfg != nil {
-			st.Name = cfg.Name
-			if lvlCfg, err := cfg.GetLevelConfig(level); err == nil && lvlCfg != nil {
-				st.Duration = time.Duration(lvlCfg.DurationMs) * time.Millisecond
-				if st.Duration == 0 {
-					st.Duration = 10 * time.Second
-				}
-				st.ExpiresAt = time.Now().Add(st.Duration)
-				st.DotDamage = int(lvlCfg.DotDamage)
-				if lvlCfg.DotIntervalMs > 0 {
-					st.DotInterval = time.Duration(lvlCfg.DotIntervalMs) * time.Millisecond
-				}
-				st.SpeedDownRate = int(lvlCfg.SpeedDownRate)
-				st.ShieldHP = int(lvlCfg.MaxShield)
-			}
-		}
-	}
-
-	if st.Duration == 0 {
-		st.Duration = 30 * time.Second
-		st.ExpiresAt = time.Now().Add(st.Duration)
-	}
-
-	return st
 }
 
 // handleDepolymorphCmd implementa PROTO_NC_CHAR_DEPOLYMORPH_CMD (0x10B0).

@@ -460,16 +460,16 @@ func (m *ZoneMap) bridgeCompleteWedding(groomHandle, brideHandle uint32) {
 }
 
 func (m *ZoneMap) bridgeApplyAbstateByName(handle uint32, staName string, level, durationMs int) {
-	if m.dataStore == nil || m.dataStore.AbState == nil {
+	if m.dataStore == nil || m.dataStore.SkillCatalog == nil {
 		return
 	}
-	if st, ok := m.dataStore.AbState.GetByName(staName); ok && st != nil {
+	if def := m.dataStore.SkillCatalog.LookupAbState(staName); def != nil {
 		sec := uint32(durationMs / 1000)
 		if sec == 0 && durationMs > 0 {
 			sec = 1
 		}
 		if m.worldBridge != nil {
-			m.worldBridge.SetAbstate(handle, st.ID, uint16(level), sec)
+			m.worldBridge.SetAbstate(handle, def.ID, uint16(level), sec)
 		}
 	}
 }

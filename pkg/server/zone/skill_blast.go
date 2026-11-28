@@ -430,8 +430,7 @@ func (h *Handler) applyCureOrDispel(target *ZonePlayer, isCure, isDispelEnemy bo
 	return true
 }
 
-// resolveAbStateInfo obtiene ID, duración base, metadatos y acciones desde Abstate.shn + SubAbstate.shn
-// (con fallback al repositorio JSON data/AbState para los 10 estados legacy).
+// resolveAbStateInfo obtiene ID, duración base, metadatos y acciones desde Abstate.shn + SubAbstate.shn.
 func (h *Handler) resolveAbStateInfo(name string, strength int) (id uint16, dur time.Duration, def *AbStateDef, sub *SubAbStateDef, ok bool) {
 	if h == nil || h.dataStore == nil {
 		return 0, 0, nil, nil, false
@@ -444,15 +443,6 @@ func (h *Handler) resolveAbStateInfo(name string, strength int) (id uint16, dur 
 				ms = s.KeepTimeMs
 			}
 			return d.ID, time.Duration(ms) * time.Millisecond, d, s, true
-		}
-	}
-	if h.dataStore.AbState != nil {
-		if cfg, found := h.dataStore.AbState.GetByName(name); found && cfg != nil {
-			d := 10 * time.Second
-			if lvlCfg, err := cfg.GetLevelConfig(strength); err == nil && lvlCfg != nil && lvlCfg.DurationMs > 0 {
-				d = time.Duration(lvlCfg.DurationMs) * time.Millisecond
-			}
-			return cfg.ID, d, nil, nil, true
 		}
 	}
 	return 0, 0, nil, nil, false
