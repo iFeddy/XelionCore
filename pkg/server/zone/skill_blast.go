@@ -610,9 +610,18 @@ func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, s
 	return applied
 }
 
-// savePlayerAbStates persiste en tCharacterState los AbStates activos con AbStateSaveType != 0
+// savePlayerAbStates persiste en tCharacterState los AbStates activos según AbStateSaveTypeInfo.shn (IsSaveLogoff == 1)
 // al desconectar o guardar personaje (Zone.exe so_SaveAbnormalState).
 func (h *Handler) savePlayerAbStates(player *ZonePlayer) {
+	h.persistPlayerAbStates(player, false)
+}
+
+// savePlayerAbStatesForLink persiste en tCharacterState los AbStates con IsSaveLink == 1 antes de un warp inter-zona.
+func (h *Handler) savePlayerAbStatesForLink(player *ZonePlayer) {
+	h.persistPlayerAbStates(player, true)
+}
+
+func (h *Handler) persistPlayerAbStates(player *ZonePlayer, isMapLink bool) {
 	if h == nil || h.charRepo == nil || player == nil || player.Char == nil || len(player.ActiveStates) == 0 {
 		return
 	}
@@ -632,7 +641,12 @@ func (h *Handler) savePlayerAbStates(player *ZonePlayer) {
 		shouldSave := false
 		if cat != nil {
 			if abDef := cat.LookupAbStateByIndex(id); abDef != nil {
-				shouldSave = abDef.SaveType != 0
+				rule := cat.AbStateSaveRule(abDef.SaveType)
+				if isMapLink {
+					shouldSave = rule.IsSaveLink
+				} else {
+					shouldSave = rule.IsSaveLogoff
+				}
 			} else {
 				shouldSave = st.IsBuff && restMs >= 5000
 			}
@@ -648,6 +662,62 @@ func (h *Handler) savePlayerAbStates(player *ZonePlayer) {
 		}
 		_ = h.charRepo.SetCharacterState(player.Char.ID, int16(id), int16(st.Level), stateTimeMs, restMs, 0, 0, 0, 0, 0)
 	}
+}
+
+// clearPlayerAbStatesByRule remueve los AbStates activos que no sobreviven al evento (muerte o cambio de mapa)
+// según las columnas IsSaveDie / IsSaveLink de AbStateSaveTypeInfo.shn.
+func (h *Handler) clearPlayerAbStatesByRule(player *ZonePlayer, keepFn func(AbStateSaveTypeRule) bool) int {
+	if player == nil || len(player.ActiveStates) == 0 {
+		return 0
+	}
+	var cat *SkillCatalog
+	if h != nil && h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
+	removed := 0
+	for id := range player.ActiveStates {
+		saveType := 0
+		if cat != nil {
+			if abDef := cat.LookupAbStateByIndex(id); abDef != nil {
+				saveType = abDef.SaveType
+			}
+		}
+		if keepFn(cat.AbStateSaveRule(saveType)) {
+			continue
+		}
+		player.RemoveAbState(id)
+		if player.Client != nil {
+			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+			inform.WriteUint32(uint32(id))
+			inform.WriteUint32(0)
+			_ = player.Client.SendPacket(inform)
+		}
+		if player.CurrentMap != nil {
+			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			resetCmd.WriteUint16(player.MapObjectID)
+			resetCmd.WriteUint32(uint32(id))
+			player.CurrentMap.Broadcast(resetCmd, 0)
+		}
+		removed++
+	}
+	if removed > 0 {
+		if h != nil {
+			h.syncPlayerAbStateParams(player)
+		} else {
+			player.RecalculateAbStateStats()
+		}
+	}
+	return removed
+}
+
+// clearPlayerAbStatesOnDie limpia al morir todos los AbStates con IsSaveDie == 0 (SaveType 0 y 1).
+func (h *Handler) clearPlayerAbStatesOnDie(player *ZonePlayer) int {
+	return h.clearPlayerAbStatesByRule(player, func(r AbStateSaveTypeRule) bool { return r.IsSaveDie })
+}
+
+// clearPlayerAbStatesOnMapLink limpia al cambiar de mapa los AbStates con IsSaveLink == 0 (SaveType 0).
+func (h *Handler) clearPlayerAbStatesOnMapLink(player *ZonePlayer) int {
+	return h.clearPlayerAbStatesByRule(player, func(r AbStateSaveTypeRule) bool { return r.IsSaveLink })
 }
 
 // restorePlayerAbStates reconstruye los AbStates persistidos en tCharacterState al ingresar al mapa,

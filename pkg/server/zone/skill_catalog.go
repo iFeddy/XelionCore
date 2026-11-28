@@ -253,7 +253,15 @@ type AbStateDef struct {
 	PartyStates [5]string
 	PartyRange  int
 	DispelIndex int // 1 = buff removible, 2 = debuff
-	SaveType    int // Abstate.shn AbStateSaveType (!= 0 => persistir en tCharacterState al desconectar)
+	SaveType    int // Abstate.shn AbStateSaveType (clave de AbStateSaveTypeInfo.shn: 0..3)
+}
+
+// AbStateSaveTypeRule representa una fila oficial de AbStateSaveTypeInfo.shn.
+type AbStateSaveTypeRule struct {
+	SaveType     int
+	IsSaveLink   bool
+	IsSaveDie    bool
+	IsSaveLogoff bool
 }
 
 // SubAbStateAction representa un par ActionIndex/ActionArg de SubAbstate.shn (A..D).
@@ -340,9 +348,10 @@ type SkillCatalog struct {
 	PassivesByID    map[uint16]*PassiveSkillDef // índice: ID base de PassiveSkill.shn (0..842)
 	ItemWeaponType  map[uint16]uint8            // índice: ItemInfo.shn ID -> WeaponType
 	UseClassMatrix  map[uint32][28]bool         // índice 1..27 = Job ID oficial (Fig=1 .. Sav=27)
-	AbStateByInx    map[string]*AbStateDef      // índice: lower(InxName) desde Abstate.shn
-	AbStateByIndex  map[uint16]*AbStateDef      // índice: AbStataIndex (0..791) desde Abstate.shn
-	SubAbStateByKey map[string]*SubAbStateDef   // índice: lower(InxName)#Strength desde SubAbstate.shn
+	AbStateByInx     map[string]*AbStateDef      // índice: lower(InxName) desde Abstate.shn
+	AbStateByIndex   map[uint16]*AbStateDef      // índice: AbStataIndex (0..791) desde Abstate.shn
+	SubAbStateByKey  map[string]*SubAbStateDef   // índice: lower(InxName)#Strength desde SubAbstate.shn
+	AbStateSaveTypes map[int]AbStateSaveTypeRule // índice: AbStateSaveType (0..3) desde AbStateSaveTypeInfo.shn
 }
 
 // ComputePassiveBonuses calcula los bonificadores efectivos de las skills pasivas aprendidas por el jugador
@@ -451,6 +460,26 @@ func (c *SkillCatalog) LookupAbStateByIndex(idx uint16) *AbStateDef {
 	return c.AbStateByIndex[idx]
 }
 
+// AbStateSaveRule retorna la regla oficial de AbStateSaveTypeInfo.shn para un SaveType (0..3).
+func (c *SkillCatalog) AbStateSaveRule(saveType int) AbStateSaveTypeRule {
+	if c != nil && c.AbStateSaveTypes != nil {
+		if r, ok := c.AbStateSaveTypes[saveType]; ok {
+			return r
+		}
+	}
+	// Fallback idéntico a AbStateSaveTypeInfo.shn (4 filas oficiales 0..3)
+	switch saveType {
+	case 1:
+		return AbStateSaveTypeRule{SaveType: 1, IsSaveLink: true, IsSaveDie: false, IsSaveLogoff: true}
+	case 2:
+		return AbStateSaveTypeRule{SaveType: 2, IsSaveLink: true, IsSaveDie: true, IsSaveLogoff: true}
+	case 3:
+		return AbStateSaveTypeRule{SaveType: 3, IsSaveLink: true, IsSaveDie: true, IsSaveLogoff: false}
+	default:
+		return AbStateSaveTypeRule{SaveType: 0, IsSaveLink: false, IsSaveDie: false, IsSaveLogoff: false}
+	}
+}
+
 // LookupSubAbState busca la entrada de SubAbstate.shn por (InxName, Strength) con fallback a 999 y 1.
 func (c *SkillCatalog) LookupSubAbState(inxName string, strength int) *SubAbStateDef {
 	if c == nil || c.SubAbStateByKey == nil || inxName == "" || inxName == "-" {
@@ -536,9 +565,10 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 		PassivesByID:    make(map[uint16]*PassiveSkillDef),
 		ItemWeaponType:  make(map[uint16]uint8),
 		UseClassMatrix:  make(map[uint32][28]bool),
-		AbStateByInx:    make(map[string]*AbStateDef),
-		AbStateByIndex:  make(map[uint16]*AbStateDef),
-		SubAbStateByKey: make(map[string]*SubAbStateDef),
+		AbStateByInx:     make(map[string]*AbStateDef),
+		AbStateByIndex:   make(map[uint16]*AbStateDef),
+		SubAbStateByKey:  make(map[string]*SubAbStateDef),
+		AbStateSaveTypes: make(map[int]AbStateSaveTypeRule),
 	}
 	if ds == nil {
 		return cat
@@ -857,6 +887,19 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 					{Index: row.GetInt("ActionIndexC"), Arg: row.GetInt("ActionArgC")},
 					{Index: row.GetInt("ActionIndexD"), Arg: row.GetInt("ActionArgD")},
 				},
+			}
+		}
+	}
+
+	if stSHN := ds.GetSHN("AbStateSaveTypeInfo"); stSHN != nil {
+		for i := range stSHN.Rows {
+			row := &stSHN.Rows[i]
+			st := row.GetInt("AbStateSaveType")
+			cat.AbStateSaveTypes[st] = AbStateSaveTypeRule{
+				SaveType:     st,
+				IsSaveLink:   row.GetInt("IsSaveLink") != 0,
+				IsSaveDie:    row.GetInt("IsSaveDie") != 0,
+				IsSaveLogoff: row.GetInt("IsSaveLogoff") != 0,
 			}
 		}
 	}

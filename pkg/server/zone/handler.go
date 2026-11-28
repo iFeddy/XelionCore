@@ -2352,10 +2352,14 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 		}
 	}
 
+	// Aplicar AbStateSaveTypeInfo.shn (IsSaveLink == 0 se limpia al cambiar de mapa)
+	h.clearPlayerAbStatesOnMapLink(player)
+
 	// Si el mapa destino está en otra zona (inter-zone transfer -> PROTO_NC_MAP_LINKOTHER_CMD 0x180A, sizeof=30, wire=32)
 	if (h.multiNode || h.zoneNo > 0) && targetZoneNo != h.zoneNo && h.charRepo != nil {
 		ip, port, isOnline, err := h.charRepo.ResolveMapEndpoint(h.worldID, targetZoneNo)
 		if err == nil && isOnline && ip != "" && port > 0 {
+			h.savePlayerAbStatesForLink(player)
 			randomID := uint16(time.Now().UnixNano() & 0xFFFF)
 			if randomID == 0 {
 				randomID = 1

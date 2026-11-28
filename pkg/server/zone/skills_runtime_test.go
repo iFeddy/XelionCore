@@ -523,3 +523,64 @@ func TestGMCommand_SetAbState(t *testing.T) {
 		t.Errorf("&setabstate clear debería limpiar todos los estados, quedaron %d", len(player.ActiveStates))
 	}
 }
+
+func TestRuntime9_AbStateSaveTypeInfoRules(t *testing.T) {
+	h, zMap, player, _ := setupFase12TestEnvironment(t)
+	zMap.handler = h
+	stSHN, err := shn.ReadFile("../../../data/AbStateSaveTypeInfo.shn")
+	if err != nil {
+		t.Fatalf("AbStateSaveTypeInfo.shn: %v", err)
+	}
+	activeSHN, err := shn.ReadFile("../../../data/ActiveSkill.shn")
+	if err != nil {
+		t.Fatalf("ActiveSkill.shn: %v", err)
+	}
+	ds := &DataStore{
+		ActiveSkillSHN: activeSHN,
+		SHNTables: map[string]*shn.File{
+			"ActiveSkill":         activeSHN,
+			"AbStateSaveTypeInfo": stSHN,
+		},
+	}
+	cat := BuildSkillCatalog(ds)
+	cat.AbStateByIndex[100] = &AbStateDef{ID: 100, InxName: "StaType0", SaveType: 0} // Link=0 Die=0 Logoff=0
+	cat.AbStateByIndex[101] = &AbStateDef{ID: 101, InxName: "StaType1", SaveType: 1} // Link=1 Die=0 Logoff=1
+	cat.AbStateByIndex[102] = &AbStateDef{ID: 102, InxName: "StaType2", SaveType: 2} // Link=1 Die=1 Logoff=1
+	cat.AbStateByIndex[103] = &AbStateDef{ID: 103, InxName: "StaType3", SaveType: 3} // Link=1 Die=1 Logoff=0
+	ds.SkillCatalog = cat
+	h.dataStore = ds
+
+	addAll := func() {
+		for _, id := range []uint16{100, 101, 102, 103} {
+			player.AddAbState(&ActiveAbState{ID: id, IsBuff: true, Duration: time.Minute, ExpiresAt: time.Now().Add(time.Minute)})
+		}
+	}
+
+	// 1. Logoff: solo SaveType 1 y 2 deben guardarse en tCharacterState (NO 0 ni 3)
+	addAll()
+	h.savePlayerAbStates(player)
+	saved, _ := h.charRepo.GetCharacterStates(player.Char.ID)
+	savedSet := map[int16]bool{}
+	for _, s := range saved {
+		savedSet[s.StateNo] = true
+	}
+	if savedSet[100] || !savedSet[101] || !savedSet[102] || savedSet[103] {
+		t.Fatalf("Logoff debe guardar solo SaveType 1 y 2 (101, 102), got %+v", savedSet)
+	}
+
+	// 2. Cambio de mapa (Link): SaveType 0 se borra; 1, 2 y 3 sobreviven
+	addAll()
+	h.clearPlayerAbStatesOnMapLink(player)
+	if player.HasAbState(100) || !player.HasAbState(101) || !player.HasAbState(102) || !player.HasAbState(103) {
+		t.Errorf("MapLink debe borrar solo SaveType 0 (got 100=%v 101=%v 102=%v 103=%v)",
+			player.HasAbState(100), player.HasAbState(101), player.HasAbState(102), player.HasAbState(103))
+	}
+
+	// 3. Muerte (Die): SaveType 0 y 1 se borran; 2 y 3 sobreviven
+	addAll()
+	sendCharDeadMenu(player)
+	if player.HasAbState(100) || player.HasAbState(101) || !player.HasAbState(102) || !player.HasAbState(103) {
+		t.Errorf("Die debe borrar SaveType 0 y 1 y mantener 2 y 3 (got 100=%v 101=%v 102=%v 103=%v)",
+			player.HasAbState(100), player.HasAbState(101), player.HasAbState(102), player.HasAbState(103))
+	}
+}
