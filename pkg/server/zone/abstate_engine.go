@@ -58,7 +58,9 @@ const (
 	SAA_DAMAGERATE          = 44
 	SAA_MARATE              = 46
 	SAA_HEALRATE            = 47
+	SAA_KNOCKBACK           = 49
 	SAA_TOTALDAMAGERATE     = 50
+	SAA_POLYMORPH           = 59
 	SAA_REFLECTDAMAGE       = 61
 	SAA_HIDEENEMY           = 65
 	SAA_EVASIONAMOUNT       = 71
@@ -82,15 +84,20 @@ const (
 	SAA_THDOWNRATE          = 93
 	SAA_WCMINUS             = 94
 	SAA_WCDOWNRATE          = 95
+	SAA_CORRUPTIONDEBUFF    = 98
 	SAA_MENDOWNRATE         = 99
 	SAA_USESPDOWN           = 100
 	SAA_CRIUPRATE           = 101
 	SAA_MRSHIELDRATE        = 102
 	SAA_ACSHIELDRATE        = 103
+	SAA_EXPRATE             = 107
 	SAA_SHIELDRATE          = 112
+	SAA_MAGICSAFEGUARD      = 113
 	SAA_MINHP               = 114
 	SAA_DMGDOWNRATE         = 115
+	SAA_LIGHTARMOR          = 116
 	SAA_ALLSTATPLUS         = 119
+	SAA_IGNOREHITS          = 122 // Nuevo en 9.7.7 (SubStaSpellProtect): ignora N golpes entrantes
 )
 
 // ActiveAbState modela una instancia de estado anormal activo con sus atributos oficiales de combate.
@@ -111,7 +118,14 @@ type ActiveAbState struct {
 	IsSilence     bool
 	IsHide        bool
 	ShieldHP      int
+	ShieldHits    int
+	SpeedRate     int
 	SpeedDownRate int
+	AtkSpeedRate  int
+	ExpRate       int
+	ResistPoison  int
+	ResistDisease int
+	ResistCurse   int
 	AtkMod        int
 	DefMod        int
 	WCMod         int
@@ -185,8 +199,12 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.MRMod += a.Arg
 		case SAA_MRRATE, SAA_MRSHIELDRATE:
 			st.MRRate += a.Arg
-		case SAA_SHIELDAMOUNT:
+		case SAA_SHIELDAMOUNT, SAA_MAGICSAFEGUARD:
 			st.ShieldHP += a.Arg
+		case SAA_IGNOREHITS:
+			if a.Arg > 0 {
+				st.ShieldHits += a.Arg
+			}
 		case SAA_SHIELDRATE:
 			if targetMaxHP > 0 && a.Arg > 0 {
 				st.ShieldHP += (targetMaxHP * a.Arg) / 1000
@@ -194,8 +212,30 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_NOMOVE:
 			st.IsRoot = true
 			hasNoMove = true
+		case SAA_SPEEDRATE:
+			st.SpeedRate += a.Arg
+		case SAA_ATTACKSPEEDRATE, SAA_ATKSPEEDDOWNRATE:
+			st.AtkSpeedRate += a.Arg
 		case SAA_SPEEDDOWNRATE:
 			st.SpeedDownRate += a.Arg
+		case SAA_POISONRESISTRATE:
+			st.ResistPoison += a.Arg
+		case SAA_DISEASERESISTRATE:
+			st.ResistDisease += a.Arg
+		case SAA_CURSERESISTRATE:
+			st.ResistCurse += a.Arg
+		case SAA_KNOCKBACK:
+			st.IsStun = true
+			st.IsRoot = true
+		case SAA_POLYMORPH:
+			if a.Arg > 0 {
+				st.PolymorphID = uint16(a.Arg)
+			}
+		case SAA_CORRUPTIONDEBUFF:
+			st.ACRate -= a.Arg
+			st.MRRate -= a.Arg
+		case SAA_EXPRATE:
+			st.ExpRate += a.Arg
 		case SAA_MAXHPRATE:
 			st.MaxHPRate += a.Arg
 		case SAA_MAXSPRATE:
@@ -289,7 +329,7 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			if a.Arg > st.MinHPFloor {
 				st.MinHPFloor = a.Arg
 			}
-		case SAA_DMGDOWNRATE:
+		case SAA_DMGDOWNRATE, SAA_LIGHTARMOR:
 			st.DmgDownRate += a.Arg
 		}
 	}
@@ -298,28 +338,44 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 	}
 }
 
-// AbsorbDamageWithShield absorbe daño entrante usando escudos activos (ActionIndex=17: Invincible, Neglect, etc.).
+// AbsorbDamageWithShield absorbe daño entrante usando escudos activos:
+// primero escudos por cargas (ActionIndex=122: SpellProtect), luego escudos de HP (17/112/113: Invincible, MagicSafeGuard).
 // Si un escudo se agota, remueve el AbState y notifica 0x2429(0) + 0x2428. Retorna el daño restante (>= 0).
 func (p *ZonePlayer) AbsorbDamageWithShield(zMap *ZoneMap, dmg int) int {
 	if p == nil || dmg <= 0 || len(p.ActiveStates) == 0 {
 		return dmg
 	}
 	var broken []uint16
+	// 1. Escudos por cargas (ActionIndex=122: ignora N golpes)
 	for id, st := range p.ActiveStates {
-		if st == nil || st.ShieldHP <= 0 {
+		if st == nil || st.ShieldHits <= 0 {
 			continue
 		}
-		if st.ShieldHP >= dmg {
-			st.ShieldHP -= dmg
-			dmg = 0
-			if st.ShieldHP == 0 {
-				broken = append(broken, id)
-			}
-			break
+		st.ShieldHits--
+		dmg = 0
+		if st.ShieldHits == 0 {
+			broken = append(broken, id)
 		}
-		dmg -= st.ShieldHP
-		st.ShieldHP = 0
-		broken = append(broken, id)
+		break
+	}
+	// 2. Escudos de HP (ActionIndex=17/112/113)
+	if dmg > 0 {
+		for id, st := range p.ActiveStates {
+			if st == nil || st.ShieldHP <= 0 {
+				continue
+			}
+			if st.ShieldHP >= dmg {
+				st.ShieldHP -= dmg
+				dmg = 0
+				if st.ShieldHP == 0 {
+					broken = append(broken, id)
+				}
+				break
+			}
+			dmg -= st.ShieldHP
+			st.ShieldHP = 0
+			broken = append(broken, id)
+		}
 	}
 	for _, id := range broken {
 		p.RemoveAbState(id)
@@ -346,6 +402,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	}
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, maxHP, maxHPR, maxSP, maxSPR int
 	var critR, dmgR, dmgDownR, reflR, healR, castMod, minHP int
+	var spdR, atkSpdR, expR, resPsn, resDss, resCur int
+	var polyID uint16
 	for _, st := range p.ActiveStates {
 		if st == nil {
 			continue
@@ -372,6 +430,15 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		reflR += st.ReflectRate
 		healR += st.HealRate
 		castMod += st.CastTimeModMs
+		spdR += st.SpeedRate
+		atkSpdR += st.AtkSpeedRate
+		expR += st.ExpRate
+		resPsn += st.ResistPoison
+		resDss += st.ResistDisease
+		resCur += st.ResistCurse
+		if st.PolymorphID != 0 {
+			polyID = st.PolymorphID
+		}
 		if st.MinHPFloor > minHP {
 			minHP = st.MinHPFloor
 		}
@@ -391,6 +458,13 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbHealRate = healR
 	p.AbCastTimeMod = castMod
 	p.AbMinHPFloor = minHP
+	p.AbSpeedRate = spdR
+	p.AbAtkSpeedRate = atkSpdR
+	p.AbExpRate = expR
+	p.AbResistPoison = resPsn
+	p.AbResistDisease = resDss
+	p.AbResistCurse = resCur
+	p.AbPolymorphID = polyID
 }
 
 func clampStatUint32(base uint32, mod int) uint32 {

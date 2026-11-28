@@ -170,8 +170,15 @@ type ZonePlayer struct {
 	AbDmgDownRate  int
 	AbReflectRate  int
 	AbHealRate     int
-	AbCastTimeMod  int
-	AbMinHPFloor   int
+	AbCastTimeMod   int
+	AbMinHPFloor    int
+	AbSpeedRate     int
+	AbAtkSpeedRate  int
+	AbExpRate       int
+	AbResistPoison  int
+	AbResistDisease int
+	AbResistCurse   int
+	AbPolymorphID   uint16
 	LoginTime     time.Time
 	LastWarpTime  time.Time
 
