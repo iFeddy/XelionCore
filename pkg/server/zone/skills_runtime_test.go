@@ -461,3 +461,65 @@ func TestRuntime8_Imported977AbStateActions(t *testing.T) {
 			player.AbAtkSpeedRate, player.AbResistPoison, player.AbPolymorphID, combo.IsStun, combo.IsRoot)
 	}
 }
+
+func TestGMCommand_SetAbState(t *testing.T) {
+	abSHN, err := shn.ReadFile("../../../data/Abstate.shn")
+	if err != nil {
+		t.Fatalf("Abstate.shn: %v", err)
+	}
+	subSHN, err := shn.ReadFile("../../../data/SubAbstate.shn")
+	if err != nil {
+		t.Fatalf("SubAbstate.shn: %v", err)
+	}
+	adminSHN, err := shn.ReadFile("../../../data/AdminLvSet.shn")
+	if err != nil {
+		t.Fatalf("AdminLvSet.shn: %v", err)
+	}
+	activeSHN, err := shn.ReadFile("../../../data/ActiveSkill.shn")
+	if err != nil {
+		t.Fatalf("ActiveSkill.shn: %v", err)
+	}
+	ds := &DataStore{
+		ActiveSkillSHN: activeSHN,
+		SHNTables: map[string]*shn.File{
+			"ActiveSkill":    activeSHN,
+			"Abstate":        abSHN,
+			"SubAbstate":     subSHN,
+			"AdminLvSet":     adminSHN,
+			"AdminLvSet.shn": adminSHN,
+		},
+	}
+	ds.AdminLvCatalog = BuildAdminLvCatalog(ds)
+	if reqLv, ok := ds.AdminLvCatalog.RequiredLevel("setabstate"); !ok || reqLv != 50 {
+		t.Fatalf("AdminLvSet.shn debe definir 'setabstate' con ALS_Lv=50 (got ok=%v lv=%d)", ok, reqLv)
+	}
+	ds.SkillCatalog = BuildSkillCatalog(ds)
+	h, _, player, _ := setupFase12TestEnvironment(t)
+	h.dataStore = ds
+	player.Char.AdminLevel = 100
+
+	// 1. Por InxName importado de 9.7.7 (StaSpellProtect)
+	if !h.handleGMCommand(player, "&setabstate StaSpellProtect 1 30") {
+		t.Fatalf("&setabstate StaSpellProtect debería haberse manejado")
+	}
+	spDef := ds.SkillCatalog.LookupAbState("StaSpellProtect")
+	if spDef == nil || !player.HasAbState(spDef.ID) {
+		t.Fatalf("El jugador debería tener activo StaSpellProtect (def=%v)", spDef)
+	}
+
+	// 2. Por índice numérico (AbStataIndex = 26 -> StaProtect)
+	if !h.handleGMCommand(player, "&setabstate 26") {
+		t.Fatalf("&setabstate 26 debería haberse manejado")
+	}
+	if !player.HasAbState(26) {
+		t.Errorf("El jugador debería tener activo AbState idx=26")
+	}
+
+	// 3. Limpiar con &setabstate clear
+	if !h.handleGMCommand(player, "&setabstate clear") {
+		t.Fatalf("&setabstate clear debería haberse manejado")
+	}
+	if len(player.ActiveStates) != 0 {
+		t.Errorf("&setabstate clear debería limpiar todos los estados, quedaron %d", len(player.ActiveStates))
+	}
+}

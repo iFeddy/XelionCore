@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -837,6 +838,90 @@ func init() {
 			learnSkill(sk.ID, sk.ID, 0)
 			ctx.Int1 = int(sk.ID)
 			ctx.Reply = fmt.Sprintf("[GM] Learned skill %d (%s, DemandLv=%d).", sk.ID, sk.Name, sk.DemandLv)
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"setabstate"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&setabstate <idx|id|inxName|clear> [strength] [sec]",
+		LogType:           7,
+		DefaultAdminLevel: 50,
+		Exec: func(ctx *gmContext) error {
+			player := ctx.Player
+			if player == nil || player.Char == nil {
+				return errors.New("Character not loaded.")
+			}
+			if ctx.Handler == nil || ctx.Handler.dataStore == nil || ctx.Handler.dataStore.SkillCatalog == nil {
+				return errors.New("SkillCatalog/AbState catalog not loaded.")
+			}
+			cat := ctx.Handler.dataStore.SkillCatalog
+			arg := strings.TrimSpace(ctx.Args[0])
+
+			if strings.EqualFold(arg, "clear") {
+				removed := 0
+				for id := range player.ActiveStates {
+					player.RemoveAbState(id)
+					if player.Client != nil {
+						inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+						inform.WriteUint32(uint32(id))
+						inform.WriteUint32(0)
+						_ = player.Client.SendPacket(inform)
+					}
+					if player.CurrentMap != nil {
+						resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+						resetCmd.WriteUint16(player.MapObjectID)
+						resetCmd.WriteUint32(uint32(id))
+						player.CurrentMap.Broadcast(resetCmd, 0)
+					}
+					removed++
+				}
+				ctx.Handler.syncPlayerAbStateParams(player)
+				ctx.Reply = fmt.Sprintf("[GM] Cleared %d active AbStates.", removed)
+				return nil
+			}
+
+			var def *AbStateDef
+			if num, err := strconv.ParseUint(arg, 10, 16); err == nil {
+				v := uint16(num)
+				def = cat.LookupAbStateByIndex(v)
+				if def == nil {
+					for _, candidate := range cat.AbStateByIndex {
+						if candidate != nil && candidate.RawID == v {
+							def = candidate
+							break
+						}
+					}
+				}
+			} else {
+				def = cat.LookupAbState(arg)
+			}
+			if def == nil {
+				return fmt.Errorf("AbState '%s' not found in Abstate.shn.", arg)
+			}
+
+			strength := 1
+			if len(ctx.Args) >= 2 {
+				if s, err := strconv.Atoi(ctx.Args[1]); err == nil && s > 0 {
+					strength = s
+				}
+			}
+			sub := cat.LookupSubAbState(def.SubAbState, strength)
+			dur := 60 * time.Second
+			if sub != nil && sub.KeepTimeMs > 0 {
+				dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+			}
+			if len(ctx.Args) >= 3 {
+				if sec, err := strconv.Atoi(ctx.Args[2]); err == nil && sec > 0 {
+					dur = time.Duration(sec) * time.Second
+				}
+			}
+
+			isBuff := def.DispelIndex != 2
+			ctx.Handler.applyOneAbStateToPlayer(player, def.ID, def.InxName, strength, dur, isBuff, sub)
+			ctx.Int1 = int(def.ID)
+			ctx.Reply = fmt.Sprintf("[GM] Applied AbState %s (idx=%d, id=%d, str=%d, dur=%ds).",
+				def.InxName, def.ID, def.RawID, strength, int(dur.Seconds()))
 			return nil
 		},
 	})
