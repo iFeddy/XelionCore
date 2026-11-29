@@ -63,16 +63,19 @@ const (
 	errAcademyStorageSuccess uint16 = 0x17D8
 )
 
-// so_ply_NpcReaction (Zone.exe VA 0x00523B10): emite PROTO_NC_ACT_NPC_ACTION_CMD (0x2072, 9B)
+// so_ply_NpcReaction (Zone.exe VA 0x00523B10..0x00523C60):
+// emite PROTO_NC_ACT_NPC_ACTION_CMD (0x2072, 9B total = 2B opcode + 7B payload):
+//   +0x02: actionType (uint8)
+//   +0x03: npcHandle  (uint16)
+//   +0x05: actionIdx  (uint32)
 func (h *Handler) sendNpcReaction(player *ZonePlayer, actionType uint8) {
 	if player == nil || player.Client == nil || player.OpenNPCHandle == 0 {
 		return
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPC_ACTION_CMD)
-	pw.WriteUint16(player.OpenNPCHandle)
 	pw.WriteByte(actionType)
+	pw.WriteUint16(player.OpenNPCHandle)
 	pw.WriteUint32(0)
-	pw.WriteUint16(0)
 	_ = player.Client.SendPacket(pw)
 }
 
@@ -465,12 +468,12 @@ func (h *Handler) handleItemRepurchaseReq(client *network.Client, pkt *protocol.
 		return
 	}
 
-	// 0x0053865A (nrb_CanItemRepurchase 0x004C7690): si hay NPC abierto, validar rol "Item" o "Weapon" -> 0x3671
+	// 0x0053865A (nrb_CanItemRepurchase 0x004C7690): solo mercader "Item" o "Weapon" -> 0x3671
 	if player.OpenNPCMobID != 0 && player.CurrentMap != nil {
 		for _, n := range player.CurrentMap.GetAllNPCs() {
 			if n != nil && n.MobID == player.OpenNPCMobID {
-				role := strings.ToLower(strings.TrimSpace(n.Role))
-				if role != "" && role != "item" && role != "weapon" && role != "merchant" && !strings.Contains(role, "shop") {
+				role := strings.TrimSpace(n.Role)
+				if role != "" && !strings.EqualFold(role, "Item") && !strings.EqualFold(role, "Weapon") {
 					sendAck(errItemRepurchaseBadMerchant)
 					return
 				}
@@ -848,11 +851,7 @@ func (h *Handler) handleItemGuildStorageWithdrawReq(client *network.Client, pkt 
 	player.Char.TCharacterState.Money += int64(cen)
 	h.syncPlayerMoney(player)
 	sendAck(uint64(rem), errGuildStorageSuccess)
-
-	// 0x005377C8: emitir PROTO_NC_GUILD_STORAGEWITHDRAW_RNG (0x7493)
-	rng := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_STORAGEWITHDRAW_RNG)
-	rng.WriteUint64(uint64(rem))
-	_ = client.SendPacket(rng)
+	// Nota: 0x7493 en Zone.exe (0x005377C8) es S2S Zone->WorldManager (zs_worlddata), no S2C al cliente.
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueTypeB(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, gid, 0, int64(cen), int(rem), 0, 0)
@@ -924,11 +923,7 @@ func (h *Handler) handleItemAcademyStorageWithdrawReq(client *network.Client, pk
 	player.Char.TCharacterState.Money += int64(cen)
 	h.syncPlayerMoney(player)
 	sendAck(uint64(rem), errAcademyWithdrawSuccess)
-
-	// 0x0046FB0E..0x0046FB6E: emitir PROTO_NC_GUILD_ACADEMY_REWARD_STORAGE_WITHDRAW_RNG (0x9872)
-	rng := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_ACADEMY_REWARD_STORAGE_WITHDRAW_RNG)
-	rng.WriteUint64(uint64(rem))
-	_ = client.SendPacket(rng)
+	// Nota: 0x9872 en Zone.exe (0x0046FB0E) es S2S Zone->WorldManager (zs_worlddata), no S2C al cliente.
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueTypeB(2, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, gid, 0, int64(cen), int(rem), 0, 0)
@@ -981,11 +976,7 @@ func (h *Handler) handleItemAcademyStorageDepositReq(client *network.Client, pkt
 	player.Char.TCharacterState.Money -= int64(cen)
 	h.syncPlayerMoney(player)
 	sendAck(uint64(rem), errAcademyDepositSuccess)
-
-	// 0x0046FE1E..0x0046FE7E: emitir PROTO_NC_GUILD_ACADEMY_REWARD_STORAGE_DEPOSIT_RNG (0x9874)
-	rng := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_ACADEMY_REWARD_STORAGE_DEPOSIT_RNG)
-	rng.WriteUint64(uint64(rem))
-	_ = client.SendPacket(rng)
+	// Nota: 0x9874 en Zone.exe (0x0046FE1E) es S2S Zone->WorldManager (zs_worlddata), no S2C al cliente.
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueTypeB(3, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, gid, 0, int64(cen), int(rem), 0, 0)

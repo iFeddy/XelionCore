@@ -311,6 +311,7 @@ type RepurchaseEntry struct {
 // PendingRandomOption almacena la tirada de opciones aleatorias pendiente de aceptar (0x3053 -> 0x3061).
 type PendingRandomOption struct {
 	ItemKey   int64
+	ItemID    uint16
 	InvenSlot uint8
 	Options   []ItemOptionPair
 }
