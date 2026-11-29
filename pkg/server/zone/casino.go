@@ -64,12 +64,27 @@ func (h *Handler) handleDiceGameStartReq(client *network.Client, pkt *protocol.P
 	itemHandle, _ := pkt.Reader.ReadUint16()
 	isYes, _ := pkt.Reader.ReadByte()
 
+	// 0x00517D78..0x00517DCA: buscar itemHandle vía som_GetObject -> si nulo, 0x303D con 0x2004
+	var dropped *ZoneDroppedItem
+	if player.CurrentMap != nil {
+		if ent := player.CurrentMap.GetEntity(itemHandle); ent != nil {
+			dropped, _ = ent.(*ZoneDroppedItem)
+		}
+	}
+	if dropped == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_ACK)
+		ack.WriteUint16(0x2004)
+		_ = client.SendPacket(ack)
+		return
+	}
+
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
 
+	// 0x00517D8D: byte[4] == 1
 	var roll int32
-	if isYes != 0 {
+	if isYes == 1 {
 		roll = int32(rand.Intn(100) + 1)
 	}
 	if h.charRepo != nil {
@@ -84,11 +99,12 @@ func (h *Handler) handleDiceGameStartReq(client *network.Client, pkt *protocol.P
 		startCmd.WriteInt32(roll)
 		player.CurrentMap.Broadcast(startCmd, 0)
 
+		// sd_DiceGameSendMsgResult (0x0052EE9E): offset +0x1C escribe dropped.ItemID (NO itemHandle!)
 		resCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_RESULT_CMD)
 		resCmd.WriteUint16(0)
 		writeFixedStr(resCmd, player.Char.Name, 20)
 		resCmd.WriteInt32(roll)
-		resCmd.WriteUint16(itemHandle)
+		resCmd.WriteUint16(dropped.ItemID)
 		player.CurrentMap.Broadcast(resCmd, 0)
 	}
 
@@ -97,7 +113,7 @@ func (h *Handler) handleDiceGameStartReq(client *network.Client, pkt *protocol.P
 		if player.CurrentMap != nil {
 			mapID = player.CurrentMap.MapID
 		}
-		h.gameLogDispatcher.EnqueueTypeI(1, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(roll), int(itemHandle))
+		h.gameLogDispatcher.EnqueueTypeI(1, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(roll), int(dropped.ItemID))
 	}
 }
 

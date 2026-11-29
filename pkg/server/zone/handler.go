@@ -3896,11 +3896,8 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	_ = client.SendPacket(ack)
 }
 
-// handleItemUse implementa sp_NC_ITEM_USE_REQ (0x3015), so_NC_ITEMDB_USE_ACK (VA 0x53FB50) y so_ply_ItemEffect (VA 0x59C730):
-//   - Lee slot (uint8) e invenType (uint8)
-//   - Aplica los efectos de ItemUseEffect.shn (0 = HP, 1 = SP, 2 = Full HP/SP) y envía 0x240E / 0x240F
-//   - Consume 1 unidad del stack (o destruye el ítem si Lot == 1) y envía 0x3001 PROTO_NC_ITEM_CELLCHANGE_CMD
-//   - Transmite PROTO_NC_ITEM_SOMEONEUSE_CMD (0x3029, 12B) al mapa y envía PROTO_NC_ITEM_USE_ACK (0x3016, 5B) con error = 0x0700
+// handleItemUse implementa sp_NC_ITEM_USE_REQ (0x3015, VA 0x005416B0), sp_ItemUseReq_Equip (VA 0x005415D0),
+// sp_ItemUseReq_Inven (VA 0x0053F5E0), smo_ply_ItemUse (VA 0x0053FD10) y so_ply_ItemEffect (VA 0x0059C730):
 func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -3913,10 +3910,7 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	}
 	invenType, err := pkt.Reader.ReadByte()
 	if err != nil {
-		invenType = 9
-	}
-	if invenType == 0 {
-		invenType = 9
+		return
 	}
 
 	sendUseErr := func(code uint16, itemID uint16) {
@@ -3927,70 +3921,116 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x00541732..0x00541769: bitmask 0x46 -> 0x0701
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendUseErr(0x0701, 0xFFFF)
 		return
 	}
-	if invenType != 9 && invenType != 8 {
+	// 0x0054180C..0x00541899: solo invenType 8 o 9 y bounds -> 0x0702 (sin coerción 0->9)
+	if (invenType != 9 && invenType != 8) || int16(slot) >= bagMaxSlots(invenType) {
 		sendUseErr(0x0702, 0xFFFF)
 		return
 	}
 
+	// 0x00541916..0x00541939: celda vacía -> 0x0703
 	srcItem := h.findItemAt(player.Char.ID, invenType, int16(slot))
 	if srcItem == nil {
-		sendUseErr(0x0701, 0xFFFF)
+		sendUseErr(0x0703, 0xFFFF)
 		return
 	}
 
 	usedItemID := srcItem.ItemID
 	usedItemName := ""
 	if h.itemStore != nil {
-		if info, ok := h.itemStore.GetItemInfo(usedItemID); ok && info != nil {
-			usedItemName = info.InxName
-		} else {
+		info, ok := h.itemStore.GetItemInfo(usedItemID)
+		if !ok || info == nil {
 			sendUseErr(0x0703, usedItemID)
 			return
 		}
+		usedItemName = info.InxName
+		// 0x00541960..0x0054197F: DemandLv > Level -> 0x0708
+		if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
+			sendUseErr(0x0708, usedItemID)
+			return
+		}
+		// 0x00541981..0x005419B4: lot <= 0 -> 0x0703, lot > maxLot -> 0x0702
+		if srcItem.Flags <= 0 {
+			sendUseErr(0x0703, usedItemID)
+			return
+		}
+		if info.MaxLot > 0 && uint32(srcItem.Flags) > info.MaxLot {
+			sendUseErr(0x0702, usedItemID)
+			return
+		}
+		// 0x0053F623..0x0053F652: ccdb_CheckClass -> 0x0709
+		if invenType == 9 {
+			if allowed, known := h.itemStore.CanUseItemByClassID(usedItemID, player.Char.Job); known && !allowed {
+				sendUseErr(0x0709, usedItemID)
+				return
+			}
+		}
+	}
+
+	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara evento sin consumir el ítem equipado
+	if invenType == 8 {
+		sendUseErr(0x0700, usedItemID)
+		return
 	}
 
 	// Si el ítem usado es un cofre de tesoro / MysteryVault, abrir recompensa oficial
 	if _, opened := h.openTreasureChestItem(player, srcItem); opened {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_ACK)
-		ack.WriteUint16(0x0700)
-		ack.WriteUint16(usedItemID)
-		ack.WriteByte(invenType)
-		_ = client.SendPacket(ack)
+		sendUseErr(0x0700, usedItemID)
 		return
 	}
 
-	// Aplicar efectos desde ItemUseEffect.shn (so_ply_ItemEffect VA 0x59C730)
+	// Aplicar efectos desde ItemUseEffect.shn (so_ply_ItemEffect VA 0x0059C730, tabla 0x0059CAB8)
 	hpChanged := false
 	spChanged := false
 	if h.itemStore != nil {
 		if eff, hasEff := h.itemStore.GetItemUseEffect(usedItemName); hasEff && eff != nil {
 			applyEff := func(effectType uint32, v uint16) {
 				val := int(v)
-				if val == 0 {
-					return
-				}
 				switch effectType {
 				case 0: // Recover HP
+					if val == 0 {
+						return
+					}
 					player.Char.CurHP += val
 					if player.Char.CurHP > player.MaxHP {
 						player.Char.CurHP = player.MaxHP
 					}
 					hpChanged = true
 				case 1: // Recover SP
+					if val == 0 {
+						return
+					}
 					player.Char.CurSP += val
 					if player.Char.CurSP > player.MaxSP {
 						player.Char.CurSP = player.MaxSP
 					}
 					spChanged = true
-				case 2: // Recover Full HP & SP (99999)
+				case 2: // 0x0059C950: smo_CureCurse(0x21, val)
+					h.removePlayerAbStatesBySubState(player, 0x21)
+				case 3: // 0x0059C95C: smo_CureCurse(0x22, val)
+					h.removePlayerAbStatesBySubState(player, 0x22)
+				case 4: // 0x0059C968: AbState apply (as_FromIndex)
+					if eff.UseAbstateIndex > 0 {
+						player.AddAbState(&ActiveAbState{
+							ID:        uint16(eff.UseAbstateIndex),
+							Level:     1,
+							Duration:  60 * time.Second,
+							ExpiresAt: time.Now().Add(60 * time.Second),
+						})
+					}
+				case 7: // 0x0059C860..0x0059C88E: Full HP & SP (push 0x1869F = 99999)
 					player.Char.CurHP = player.MaxHP
 					player.Char.CurSP = player.MaxSP
 					hpChanged = true
 					spChanged = true
+				case 8: // 0x0059C8F4..0x0059C94B: curar 9 debuff SubStates
+					for _, ss := range []uint16{0x21, 0x22, 0x23, 0x15, 0x16, 0x17, 0x1B, 0x1C, 0x60} {
+						h.removePlayerAbStatesBySubState(player, ss)
+					}
 				}
 			}
 			applyEff(eff.UseEffectA, eff.UseValueA)
@@ -4002,7 +4042,7 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	if hpChanged {
 		hpPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
 		hpPkt.WriteUint32(uint32(player.Char.CurHP))
-		hpPkt.WriteUint16(player.NextHPChangeOrder()) // hpchangeorder
+		hpPkt.WriteUint16(player.NextHPChangeOrder())
 		_ = client.SendPacket(hpPkt)
 	}
 	if spChanged {
@@ -4014,7 +4054,7 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
 	}
 
-	// Consumir 1 unidad del ítem
+	// Consumir 1 unidad del ítem en Box 9
 	curLot := srcItem.Flags
 	if curLot <= 1 {
 		_ = h.charRepo.DeleteItem(srcItem.ItemKey)
@@ -4035,12 +4075,22 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		player.CurrentMap.Broadcast(someUse, 0)
 	}
 
-	// Enviar PROTO_NC_ITEM_USE_ACK (0x3016, 5B)
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_ACK)
-	ack.WriteUint16(0x0700) // error = 0x0700 (éxito oficial en so_ply_ItemUseResultPacket)
-	ack.WriteUint16(usedItemID)
-	ack.WriteByte(invenType)
-	_ = client.SendPacket(ack)
+	// Enviar PROTO_NC_ITEM_USE_ACK (0x3016, 5B) y PROTO_NC_ITEM_USECOMPLETE_CMD (0x301A, 0x0053FE8C)
+	sendUseErr(0x0700, usedItemID)
+	compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+	compCmd.WriteUint16(usedItemID)
+	_ = client.SendPacket(compCmd)
+}
+
+func (h *Handler) removePlayerAbStatesBySubState(player *ZonePlayer, subState uint16) {
+	if player == nil || len(player.ActiveStates) == 0 {
+		return
+	}
+	for id := range player.ActiveStates {
+		if id == subState {
+			player.RemoveAbState(id)
+		}
+	}
 }
 
 // handleAutoArrangeInven implementa sp_NC_ITEM_AUTO_ARRANGE_INVEN_REQ (0x304A, VA 0x0051C360)

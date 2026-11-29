@@ -44,12 +44,16 @@ func (h *Handler) handleFoodEatCmd(client *network.Client, pkt *protocol.Packet)
 
 // === Dept 12: UseAbort (`0x3019`), ActionByItem (`0x2067`), Minimon (`0x3050`, `0x1124..0x112A`) ===
 
+// sp_NC_ITEM_USEABORT_CMD (Zone.exe VA 0x0053F960): valida bitmask 0x46 y limpia [esi+0x1D84] (timer de uso de ítem).
 func (h *Handler) handleItemUseAbortCmd(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil {
 		return
 	}
-	player.ActiveProduce = nil
+	if !checkItemStateMask(player, 0x46) {
+		return
+	}
+	player.ItemUseEndAt = time.Time{}
 }
 
 func (h *Handler) handleActionByItemReq(client *network.Client, pkt *protocol.Packet) {
@@ -256,21 +260,40 @@ func (h *Handler) handleMHFurnitureEndureKitUseReq(client *network.Client, pkt *
 	if err != nil {
 		return
 	}
+	sendAck := func(endure uint32, code uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_MH_FURNITURE_ENDURE_KIT_USE_ACK)
+		ack.WriteUint32(endure)
+		ack.WriteUint16(code)
+		_ = client.SendPacket(ack)
+	}
+
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(0, 0x1A71)
+		return
+	}
+	if player.CurrentMap == nil {
+		sendAck(0, 0x1A72)
+		return
+	}
+	// 0x005713FD / 0x005715BB: en MiniHouse (0x1A76) y dueño (0x1A7D)
+	if player.InsideMiniHouseOwner == 0 {
+		sendAck(0, 0x1A76)
+		return
+	}
+	if player.InsideMiniHouseOwner != player.Char.ID {
+		sendAck(0, 0x1A7D)
+		return
+	}
 	kit := h.findItemAt(player.Char.ID, 9, int16(invenSlot))
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_MH_FURNITURE_ENDURE_KIT_USE_ACK)
-		ack.WriteUint32(0)
-		ack.WriteUint16(0x1A71)
-		_ = client.SendPacket(ack)
-		return
-	}
 	if kit == nil {
-		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_MH_FURNITURE_ENDURE_KIT_USE_ACK)
-		ack.WriteUint32(0)
-		ack.WriteUint16(0x1A72)
-		_ = client.SendPacket(ack)
+		sendAck(0, 0x1A73) // 0x0057162D
 		return
 	}
+	if kit.Flags <= 0 {
+		sendAck(0, 0x1A75) // 0x005716F7
+		return
+	}
+
 	days := uint32(30)
 	if h.itemStore != nil {
 		if info, ok := h.itemStore.GetItemInfo(kit.ItemID); ok && info != nil {
@@ -283,10 +306,14 @@ func (h *Handler) handleMHFurnitureEndureKitUseReq(client *network.Client, pkt *
 	_ = h.charRepo.FurnitureEndureUpdate(player.Char.ID, kit.ItemKey, 0, int16(kit.Flags), int64(furnHandle), iotEndureEndTime, int64(newEndure))
 	h.consumeItemUnits(player, kit, 1)
 
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_MH_FURNITURE_ENDURE_KIT_USE_ACK)
-	ack.WriteUint32(newEndure)
-	ack.WriteUint16(0x1A70)
-	_ = client.SendPacket(ack)
+	// 0x0057125A..0x005712A1: so_ply_MH_FurnitureEndureUpdate emite PROTO_NC_MINIHOUSE_FURNITURE_ENDURE_CMD (0x8C61, 7B)
+	endCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_ENDURE_CMD)
+	endCmd.WriteUint16(furnHandle)
+	endCmd.WriteUint32(newEndure)
+	endCmd.WriteByte(0)
+	player.CurrentMap.Broadcast(endCmd, 0)
+
+	sendAck(newEndure, 0x1A70)
 }
 
 func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Packet, isShield bool) {
@@ -299,9 +326,6 @@ func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Pac
 		return
 	}
 	box := uint8(targetLoc >> 10)
-	if box == 0 {
-		box = 9
-	}
 	slot := int16(targetLoc & 0x03FF)
 
 	sendAck := func(charged uint32, errCode uint16) {
@@ -316,21 +340,31 @@ func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Pac
 		_ = player.Client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x00519510 / 0x00519AB0: bitmask 0x06 -> 0x1A81; trade/booth -> 0x1A84; box != 8/9 -> 0x1A85
+	if !checkItemStateMask(player, 0x06) {
 		sendAck(0, 0x1A81)
+		return
+	}
+	if player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(0, 0x1A84)
+		return
+	}
+	if box != 8 && box != 9 {
+		sendAck(0, 0x1A85)
 		return
 	}
 	kit := h.findItemAt(player.Char.ID, 9, int16(chargingSlot))
 	if kit == nil {
-		sendAck(0, 0x1A82)
+		sendAck(0, 0x1A88) // 0x00519767: kit faltante/inválido
 		return
 	}
 	target := h.findItemAt(player.Char.ID, box, slot)
 	if target == nil {
-		sendAck(0, 0x1A83)
+		sendAck(0, 0x1A86) // 0x005196F0: target faltante/inválido
 		return
 	}
 	addEndure := uint32(1000)
+	maxEndure := uint32(10000)
 	if h.itemStore != nil {
 		if info, ok := h.itemStore.GetItemInfo(kit.ItemID); ok && info != nil {
 			if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
@@ -339,19 +373,20 @@ func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Pac
 		}
 	}
 	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
-	cur := uint32(opts[iotEndureEndTime]) + addEndure
+	curVal := uint32(opts[iotEndureEndTime])
+	if curVal >= maxEndure {
+		sendAck(curVal, 0x1A87) // 0x00519750: ya está al máximo
+		return
+	}
+	cur := curVal + addEndure
+	if cur > maxEndure {
+		cur = maxEndure
+	}
 	_ = h.charRepo.CostumeWeaponEndureUpdate(player.Char.ID, kit.ItemKey, 0, int16(kit.Flags), target.ItemKey, iotEndureEndTime, int64(cur))
 	h.consumeItemUnits(player, kit, 1)
-	h.sendCellChangeFull(player.Client, box, slot, target, 0xFFFF)
 
+	// 0x0051A463 / 0x0051AA73: emite SOLO 0x3036 / 0x3065 (sin 0x3037/0x3066 ni cellChange extra)
 	sendAck(cur, 0x1A80)
-	setOp := protocol.PROTO_NC_ITEM_WEAPONENDURESET_CMD
-	if isShield {
-		setOp = protocol.PROTO_NC_ITEM_SHIELDENDURESET_CMD
-	}
-	setCmd := protocol.NewPacketWriter(setOp)
-	setCmd.WriteUint32(cur)
-	_ = player.Client.SendPacket(setCmd)
 }
 
 func (h *Handler) handleWeaponEndureChargeReq(client *network.Client, pkt *protocol.Packet) {
@@ -389,15 +424,46 @@ func (h *Handler) handleEquipBelongedCancelUseReq(client *network.Client, pkt *p
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	// 0x0051B9A0: bitmask 0x06 -> 0x2882; mapa null -> 0x2883; trade/booth -> 0x2887
+	if !checkItemStateMask(player, 0x06) {
 		sendAck(0x2882)
 		return
 	}
-	cancelIt := h.findItemAt(player.Char.ID, 9, int16(cancelSlot))
-	targetIt := h.findItemAt(player.Char.ID, 9, int16(belongSlot))
-	if cancelIt == nil || targetIt == nil {
+	if player.CurrentMap == nil {
 		sendAck(0x2883)
 		return
+	}
+	if player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(0x2887)
+		return
+	}
+	targetIt := h.findItemAt(player.Char.ID, 9, int16(belongSlot))
+	if targetIt == nil {
+		sendAck(0x2888)
+		return
+	}
+	cancelIt := h.findItemAt(player.Char.ID, 9, int16(cancelSlot))
+	if cancelIt == nil {
+		sendAck(0x2889)
+		return
+	}
+	// 0x0051BBDF: !IA_IsDataPutOnBelonged -> 0x288C; 0x0051BC04: no está bound -> 0x288D
+	if !h.getBelongRule(targetIt.ItemID).PutOnBelonged {
+		sendAck(0x288C)
+		return
+	}
+	if !h.isItemBound(targetIt) {
+		sendAck(0x288D)
+		return
+	}
+	// 0x0051BD03: cancel.Grade != target.Grade -> 0x288F
+	if h.itemStore != nil {
+		cInfo, cOk := h.itemStore.GetItemInfo(cancelIt.ItemID)
+		tInfo, tOk := h.itemStore.GetItemInfo(targetIt.ItemID)
+		if cOk && tOk && cInfo != nil && tInfo != nil && cInfo.Grade != tInfo.Grade {
+			sendAck(0x288F)
+			return
+		}
 	}
 	if err := h.charRepo.PutOnBelongedCancel(player.Char.ID, cancelIt.ItemKey, 0, 0, targetIt.ItemKey, iotIsPutOnBelonged, 0); err != nil {
 		sendAck(0x2882)
@@ -421,35 +487,45 @@ func (h *Handler) handleChatColorChangeReq(client *network.Client, pkt *protocol
 	if err != nil {
 		return
 	}
-	it := h.findItemAt(player.Char.ID, 9, int16(slot))
 	sendAck := func(errCode uint16, colorID uint8) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_CHAT_COLOR_CHANGE_ACK)
 		ack.WriteUint16(errCode)
 		ack.WriteByte(colorID)
 		_ = client.SendPacket(ack)
 	}
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
-		sendAck(0x3601, 0)
-		return
-	}
-	if it == nil {
+	// 0x0051E639 / 0x0051E6DB: estado/trade/booth -> 0x3602; mapa -> 0x3604; bounds -> 0x3603
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendAck(0x3602, 0)
 		return
 	}
-	colorID := uint8(1)
-	if tbl := h.getSHN("ChatColor"); tbl != nil && len(tbl.Rows) > 0 {
-		colorID = uint8(tbl.Rows[0].GetUint16("ChatColorID"))
-		if h.itemStore != nil {
-			if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
-				for _, r := range tbl.Rows {
-					if strings.Contains(strings.ToLower(info.InxName), strings.ToLower(r.GetString("InxName"))) {
-						colorID = uint8(r.GetUint16("ChatColorID"))
-						break
-					}
-				}
+	if player.CurrentMap == nil {
+		sendAck(0x3604, 0)
+		return
+	}
+	if int16(slot) >= bagMaxSlots(9) {
+		sendAck(0x3603, 0)
+		return
+	}
+	it := h.findItemAt(player.Char.ID, 9, int16(slot))
+	if it == nil || it.Flags <= 0 {
+		sendAck(0x3605, 0) // 0x0051E880: celda vacía o lot == 0
+		return
+	}
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
+			if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
+				sendAck(0x3606, 0) // 0x0051E8FE
+				return
 			}
 		}
 	}
+	// 0x0051EA57..0x0051EA72: color ALEATORIO desde ChatColor.shn (ccdb_GetChatColorIDByIndex)
+	colorID := uint8(1)
+	if tbl := h.getSHN("ChatColor"); tbl != nil && len(tbl.Rows) > 0 {
+		row := tbl.Rows[rand.Intn(len(tbl.Rows))]
+		colorID = uint8(row.GetUint16("ChatColorID"))
+	}
+	player.ChatColorID = uint32(colorID) // so_ply_ChatColorInfoApply (0x00563AC0)
 	h.consumeItemUnits(player, it, 1)
 	sendAck(0x3600, colorID)
 }
@@ -472,48 +548,55 @@ func (h *Handler) handleTermExtendReq(client *network.Client, pkt *protocol.Pack
 		ack.WriteUint16(errCode)
 		_ = client.SendPacket(ack)
 	}
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
-		sendAck(0x3619)
+	// 0x0051EC0E: estado/trade/booth/slot -> 0x361A; mapa -> 0x361C
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil || int16(extSlot) >= bagMaxSlots(9) || int16(termSlot) >= bagMaxSlots(9) {
+		sendAck(0x361A)
+		return
+	}
+	if player.CurrentMap == nil {
+		sendAck(0x361C)
 		return
 	}
 	extIt := h.findItemAt(player.Char.ID, 9, int16(extSlot))
 	termIt := h.findItemAt(player.Char.ID, 9, int16(termSlot))
-	if extIt == nil || termIt == nil || h.itemStore == nil {
-		sendAck(0x361A)
+	if extIt == nil || termIt == nil {
+		sendAck(0x361D) // 0x0051EDEB / 0x0051F003: celda vacía
+		return
+	}
+	if h.itemStore == nil {
+		sendAck(0x361B)
 		return
 	}
 	extInfo, _ := h.itemStore.GetItemInfo(extIt.ItemID)
 	termInfo, _ := h.itemStore.GetItemInfo(termIt.ItemID)
-	addDays := uint32(7)
+	addHours := uint32(24 * 7)
 	if tbl := h.getSHN("TermExtendMatch"); tbl != nil && extInfo != nil && termInfo != nil {
 		matched := false
 		for _, r := range tbl.Rows {
 			if strings.EqualFold(r.GetString("ExtendItemIDX"), extInfo.InxName) &&
 				strings.EqualFold(r.GetString("TermItemIDX"), termInfo.InxName) {
 				matched = true
-				if d := r.GetUint32("ExtendDay"); d > 0 {
-					addDays = d
-				}
 				break
 			}
 		}
-		if !matched && len(tbl.Rows) > 0 {
-			// Permitir match flexible si la tabla tiene sufijo numérico
-			for _, r := range tbl.Rows {
-				if strings.EqualFold(r.GetString("ExtendItemIDX"), extInfo.InxName) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				sendAck(0x361B)
-				return
-			}
+		if !matched {
+			sendAck(0x3620) // 0x0051F17B: sin fallback permisivo
+			return
 		}
 	}
 
+	// 0x0051F237..0x0051F2E2: extender en horas con tope estricto now + 2160h (90 días)
 	opts, _ := h.charRepo.GetItemOptions(termIt.ItemKey)
-	newEnd := encodeShineEndTimeDays(uint32(opts[iotUseableDateTime]), addDays)
+	nowSec := uint32(time.Now().Unix())
+	baseSec := uint32(opts[iotUseableDateTime])
+	if baseSec < nowSec {
+		baseSec = nowSec
+	}
+	newEnd := baseSec + addHours*3600
+	maxEnd := nowSec + 2160*3600 // 0x870 = 2160 horas = 90 días
+	if newEnd > maxEnd {
+		newEnd = maxEnd
+	}
 	_ = h.charRepo.SetItemOption(termIt.ItemKey, iotUseableDateTime, int64(newEnd))
 	h.consumeItemUnits(player, extIt, 1)
 	h.sendCellChangeFull(client, 9, int16(termSlot), termIt, 0xFFFF)
@@ -521,6 +604,35 @@ func (h *Handler) handleTermExtendReq(client *network.Client, pkt *protocol.Pack
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueType6(11, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(termIt.ItemID), int64(newEnd))
+	}
+}
+
+// siblingThirdClass implementa el XOR de bits oficial de sp_NC_ITEM_CLASS_CHANGE_REQ (0x0051F704..0x0051F74B):
+// intercambia entre las 2 clases hermanas de 3.er job (rechaza el resto con ok=false -> 0x3682).
+func siblingThirdClass(job byte) (byte, bool) {
+	switch job {
+	case 4: // Gladiator <-> Knight
+		return 5, true
+	case 5:
+		return 4, true
+	case 9: // HolyKnight <-> Guardian
+		return 10, true
+	case 10:
+		return 9, true
+	case 14: // SharpShooter <-> Ranger
+		return 15, true
+	case 15:
+		return 14, true
+	case 19: // Warrock <-> Wizard
+		return 20, true
+	case 20:
+		return 19, true
+	case 24: // Closer <-> Assassin
+		return 25, true
+	case 25:
+		return 24, true
+	default:
+		return 0, false
 	}
 }
 
@@ -539,31 +651,42 @@ func (h *Handler) handleClassChangeReq(client *network.Client, pkt *protocol.Pac
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendAck(0x3681)
 		return
 	}
-	stuff := h.findItemAt(player.Char.ID, 9, int16(stuffSlot))
-	if stuff == nil {
+	// 0x0051F704..0x0051F74B: clase hermana de 3.er job (sino 0x3682)
+	newClass, validJob := siblingThirdClass(player.Char.Job)
+	if !validJob {
 		sendAck(0x3682)
 		return
 	}
-	if player.Char.Job >= 25 {
-		sendAck(0x3681)
+	// 0x0051FA1B..0x0051FA50: equipamiento (Box 8) debe estar completamente vacío -> 0x3685
+	if allItems, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+		for _, eq := range allItems {
+			if eq != nil && eq.StorageType == 8 {
+				sendAck(0x3685)
+				return
+			}
+		}
+	}
+	// 0x0051FB23..0x0051FBEB: ítem debe ser word [0x14D504D4] ("ClassChange") y lot > 0 -> 0x3684
+	stuff := h.findItemAt(player.Char.ID, 9, int16(stuffSlot))
+	if stuff == nil || stuff.Flags <= 0 {
+		sendAck(0x3684)
 		return
 	}
-	newClass := player.Char.Job + 1
+	if ccID, hasCC := h.getSpecialItemID("ClassChange"); hasCC && stuff.ItemID != ccID {
+		sendAck(0x3684)
+		return
+	}
+
 	player.Char.Job = newClass
 	player.Char.Sync()
 	_ = h.charRepo.UpdateCharacter(player.Char)
 	h.consumeItemUnits(player, stuff, 1)
 
-	openCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_OPENCLASSCHANGEMENU_CMD)
-	openCmd.WriteByte(newClass)
-	openCmd.WriteUint64(0)
-	openCmd.WriteUint16(0x3680)
-	_ = client.SendPacket(openCmd)
-
+	// gds_NC_ITEMDB_CLASS_CHANGE_ACK (0x004696C1): emite SOLO 0x305F (NO 0x3060!)
 	sendAck(0x3680)
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
@@ -589,12 +712,21 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
-		sendAck(0x3749, 0, 0)
+	// 0x00520190 / 0x0052070C: bitmask 0x46/trade/booth -> 0x3751
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(0x3751, 0, 0)
 		return
 	}
-
-	// Verificar si el mapa destino existe en FieldList
+	// 0x005201AE: targetMapID == 0 -> 0x374E
+	if targetMapID == 0 {
+		sendAck(0x374E, 0, 0)
+		return
+	}
+	// 0x00520204: mapa actual nulo -> 0x3752
+	if player.CurrentMap == nil {
+		sendAck(0x3752, 0, 0)
+		return
+	}
 	if h.fieldStore == nil {
 		sendAck(0x374C, 0, 0)
 		return
@@ -602,6 +734,11 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 	fld, ok := h.fieldStore.GetFieldBySerial(int(targetMapID))
 	if !ok || fld == nil {
 		sendAck(0x374C, 0, 0)
+		return
+	}
+	// 0x0052024F: destino == mapa actual -> 0x374F
+	if strings.EqualFold(fld.MapID, player.CurrentMap.MapID) {
+		sendAck(0x374F, 0, 0)
 		return
 	}
 	lvFrom := uint8(0)
@@ -614,16 +751,46 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 			}
 		}
 	}
-	if player.Char.Level < lvFrom {
+	// 0x0052028A..0x005202AC: level < LvFrom || level > LvTo -> 0x374D
+	if player.Char.Level < lvFrom || player.Char.Level > lvTo {
 		sendAck(0x374D, lvFrom, lvTo)
 		return
 	}
+
+	// 0x005203B4..0x00520544: buscar, validar y CONSUMIR word [0x14D504D6] ("WorldLink") -> 0x3749 si falta
+	wlID, hasWL := h.getSpecialItemID("WorldLink")
+	if !hasWL {
+		sendAck(0x3750, 0, 0)
+		return
+	}
+	var scrollItem *database.Item
+	if items, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+		for _, it := range items {
+			if it != nil && it.StorageType == 9 && it.ItemID == wlID && it.Flags > 0 {
+				scrollItem = it
+				break
+			}
+		}
+	}
+	if scrollItem == nil {
+		sendAck(0x3749, 0, 0)
+		return
+	}
+	if h.itemStore != nil {
+		if wlInfo, ok := h.itemStore.GetItemInfo(wlID); ok && wlInfo != nil && wlInfo.DemandLv > 0 && uint32(player.Char.Level) < wlInfo.DemandLv {
+			sendAck(0x374A, 0, 0)
+			return
+		}
+	}
+	h.consumeItemUnits(player, scrollItem, 1)
+
 	rx, ry := 0, 0
 	if len(fld.Respawn.Spots) > 0 {
 		rx = fld.Respawn.Spots[0].X
 		ry = fld.Respawn.Spots[0].Y
 	}
-	sendAck(0x3748, lvFrom, lvTo)
+	// gds_NC_ITEMDB_MAPLINK_ITEM_CONSUME_ACK (0x004699AD): éxito envía lvFrom=0, lvTo=0
+	sendAck(0x3748, 0, 0)
 	h.triggerGateWarp(player, fmt.Sprintf("Map:%s,%d,%d", fld.MapID, rx, ry))
 }
 
