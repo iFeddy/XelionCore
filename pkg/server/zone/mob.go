@@ -60,6 +60,9 @@ type MobTemplate struct {
 	MH            uint32
 	AttackRange   int
 	AttackDelayMs int
+	AttackSpeed   uint16
+	SwingTimeMs   int
+	HitTimeMs     int
 	StaName       string
 	StaStrength   int
 	StaRate       int
@@ -99,11 +102,11 @@ type MobAutoActionEntry struct {
 
 // MobConditionEntry representa condiciones de MobConditionServer.shn.
 type MobConditionEntry struct {
-	MobInx      string
-	AniLv       uint8
-	MCType      int
-	MCValueMin  int
-	MCValueMax  int
+	MobInx     string
+	AniLv      uint8
+	MCType     int
+	MCValueMin int
+	MCValueMax int
 }
 
 // MobCatalog indexa en memoria todas las tablas .shn de monstruos y habilidades de ataque.
@@ -235,12 +238,16 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 		}
 	}
 
-	// 4. MobWeapon.shn (primera arma por mob InxName)
+	// 4. MobWeapon.shn (arma básica por mob InxName)
 	if f := ds.GetSHN("MobWeapon"); f != nil {
 		for _, row := range f.Rows {
 			inx := strings.ToLower(strings.TrimSpace(row.GetString("InxName")))
 			t := cat.ByInx[inx]
 			if t == nil {
+				continue
+			}
+			skill := strings.TrimSpace(row.GetString("Skill"))
+			if skill != "" && skill != "-" {
 				continue
 			}
 			minWC := uint32(row.GetInt("MinWC"))
@@ -254,11 +261,13 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 				t.MinMA = minMA
 				t.MaxMA = maxMA
 				t.MH = uint32(row.GetUint16("MH"))
+				t.AttackSpeed = row.GetUint16("AtkSpd")
+				t.SwingTimeMs = int(row.GetUint16("SwingTime"))
+				t.HitTimeMs = int(row.GetUint16("HitTime"))
 				if atkDly := int(row.GetUint16("AtkDly")); atkDly > 0 {
 					t.AttackDelayMs = atkDly
 				}
 				if rng := int(row.GetUint16("Range")); rng > 0 {
-					// En MobWeapon.shn, Range viene en unidades reducidas o directas (ej. 10 -> ~100 unidades mundo)
 					if rng < 50 {
 						t.AttackRange = rng * 12
 					} else {
@@ -663,6 +672,9 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.FollowRange = tmpl.FollowRange
 	mob.AttackRange = tmpl.AttackRange
 	mob.AttackDelayMs = tmpl.AttackDelayMs
+	mob.AttackSpeed = tmpl.AttackSpeed
+	mob.SwingTimeMs = tmpl.SwingTimeMs
+	mob.HitTimeMs = tmpl.HitTimeMs
 	mob.EnemyDetectType = tmpl.EnemyDetectType
 	mob.ReturnToRegen = tmpl.ReturnToRegen
 	mob.AllCanLoot = tmpl.AllCanLoot

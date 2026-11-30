@@ -1806,7 +1806,11 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 	followRange := mob.FollowRange
 	returnToRegen := mob.ReturnToRegen
 	atkRange := mob.AttackRange
-	atkDelay := time.Duration(mob.AttackDelayMs) * time.Millisecond
+	swingMs := mob.SwingTimeMs
+	if swingMs <= 0 {
+		swingMs = 1000
+	}
+	atkDelay := time.Duration(swingMs+mob.AttackDelayMs) * time.Millisecond
 	lastAtk := mob.LastAttackAt
 	runSpeed := mob.RunSpeed
 	hp := mob.CurHP
@@ -1820,9 +1824,7 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 	if atkRange <= 0 {
 		atkRange = 120
 	}
-	if atkDelay <= 0 {
-		atkDelay = 1200 * time.Millisecond
-	}
+
 	if runSpeed == 0 {
 		runSpeed = 105
 	}
@@ -1996,6 +1998,11 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	minWC := mob.MinWC
 	maxWC := mob.MaxWC
 	th := mob.TH
+	atkSpd := mob.AttackSpeed
+	if atkSpd == 0 {
+		atkSpd = 1000
+	}
+
 	mob.mu.Unlock()
 
 	var skillDef *MobSkillDef
@@ -2008,7 +2015,7 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	swingStart.WriteUint16(mob.Handle)
 	swingStart.WriteUint16(target.MapObjectID)
 	swingStart.WriteUint8(1)
-	swingStart.WriteUint16(uint16(mob.AttackDelayMs))
+	swingStart.WriteUint16(atkSpd)
 	swingStart.WriteUint8(1)
 	swingStart.WriteUint8(1)
 	m.Broadcast(swingStart, 0)

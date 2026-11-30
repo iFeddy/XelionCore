@@ -70,6 +70,9 @@ type ZoneMonster struct {
 	FollowRange      int
 	AttackRange      int
 	AttackDelayMs    int
+	AttackSpeed      uint16
+	SwingTimeMs      int
+	HitTimeMs        int
 	EnemyDetectType  int // > 0 => agresivo (auto-detecta jugadores)
 	ReturnToRegen    bool
 	AllCanLoot       bool
