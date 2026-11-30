@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/iFeddy/XelionCore/pkg/data/abstate"
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -34,12 +33,9 @@ func setupFase12TestEnvironment(t *testing.T) (*Handler, *ZoneMap, *ZonePlayer, 
 	classStore := classparam.NewStore()
 	_ = classStore.LoadDir(filepath.Join(dataDir, "World", "ClassParam"))
 
-	abstateDB, _ := abstate.LoadFromDir(filepath.Join(dataDir, "AbState"))
-
 	ds := &DataStore{
 		CombatStore: combatStore,
 		ClassStore:  classStore,
-		AbState:     abstateDB,
 	}
 
 	charRepo := database.NewMemoryCharacterRepositoryWithFile("")
@@ -437,6 +433,7 @@ func TestFase12_SoulStoneAndStatsAndRevive(t *testing.T) {
 	// 8. Resurrección por habilidad aliada: PROTO_NC_SKILL_REPLYREVIVE_CMD (0x482A)
 	player.State = 3
 	player.Char.CurHP = 0
+	player.PendingRevive = true
 	replyRevive := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_REPLYREVIVE_CMD)
 	h.HandlePacket(client, protocol.NewPacket(replyRevive.Data()))
 

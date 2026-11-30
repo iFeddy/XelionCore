@@ -164,14 +164,18 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 	_ = client.SendPacket(remainCmd)
 }
 
-// sendCharDeadMenu envía PROTO_NC_CHAR_DEADMENU_CMD (0x104D, 9 bytes) para abrir la ventana de resurrección.
+// sendCharDeadMenu envía PROTO_NC_CHAR_DEADMENU_CMD (0x104D, 9 bytes) para abrir la ventana de resurrección
+// y limpia los AbStates que no sobreviven a la muerte según AbStateSaveTypeInfo.shn (IsSaveDie == 0).
 func sendCharDeadMenu(p *ZonePlayer) {
-	if p == nil || p.Client == nil {
+	if p == nil {
 		return
 	}
-	// exe: 0x00434630..0x00434637 (so_KilledBy -> sp_KQElementFunction(kqpi_KnockDownPlus))
 	if p.CurrentMap != nil && p.CurrentMap.handler != nil {
 		p.CurrentMap.handler.onPlayerKQKnockDown(p)
+		p.CurrentMap.handler.clearPlayerAbStatesOnDie(p)
+	}
+	if p.Client == nil {
+		return
 	}
 	pkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_DEADMENU_CMD)
 	pkt.WriteUint32(300) // Second (300s = 5 min antes de respawn automático)

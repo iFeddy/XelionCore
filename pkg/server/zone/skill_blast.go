@@ -1,0 +1,809 @@
+package zone
+
+import (
+	"math"
+	"math/rand"
+	"sort"
+	"time"
+
+	"github.com/iFeddy/XelionCore/pkg/database"
+	"github.com/iFeddy/XelionCore/pkg/protocol"
+)
+
+// calcOfficialSkillAttackPower implementa RulesOfEngagementPhisycalSkill::roe_AttackPower (0x00506B40)
+// y RulesOfEngagementMagicalSkill::roe_AttackPower (0x00506ED0):
+//
+//	minAtk = minBase + (minBase * rateMin) / 1000.0 + addMin + empDmgBonus
+//	maxAtk = maxBase + (maxBase * rateMax) / 1000.0 + addMax + empDmgBonus
+//	result = minAtk + rb_largerandom(int(maxAtk - minAtk))
+func calcOfficialSkillAttackPower(player *ZonePlayer, skill *SkillDef, empDmg uint8) int {
+	if skill == nil {
+		return 35
+	}
+	empBonus := float64(skill.EmpowerDamageBonus(empDmg))
+	var minBase, maxBase, minRate, maxRate, minAdd, maxAdd float64
+
+	if skill.IsMagical() {
+		if player != nil {
+			minBase = float64(applyStatWithRate(player.EquipMinMA, player.AbMA, player.AbMARate)) + float64(player.Int)
+			maxBase = float64(applyStatWithRate(player.EquipMaxMA, player.AbMA, player.AbMARate)) + float64(player.Int)
+		}
+		minRate = float64(skill.MinMARate)
+		maxRate = float64(skill.MaxMARate)
+		minAdd = float64(skill.MinMA)
+		maxAdd = float64(skill.MaxMA)
+	} else {
+		if player != nil {
+			minBase = float64(applyStatWithRate(player.EquipMinWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
+			maxBase = float64(applyStatWithRate(player.EquipMaxWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
+		}
+		minRate = float64(skill.MinWCRate)
+		maxRate = float64(skill.MaxWCRate)
+		minAdd = float64(skill.MinWC)
+		maxAdd = float64(skill.MaxWC)
+	}
+
+	minAtk := minBase + (minBase*minRate)/1000.0 + minAdd + empBonus
+	maxAtk := maxBase + (maxBase*maxRate)/1000.0 + maxAdd + empBonus
+	if maxAtk < minAtk {
+		maxAtk = minAtk
+	}
+
+	span := int(maxAtk - minAtk)
+	val := int(minAtk)
+	if span > 0 {
+		val += rand.Intn(span + 1)
+	}
+	if val < 1 {
+		val = 1
+	}
+	return val
+}
+
+// calcOfficialSkillHeal implementa smo_SkillBlast heal (Zone.exe 0x005817CE..0x00581980):
+// heal = baseHeal + empowerDamageBonus(nibble 0).
+func calcOfficialSkillHeal(skill *SkillDef, empDmg uint8) int {
+	if skill == nil {
+		return 0
+	}
+	base := skill.HealAmount()
+	if base <= 0 {
+		return 0
+	}
+	return base + skill.EmpowerDamageBonus(empDmg)
+}
+
+// selectAoEMonsters implementa la selección oficial de objetivos AoE de sbe_BlastObject (0x00583BC0)
+// y sbe_BlastLocate (0x00584160):
+//   - radio = Area / 2 (shr edx, 1 en 0x00583DD5 / 0x0058430F)
+//   - sector cónico si 0 < SkillDegree < 360
+//   - ordenamiento por distancia ascendente (qsort 0x00583E93 / 0x00584338)
+//   - tope de objetivos TargetNumber ([eax+0x107])
+func selectAoEMonsters(zMap *ZoneMap, casterX, casterY, centerX, centerY int, skill *SkillDef) []*ZoneMonster {
+	if zMap == nil {
+		return nil
+	}
+	radius := 200.0
+	if skill != nil && skill.Area > 0 {
+		radius = float64(skill.Area) / 2.0
+	}
+	radiusSq := radius * radius
+
+	useCone := skill != nil && skill.SkillDegree > 0 && skill.SkillDegree < 360
+	halfConeRad := 0.0
+	dirAngle := 0.0
+	if useCone {
+		halfConeRad = (float64(skill.SkillDegree) / 2.0) * math.Pi / 180.0
+		dirAngle = math.Atan2(float64(centerY-casterY), float64(centerX-casterX))
+		if skill.DirectionRotate != 0 {
+			dirAngle += float64(skill.DirectionRotate) * math.Pi / 180.0
+		}
+	}
+
+	type mobDist struct {
+		mob    *ZoneMonster
+		distSq float64
+	}
+	var candidates []mobDist
+	for _, mob := range zMap.GetAllMonsters() {
+		if mob == nil {
+			continue
+		}
+		mob.mu.RLock()
+		dead := mob.IsDead || mob.CurHP <= 0
+		mob.mu.RUnlock()
+		if dead {
+			continue
+		}
+		mx, my := mob.GetPosition()
+		dx := float64(mx - centerX)
+		dy := float64(my - centerY)
+		dSq := dx*dx + dy*dy
+		if dSq > radiusSq {
+			continue
+		}
+		if useCone && dSq > 0 {
+			ang := math.Atan2(float64(my-casterY), float64(mx-casterX))
+			diff := math.Abs(ang - dirAngle)
+			for diff > math.Pi {
+				diff = math.Abs(2*math.Pi - diff)
+			}
+			if diff > halfConeRad {
+				continue
+			}
+		}
+		candidates = append(candidates, mobDist{mob: mob, distSq: dSq})
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].distSq < candidates[j].distSq
+	})
+
+	limit := len(candidates)
+	if skill != nil && skill.TargetNumber > 0 && skill.TargetNumber < limit {
+		limit = skill.TargetNumber
+	}
+
+	out := make([]*ZoneMonster, 0, limit)
+	for i := 0; i < limit; i++ {
+		out = append(out, candidates[i].mob)
+	}
+	return out
+}
+
+// resolveSkillBlastOnEntity resuelve un impacto individual de smo_SkillBlast (0x00581160):
+// soporta curación (isHeal=1), daño físico/mágico (RulesOfEngagement), AbState 0x16D (1-dmg),
+// absorción 0xC9/0xCA y aplicación de hasta 4 AbStates (StaNameA..D) con empower de duración.
+func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntity, skill *SkillDef, empDmg, empKeep uint8) (skillDamageTarget, bool) {
+	if caster == nil || target == nil {
+		return skillDamageTarget{}, false
+	}
+
+	// 1. Curación (Zone.exe 0x005817CE..0x00581980 + bono PassiveSkill HealUPRate)
+	if healAmt := calcOfficialSkillHeal(skill, empDmg); healAmt > 0 {
+		if caster != nil && caster.AbHealRate != 0 {
+			healAmt += (healAmt * caster.AbHealRate) / 1000
+		}
+		if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(caster); pb.HealUpRate > 0 {
+				healAmt += (healAmt * pb.HealUpRate) / 1000
+			}
+		}
+		if tp, ok := target.(*ZonePlayer); ok && tp.Char != nil {
+			oldHP := tp.Char.CurHP
+			tp.Char.CurHP += healAmt
+			if tp.Char.CurHP > tp.MaxHP {
+				tp.Char.CurHP = tp.MaxHP
+			}
+			actualHealed := tp.Char.CurHP - oldHP
+			if actualHealed < 0 {
+				actualHealed = 0
+			}
+			restHP := uint32(tp.Char.CurHP)
+			if tp.Client != nil {
+				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+				hpCmd.WriteUint32(restHP)
+				hpCmd.WriteUint16(tp.NextHPChangeOrder())
+				_ = tp.Client.SendPacket(hpCmd)
+			}
+			appliedAb := h.applySkillAbStatesToPlayer(tp, skill, empKeep)
+			return skillDamageTarget{
+				Handle:    tp.MapObjectID,
+				Damage:    uint32(actualHealed),
+				RestHP:    restHP,
+				IsHeal:    true,
+				IsAbState: appliedAb,
+			}, false
+		}
+	}
+
+	// 1b. Buff / Party-Buff / Cure / Dispel / Debuff puro (sin daño ni heal directo)
+	if skill != nil && skill.IsPureBuff() {
+		isCure, isDispelEnemy, maxRemove := skill.CureDispelSpec()
+		switch te := target.(type) {
+		case *ZonePlayer:
+			dispelled := false
+			if isCure || isDispelEnemy {
+				dispelled = h.applyCureOrDispel(te, isCure, isDispelEnemy, maxRemove)
+			}
+			appliedAb := h.applySkillAbStatesToPlayer(te, skill, empKeep)
+			var restHP uint32
+			if te.Char != nil {
+				restHP = uint32(te.Char.CurHP)
+			}
+			return skillDamageTarget{
+				Handle:    te.MapObjectID,
+				Damage:    0,
+				RestHP:    restHP,
+				IsAbState: appliedAb || dispelled,
+			}, false
+		case *ZoneMonster:
+			appliedAb := h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+			return skillDamageTarget{
+				Handle:    te.Handle,
+				Damage:    0,
+				RestHP:    uint32(te.CurHP),
+				IsAbState: appliedAb,
+			}, false
+		}
+	}
+
+	// 2. Daño físico o mágico (RulesOfEngagementPhisycalSkill / MagicalSkill + bonos de PassiveSkill.shn)
+	atk := calcOfficialSkillAttackPower(caster, skill, empDmg)
+	isMag := skill != nil && skill.IsMagical()
+	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(caster)
+		if pb.WeaponFlatPlus > 0 {
+			atk += pb.WeaponFlatPlus
+		}
+		rateBoost := pb.WeaponRatePermille
+		if isMag {
+			rateBoost += pb.MARateUp
+		} else {
+			rateBoost += pb.WCRateUp
+		}
+		if rateBoost > 0 {
+			atk += (atk * rateBoost) / 1000
+		}
+	}
+
+	var def int
+	var isOneDmgShield bool
+	var absorbToHeal bool
+	switch te := target.(type) {
+	case *ZoneMonster:
+		if isMag {
+			def = int(te.MR)
+		} else {
+			def = int(te.AC)
+		}
+		if te.ActiveStates != nil {
+			if _, ok := te.ActiveStates[0x16D]; ok {
+				isOneDmgShield = true
+			}
+			if (!isMag && te.ActiveStates[0xC9] != nil) || (isMag && te.ActiveStates[0xCA] != nil) {
+				absorbToHeal = true
+			}
+		}
+	case *ZonePlayer:
+		if isMag {
+			def = int(applyStatWithRate(te.EquipMR, te.AbMR, te.AbMRRate)) + int(te.Spr)
+		} else {
+			def = int(applyStatWithRate(te.EquipAC, te.AbAC, te.AbACRate)) + int(te.End)
+		}
+		if te.HasAbState(0x16D) {
+			isOneDmgShield = true
+		}
+		if (!isMag && te.HasAbState(0xC9)) || (isMag && te.HasAbState(0xCA)) {
+			absorbToHeal = true
+		}
+	}
+
+	dmg := atk - def
+	if caster != nil && caster.AbDamageRate != 0 {
+		dmg += (dmg * caster.AbDamageRate) / 1000
+	}
+	if tp, ok := target.(*ZonePlayer); ok {
+		if tp.AbDmgDownRate > 0 && tp.AbDmgDownRate < 1000 {
+			dmg -= (dmg * tp.AbDmgDownRate) / 1000
+		}
+		if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(tp); pb.DMGMinusRate > 0 && pb.DMGMinusRate < 1000 {
+				dmg -= (dmg * pb.DMGMinusRate) / 1000
+			}
+		}
+	}
+	if dmg < 1 {
+		dmg = 1
+	}
+
+	// Crítico (Zone.exe 0x00505D7C..0x00505E07)
+	isCrit := false
+	if skill != nil && !isOneDmgShield {
+		if CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)) {
+			isCrit = true
+			dmg = (dmg * 1500) / 1000
+		}
+	}
+	if isOneDmgShield {
+		dmg = 1
+	}
+
+	// Absorción daño->heal por AbState 0xC9 (phys) / 0xCA (mag) (Zone.exe 0x00581F26..0x00581FB0)
+	if absorbToHeal {
+		if tp, ok := target.(*ZonePlayer); ok && tp.Char != nil {
+			tp.Char.CurHP += dmg
+			if tp.Char.CurHP > tp.MaxHP {
+				tp.Char.CurHP = tp.MaxHP
+			}
+			restHP := uint32(tp.Char.CurHP)
+			if tp.Client != nil {
+				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+				hpCmd.WriteUint32(restHP)
+				hpCmd.WriteUint16(tp.NextHPChangeOrder())
+				_ = tp.Client.SendPacket(hpCmd)
+			}
+			return skillDamageTarget{
+				Handle: tp.MapObjectID,
+				Damage: uint32(dmg),
+				RestHP: restHP,
+				IsHeal: true,
+			}, false
+		}
+	}
+
+	// Aplicar daño
+	var restHP uint32
+	var isDead bool
+	var appliedAb bool
+	switch te := target.(type) {
+	case *ZoneMonster:
+		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
+		if !isDead {
+			appliedAb = h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+		}
+		return skillDamageTarget{
+			Handle:    te.Handle,
+			Damage:    uint32(dmg),
+			RestHP:    restHP,
+			IsCrit:    isCrit,
+			IsDead:    isDead,
+			IsAbState: appliedAb,
+		}, isDead
+	case *ZonePlayer:
+		if te.Char != nil {
+			dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
+			if dmg > 0 {
+				if te.Char.CurHP <= dmg {
+					te.Char.CurHP = 0
+					te.State = 3
+					isDead = true
+				} else {
+					te.Char.CurHP -= dmg
+				}
+			}
+			restHP = uint32(te.Char.CurHP)
+			if te.Client != nil {
+				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+				hpCmd.WriteUint32(restHP)
+				hpCmd.WriteUint16(te.NextHPChangeOrder())
+				_ = te.Client.SendPacket(hpCmd)
+			}
+			if !isDead {
+				appliedAb = h.applySkillAbStatesToPlayer(te, skill, empKeep)
+			}
+		}
+		return skillDamageTarget{
+			Handle:    te.MapObjectID,
+			Damage:    uint32(dmg),
+			RestHP:    restHP,
+			IsCrit:    isCrit,
+			IsDead:    isDead,
+			IsAbState: appliedAb,
+		}, isDead
+	}
+
+	return skillDamageTarget{}, false
+}
+
+// applyCureOrDispel implementa so_SkillCure (Zone.exe 0x0042C440):
+// remueve debuffs en aliados (Cure/Release) o buffs en enemigos (Expel/Dispel), sincroniza stats
+// y envía 0x2429(0) + 0x2428 por cada estado eliminado.
+func (h *Handler) applyCureOrDispel(target *ZonePlayer, isCure, isDispelEnemy bool, maxRemove int) bool {
+	if target == nil || len(target.ActiveStates) == 0 {
+		return false
+	}
+	var toRemove []uint16
+	for id, st := range target.ActiveStates {
+		if st == nil {
+			continue
+		}
+		if isCure && st.IsDebuff && !st.IsBuff {
+			toRemove = append(toRemove, id)
+		} else if isDispelEnemy && st.IsBuff {
+			toRemove = append(toRemove, id)
+		}
+	}
+	if len(toRemove) == 0 {
+		return false
+	}
+	sort.Slice(toRemove, func(i, j int) bool { return toRemove[i] < toRemove[j] })
+	if maxRemove > 0 && len(toRemove) > maxRemove {
+		toRemove = toRemove[:maxRemove]
+	}
+	for _, id := range toRemove {
+		target.RemoveAbState(id)
+		if target.Client != nil {
+			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+			inform.WriteUint32(uint32(id))
+			inform.WriteUint32(0)
+			_ = target.Client.SendPacket(inform)
+		}
+		if target.CurrentMap != nil {
+			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			resetCmd.WriteUint16(target.MapObjectID)
+			resetCmd.WriteUint32(uint32(id))
+			target.CurrentMap.Broadcast(resetCmd, 0)
+		}
+	}
+	h.syncPlayerAbStateParams(target)
+	return true
+}
+
+// resolveAbStateInfo obtiene ID, duración base, metadatos y acciones desde Abstate.shn + SubAbstate.shn.
+func (h *Handler) resolveAbStateInfo(name string, strength int) (id uint16, dur time.Duration, def *AbStateDef, sub *SubAbStateDef, ok bool) {
+	if h == nil || h.dataStore == nil {
+		return 0, 0, nil, nil, false
+	}
+	if h.dataStore.SkillCatalog != nil {
+		if d := h.dataStore.SkillCatalog.LookupAbState(name); d != nil {
+			ms := 10000
+			s := h.dataStore.SkillCatalog.LookupSubAbState(d.SubAbState, strength)
+			if s != nil && s.KeepTimeMs > 0 {
+				ms = s.KeepTimeMs
+			}
+			return d.ID, time.Duration(ms) * time.Millisecond, d, s, true
+		}
+	}
+	return 0, 0, nil, nil, false
+}
+
+// applyOneAbStateToPlayer agrega un AbState al jugador, aplica los modificadores de SubAbstate.shn,
+// sincroniza stats en cliente y envía los paquetes oficiales S2C:
+// PROTO_NC_BAT_ABSTATEINFORM_CMD (0x2429, 8B) al jugador y PROTO_NC_BAT_ABSTATESET_CMD (0x2426, 6B) al AOI.
+func (h *Handler) applyOneAbStateToPlayer(target *ZonePlayer, abID uint16, name string, strength int, dur time.Duration, isBuff bool, sub *SubAbStateDef) {
+	if target == nil {
+		return
+	}
+	st := &ActiveAbState{
+		ID:        abID,
+		Name:      name,
+		Level:     strength,
+		Duration:  dur,
+		ExpiresAt: time.Now().Add(dur),
+		IsBuff:    isBuff,
+		IsDebuff:  !isBuff,
+	}
+	if sub != nil {
+		applySubAbStateActions(st, sub.Actions, target.MaxHP)
+	}
+	target.AddAbState(st)
+	h.syncPlayerAbStateParams(target)
+
+	if target.Client != nil {
+		inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+		inform.WriteUint32(uint32(abID))
+		inform.WriteUint32(uint32(dur.Milliseconds()))
+		_ = target.Client.SendPacket(inform)
+	}
+	if target.CurrentMap != nil {
+		// Zone.exe so_AbnormalState_BroadcastSet (VA 0x00405738): difunde 0x2427 excluyendo al objetivo,
+		// porque el objetivo ya recibió 0x2429 con el keepTimeMs exacto (enviarle 0x2427 pisa y borra el timer).
+		setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+		setCmd.WriteUint16(target.MapObjectID)
+		setCmd.WriteUint32(uint32(abID))
+		target.CurrentMap.broadcastSkillAOI(setCmd, target.MapObjectID, target.MapObjectID)
+		if st.PolymorphID != 0 {
+			broadcastPolymorph(target.CurrentMap, target.MapObjectID, st.PolymorphID, abID)
+		}
+	}
+}
+
+// applySkillAbStatesToPlayer aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill
+// sumando el bono de duración de empower track 2 (Zone.exe 0x005824A7..0x00582791),
+// enviando 0x2429 + 0x2427 y propagando PartyState1 a miembros de party en rango sin duplicar el aura Main.
+func (h *Handler) applySkillAbStatesToPlayer(target *ZonePlayer, skill *SkillDef, empKeep uint8) bool {
+	if target == nil || skill == nil || h.dataStore == nil {
+		return false
+	}
+	applied := false
+	extraDur := time.Duration(skill.EmpowerKeepTimeBonus(empKeep)) * time.Millisecond
+	for _, entry := range skill.AbStates {
+		if entry.Name == "" || entry.Name == "-" || entry.SucRate <= 0 {
+			continue
+		}
+		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
+			continue
+		}
+		abID, dur, def, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		if !ok {
+			continue
+		}
+		dur += extraDur
+
+		// Si el estado es un portador de aura de party (ej. StaMentalShoutMain con PartyState1 = StaMentalShout),
+		// aplicar únicamente PartyState1 visible al lanzador y a los miembros de la party en PartyRange
+		// para evitar duplicar el ícono con descripción "-".
+		if def != nil && def.PartyStates[0] != "" && def.PartyStates[0] != "-" {
+			if pAbID, _, pDef, pSub, pOK := h.resolveAbStateInfo(def.PartyStates[0], entry.Strength); pOK {
+				pIsBuff := pDef == nil || pDef.DispelIndex != 2
+				h.applyOneAbStateToPlayer(target, pAbID, def.PartyStates[0], entry.Strength, dur, pIsBuff, pSub)
+				applied = true
+
+				if h.charRepo != nil && target.Char != nil && target.CurrentMap != nil {
+					if partyNo, _, _, err := h.charRepo.GetPartyByChar(target.Char.ID); err == nil && partyNo > 0 {
+						if members, err := h.charRepo.GetPartyMembers(partyNo); err == nil {
+							tx, ty := target.GetPosition()
+							maxRange := float64(def.PartyRange)
+							if maxRange <= 0 {
+								maxRange = 1600
+							}
+							for _, m := range members {
+								if m == nil || m.CharNo == target.Char.ID {
+									continue
+								}
+								mp := h.findPlayerInMapByCharID(target.CurrentMap, m.CharNo)
+								if mp == nil || mp.Char == nil || mp.State == 3 {
+									continue
+								}
+								mx, my := mp.GetPosition()
+								if math.Hypot(float64(mx-tx), float64(my-ty)) <= maxRange {
+									h.applyOneAbStateToPlayer(mp, pAbID, def.PartyStates[0], entry.Strength, dur, pIsBuff, pSub)
+								}
+							}
+						}
+					}
+				}
+				continue
+			}
+		}
+
+		isBuff := def == nil || def.DispelIndex != 2
+		h.applyOneAbStateToPlayer(target, abID, entry.Name, entry.Strength, dur, isBuff, sub)
+		applied = true
+	}
+	return applied
+}
+
+// applySkillAbStatesToMonster aplica los hasta 4 AbStates de la skill a un monstruo vivo
+// y difunde PROTO_NC_BAT_ABSTATESET_CMD (0x2426, 6B) al AOI.
+func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, skill *SkillDef, empKeep uint8) bool {
+	if mob == nil || skill == nil || h.dataStore == nil {
+		return false
+	}
+	applied := false
+	extraDur := time.Duration(skill.EmpowerKeepTimeBonus(empKeep)) * time.Millisecond
+	for _, entry := range skill.AbStates {
+		if entry.Name == "" || entry.Name == "-" || entry.SucRate <= 0 {
+			continue
+		}
+		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
+			continue
+		}
+		abID, dur, _, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		if !ok {
+			continue
+		}
+		dur += extraDur
+		st := &ActiveAbState{
+			ID:        abID,
+			Name:      entry.Name,
+			Level:     entry.Strength,
+			Duration:  dur,
+			ExpiresAt: time.Now().Add(dur),
+			IsDebuff:  true,
+		}
+		if sub != nil {
+			applySubAbStateActions(st, sub.Actions, int(mob.MaxHP))
+		}
+		mob.mu.Lock()
+		if mob.ActiveStates == nil {
+			mob.ActiveStates = make(map[uint16]*ActiveAbState)
+		}
+		mob.ActiveStates[abID] = st
+		mob.mu.Unlock()
+		if zMap != nil {
+			setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+			setCmd.WriteUint16(mob.Handle)
+			setCmd.WriteUint32(uint32(abID))
+			zMap.Broadcast(setCmd, 0)
+		}
+		applied = true
+	}
+	return applied
+}
+
+// savePlayerAbStates persiste en tCharacterState los AbStates activos según AbStateSaveTypeInfo.shn (IsSaveLogoff == 1)
+// al desconectar o guardar personaje (Zone.exe so_SaveAbnormalState).
+func (h *Handler) savePlayerAbStates(player *ZonePlayer) {
+	h.persistPlayerAbStates(player, false)
+}
+
+// savePlayerAbStatesForLink persiste en tCharacterState los AbStates con IsSaveLink == 1 antes de un warp inter-zona.
+func (h *Handler) savePlayerAbStatesForLink(player *ZonePlayer) {
+	h.persistPlayerAbStates(player, true)
+}
+
+func (h *Handler) persistPlayerAbStates(player *ZonePlayer, isMapLink bool) {
+	if h == nil || h.charRepo == nil || player == nil || player.Char == nil || len(player.ActiveStates) == 0 {
+		return
+	}
+	now := time.Now()
+	var cat *SkillCatalog
+	if h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
+	for id, st := range player.ActiveStates {
+		if st == nil || st.ExpiresAt.IsZero() {
+			continue
+		}
+		restMs := int(st.ExpiresAt.Sub(now).Milliseconds())
+		if restMs <= 1000 {
+			continue
+		}
+		shouldSave := false
+		if cat != nil {
+			if abDef := cat.LookupAbStateByIndex(id); abDef != nil {
+				rule := cat.AbStateSaveRule(abDef.SaveType)
+				if isMapLink {
+					shouldSave = rule.IsSaveLink
+				} else {
+					shouldSave = rule.IsSaveLogoff
+				}
+			} else {
+				shouldSave = st.IsBuff && restMs >= 5000
+			}
+		} else {
+			shouldSave = st.IsBuff && restMs >= 5000
+		}
+		if !shouldSave {
+			continue
+		}
+		stateTimeMs := int(st.Duration.Milliseconds())
+		if stateTimeMs < restMs {
+			stateTimeMs = restMs
+		}
+		_ = h.charRepo.SetCharacterState(player.Char.ID, int16(id), int16(st.Level), stateTimeMs, restMs, 0, 0, 0, 0, 0)
+	}
+}
+
+// clearPlayerAbStatesByRule remueve los AbStates activos que no sobreviven al evento (muerte o cambio de mapa)
+// según las columnas IsSaveDie / IsSaveLink de AbStateSaveTypeInfo.shn.
+func (h *Handler) clearPlayerAbStatesByRule(player *ZonePlayer, keepFn func(AbStateSaveTypeRule) bool) int {
+	if player == nil || len(player.ActiveStates) == 0 {
+		return 0
+	}
+	var cat *SkillCatalog
+	if h != nil && h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
+	removed := 0
+	for id, st := range player.ActiveStates {
+		saveType := 0
+		if cat != nil {
+			if abDef := cat.LookupAbStateByIndex(id); abDef != nil {
+				saveType = abDef.SaveType
+			}
+		}
+		if keepFn(cat.AbStateSaveRule(saveType)) {
+			continue
+		}
+		wasPoly := st != nil && st.PolymorphID != 0
+		player.RemoveAbState(id)
+		if wasPoly {
+			broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0xFFFF, id)
+		}
+		if player.Client != nil {
+			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+			inform.WriteUint32(uint32(id))
+			inform.WriteUint32(0)
+			_ = player.Client.SendPacket(inform)
+		}
+		if player.CurrentMap != nil {
+			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			resetCmd.WriteUint16(player.MapObjectID)
+			resetCmd.WriteUint32(uint32(id))
+			player.CurrentMap.Broadcast(resetCmd, 0)
+		}
+		removed++
+	}
+	if removed > 0 {
+		if h != nil {
+			h.syncPlayerAbStateParams(player)
+		} else {
+			player.RecalculateAbStateStats()
+		}
+	}
+	return removed
+}
+
+// clearPlayerAbStatesOnDie limpia al morir todos los AbStates con IsSaveDie == 0 (SaveType 0 y 1).
+func (h *Handler) clearPlayerAbStatesOnDie(player *ZonePlayer) int {
+	return h.clearPlayerAbStatesByRule(player, func(r AbStateSaveTypeRule) bool { return r.IsSaveDie })
+}
+
+// clearPlayerAbStatesOnMapLink limpia al cambiar de mapa los AbStates con IsSaveLink == 0 (SaveType 0).
+func (h *Handler) clearPlayerAbStatesOnMapLink(player *ZonePlayer) int {
+	return h.clearPlayerAbStatesByRule(player, func(r AbStateSaveTypeRule) bool { return r.IsSaveLink })
+}
+
+// restorePlayerAbStates reconstruye los AbStates persistidos en tCharacterState al ingresar al mapa,
+// recalcula stats y envía PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD (0x242A, 8B) al cliente
+// (verificado en Zone.exe aeo_InformAfterLogin VA 0x00409A20).
+func (h *Handler) restorePlayerAbStates(player *ZonePlayer, states []*database.CharacterStateData) {
+	if player == nil || len(states) == 0 {
+		return
+	}
+	now := time.Now()
+	var cat *SkillCatalog
+	if h != nil && h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
+	restored := false
+	for _, cs := range states {
+		if cs == nil || cs.RestTime <= 0 || cs.StateNo < 0 {
+			continue
+		}
+		abID := uint16(cs.StateNo)
+		dur := time.Duration(cs.StateTime) * time.Millisecond
+		restDur := time.Duration(cs.RestTime) * time.Millisecond
+		if dur < restDur {
+			dur = restDur
+		}
+		strength := int(cs.StateLevel)
+		if strength <= 0 {
+			strength = 1
+		}
+		st := &ActiveAbState{
+			ID:        abID,
+			Level:     strength,
+			Duration:  dur,
+			ExpiresAt: now.Add(restDur),
+			IsBuff:    true,
+			IsDebuff:  false,
+		}
+		if cat != nil {
+			if abDef := cat.LookupAbStateByIndex(abID); abDef != nil {
+				st.Name = abDef.InxName
+				st.IsDebuff = abDef.DispelIndex == 2
+				st.IsBuff = !st.IsDebuff
+				if sub := cat.LookupSubAbState(abDef.SubAbState, strength); sub != nil {
+					applySubAbStateActions(st, sub.Actions, player.MaxHP)
+				}
+			}
+		}
+		player.AddAbState(st)
+		restored = true
+		if player.Client != nil {
+			noEff := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD)
+			noEff.WriteUint32(uint32(abID))
+			noEff.WriteUint32(uint32(cs.RestTime))
+			_ = player.Client.SendPacket(noEff)
+		}
+	}
+	if restored {
+		if h != nil {
+			h.syncPlayerAbStateParams(player)
+		} else {
+			player.RecalculateAbStateStats()
+		}
+	}
+}
+
+// sendAbStateInformAfterLogin emite PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD (0x242A) para todos los AbStates
+// activos del jugador una vez completado el ingreso al mapa (Zone.exe aeo_InformAfterLogin VA 0x00409A20).
+func (h *Handler) sendAbStateInformAfterLogin(player *ZonePlayer) {
+	if player == nil || player.Client == nil || len(player.ActiveStates) == 0 {
+		return
+	}
+	now := time.Now()
+	for id, st := range player.ActiveStates {
+		if st == nil || st.ExpiresAt.IsZero() {
+			continue
+		}
+		restMs := int(st.ExpiresAt.Sub(now).Milliseconds())
+		if restMs <= 0 {
+			continue
+		}
+		noEff := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_NOEFFECT_CMD)
+		noEff.WriteUint32(uint32(id))
+		noEff.WriteUint32(uint32(restMs))
+		_ = player.Client.SendPacket(noEff)
+		if st.PolymorphID != 0 {
+			broadcastPolymorph(player.CurrentMap, player.MapObjectID, st.PolymorphID, id)
+		}
+	}
+	if h != nil {
+		h.syncPlayerAbStateParams(player)
+	}
+}

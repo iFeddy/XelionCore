@@ -3,10 +3,13 @@ package zone
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
+	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
@@ -651,4 +654,279 @@ func formatFiestaMoney(copper int64) string {
 		parts = append(parts, fmt.Sprintf("%dc", cop))
 	}
 	return neg + strings.Join(parts, " ")
+}
+
+// officialStarterSkillIDs contiene los IDs de skills iniciales de sistema/acciones/minijuegos
+// otorgados en data/default_character_data.json (que &learnskill reset NO debe borrar).
+var officialStarterSkillIDs = map[uint16]bool{
+	29001: true,
+	29200: true, 29201: true, 29202: true, 29203: true, 29204: true, 29205: true, 29206: true, 29209: true,
+	29429: true, 29430: true,
+	29468: true, 29469: true, 29480: true, 29482: true, 29484: true,
+	29498: true, 29499: true, 29500: true,
+	29613: true, 29614: true, 29644: true, 29645: true, 29745: true, 29746: true,
+}
+
+func init() {
+	registerGMCommand([]string{"learnskill"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&learnskill <id|all|reset>",
+		LogType:           7,
+		DefaultAdminLevel: 50,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Handler == nil || ctx.Handler.dataStore == nil || ctx.Handler.dataStore.SkillCatalog == nil {
+				return errors.New("SkillCatalog unavailable.")
+			}
+			cat := ctx.Handler.dataStore.SkillCatalog
+			player := ctx.Player
+			job := player.Char.Job
+			className := JobToClassName(job)
+			playerLv := int(player.Char.Level)
+
+			// Envía PROTO_NC_SKILL_SKILL_LEARNSUC_CMD (0x4804, 3B payload: uint16 skillid + byte ispassive)
+			// Verificado en Zone.exe gds_NC_SKILL_SKILLTEACHSUC_ACK (VA 0x0044ED60..0x0044ED82).
+			learnSkill := func(dbSkillNo uint16, clientSkillID uint16, isPassive byte) {
+				newSkill := &database.CharacterSkill{
+					CharNo:     player.Char.ID,
+					SkillNo:    dbSkillNo,
+					SkillLevel: 1,
+				}
+				player.SetLearnedSkill(newSkill)
+				if ctx.Handler.charRepo != nil {
+					_ = ctx.Handler.charRepo.SaveCharacterSkill(player.Char.ID, newSkill)
+				}
+				if player.Client != nil {
+					sucCmd := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SKILL_LEARNSUC_CMD)
+					sucCmd.WriteUint16(clientSkillID)
+					sucCmd.WriteByte(isPassive)
+					_ = player.Client.SendPacket(sucCmd)
+				}
+			}
+
+			arg := strings.TrimSpace(ctx.Args[0])
+
+			// 1. &learnskill reset: elimina todas las skills reales aprendidas (activas y pasivas),
+			// conservando las skills iniciales de acciones/sistema/emojis, y sincroniza en vivo con 0x4827.
+			if strings.EqualFold(arg, "reset") {
+				var toRemove []uint16
+				for skillNo := range player.LearnedSkills {
+					if officialStarterSkillIDs[skillNo] {
+						continue
+					}
+					toRemove = append(toRemove, skillNo)
+				}
+				sort.Slice(toRemove, func(i, j int) bool {
+					return toRemove[i] < toRemove[j]
+				})
+
+				removedActive := 0
+				removedPassive := 0
+				for _, skillNo := range toRemove {
+					player.RemoveLearnedSkill(skillNo)
+					if ctx.Handler.charRepo != nil {
+						_ = ctx.Handler.charRepo.DeleteCharacterSkill(player.Char.ID, int16(skillNo))
+					}
+					if skillNo >= PassiveSkillIDOffset {
+						removedPassive++
+					} else {
+						removedActive++
+					}
+				}
+
+				ctx.Int1 = removedActive + removedPassive
+				ctx.Reply = fmt.Sprintf("[GM] Reset %d active + %d passive skills for %s. Relog to refresh K window.",
+					removedActive, removedPassive, className)
+				return nil
+			}
+
+			// 2. &learnskill all: aprende todas las skills REALES (activas + pasivas) de la clase del GM
+			// con scroll oficial en ItemInfo.shn (Class=11), UseClass > 1 y 0 < DemandLv <= player.Level.
+			if strings.EqualFold(arg, "all") {
+				var eligibleActive []*SkillDef
+				for _, sk := range cat.ByID {
+					if !cat.IsRealClassActiveSkill(sk, job) {
+						continue
+					}
+					if sk.DemandLv <= 0 || sk.DemandLv > playerLv {
+						continue
+					}
+					eligibleActive = append(eligibleActive, sk)
+				}
+				sort.Slice(eligibleActive, func(i, j int) bool {
+					return eligibleActive[i].ID < eligibleActive[j].ID
+				})
+
+				var eligiblePassive []*PassiveSkillDef
+				for _, ps := range cat.PassivesByID {
+					if !cat.IsRealClassPassiveSkill(ps, job) {
+						continue
+					}
+					if ps.DemandLv <= 0 || ps.DemandLv > playerLv {
+						continue
+					}
+					eligiblePassive = append(eligiblePassive, ps)
+				}
+				sort.Slice(eligiblePassive, func(i, j int) bool {
+					return eligiblePassive[i].ID < eligiblePassive[j].ID
+				})
+
+				learnedActive := 0
+				learnedPassive := 0
+				skipped := 0
+				for _, sk := range eligibleActive {
+					if player.HasSkill(sk.ID) {
+						skipped++
+						continue
+					}
+					learnSkill(sk.ID, sk.ID, 0)
+					learnedActive++
+				}
+				for _, ps := range eligiblePassive {
+					if player.HasSkill(ps.DBID) {
+						skipped++
+						continue
+					}
+					learnSkill(ps.DBID, ps.ID, 1)
+					learnedPassive++
+				}
+
+				ctx.Int1 = learnedActive + learnedPassive
+				ctx.Reply = fmt.Sprintf("[GM] Learned %d active + %d passive skills for %s (Lv.%d) (skipped %d already known).",
+					learnedActive, learnedPassive, className, playerLv, skipped)
+				return nil
+			}
+
+			// 3. &learnskill <id>: aprende una skill puntual de la clase del GM sin exigir DemandLv.
+			// IDs < 30000 = ActiveSkill.shn; IDs >= 30000 = PassiveSkill.shn (30000 + rawID).
+			rawID, err := strconv.ParseUint(arg, 10, 16)
+			if err != nil {
+				return errors.New("Invalid skill ID. Usage: &learnskill <id|all|reset>")
+			}
+			skillID := uint16(rawID)
+
+			if skillID >= PassiveSkillIDOffset {
+				rawPassiveID := skillID - PassiveSkillIDOffset
+				ps := cat.PassivesByID[rawPassiveID]
+				if ps == nil {
+					return fmt.Errorf("Passive skill ID %d (DB %d) not found in PassiveSkill.shn.", rawPassiveID, skillID)
+				}
+				if ps.UseClass <= 1 || !cat.CanClassUseSkill(ps.UseClass, job) {
+					return fmt.Errorf("Passive skill %d (%s) cannot be learned by class %s.", ps.ID, ps.Name, className)
+				}
+				if player.HasSkill(ps.DBID) {
+					ctx.Reply = fmt.Sprintf("[GM] Passive skill %d (%s) is already learned.", ps.ID, ps.Name)
+					return nil
+				}
+				learnSkill(ps.DBID, ps.ID, 1)
+				ctx.Int1 = int(ps.DBID)
+				ctx.Reply = fmt.Sprintf("[GM] Learned passive skill %d (%s, DemandLv=%d).", ps.ID, ps.Name, ps.DemandLv)
+				return nil
+			}
+
+			sk := cat.Get(skillID)
+			if sk == nil {
+				return fmt.Errorf("Skill ID %d not found in ActiveSkill.shn.", skillID)
+			}
+			if sk.UseClass <= 1 || !cat.CanClassUseSkill(sk.UseClass, job) {
+				return fmt.Errorf("Skill %d (%s) cannot be learned by class %s.", sk.ID, sk.Name, className)
+			}
+			if player.HasSkill(sk.ID) {
+				ctx.Reply = fmt.Sprintf("[GM] Skill %d (%s) is already learned.", sk.ID, sk.Name)
+				return nil
+			}
+
+			learnSkill(sk.ID, sk.ID, 0)
+			ctx.Int1 = int(sk.ID)
+			ctx.Reply = fmt.Sprintf("[GM] Learned skill %d (%s, DemandLv=%d).", sk.ID, sk.Name, sk.DemandLv)
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"setabstate"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&setabstate <idx|id|inxName|clear> [strength] [sec]",
+		LogType:           7,
+		DefaultAdminLevel: 50,
+		Exec: func(ctx *gmContext) error {
+			player := ctx.Player
+			if player == nil || player.Char == nil {
+				return errors.New("Character not loaded.")
+			}
+			if ctx.Handler == nil || ctx.Handler.dataStore == nil || ctx.Handler.dataStore.SkillCatalog == nil {
+				return errors.New("SkillCatalog/AbState catalog not loaded.")
+			}
+			cat := ctx.Handler.dataStore.SkillCatalog
+			arg := strings.TrimSpace(ctx.Args[0])
+
+			if strings.EqualFold(arg, "clear") {
+				removed := 0
+				for id, st := range player.ActiveStates {
+					wasPoly := st != nil && st.PolymorphID != 0
+					player.RemoveAbState(id)
+					if wasPoly {
+						broadcastPolymorph(player.CurrentMap, player.MapObjectID, 0xFFFF, id)
+					}
+					if player.Client != nil {
+						inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+						inform.WriteUint32(uint32(id))
+						inform.WriteUint32(0)
+						_ = player.Client.SendPacket(inform)
+					}
+					if player.CurrentMap != nil {
+						resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+						resetCmd.WriteUint16(player.MapObjectID)
+						resetCmd.WriteUint32(uint32(id))
+						player.CurrentMap.Broadcast(resetCmd, 0)
+					}
+					removed++
+				}
+				ctx.Handler.syncPlayerAbStateParams(player)
+				ctx.Reply = fmt.Sprintf("[GM] Cleared %d active AbStates.", removed)
+				return nil
+			}
+
+			var def *AbStateDef
+			if num, err := strconv.ParseUint(arg, 10, 16); err == nil {
+				v := uint16(num)
+				def = cat.LookupAbStateByIndex(v)
+				if def == nil {
+					for _, candidate := range cat.AbStateByIndex {
+						if candidate != nil && candidate.RawID == v {
+							def = candidate
+							break
+						}
+					}
+				}
+			} else {
+				def = cat.LookupAbState(arg)
+			}
+			if def == nil {
+				return fmt.Errorf("AbState '%s' not found in Abstate.shn.", arg)
+			}
+
+			strength := 1
+			if len(ctx.Args) >= 2 {
+				if s, err := strconv.Atoi(ctx.Args[1]); err == nil && s > 0 {
+					strength = s
+				}
+			}
+			sub := cat.LookupSubAbState(def.SubAbState, strength)
+			dur := 60 * time.Second
+			if sub != nil && sub.KeepTimeMs > 0 {
+				dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+			}
+			if len(ctx.Args) >= 3 {
+				if sec, err := strconv.Atoi(ctx.Args[2]); err == nil && sec > 0 {
+					dur = time.Duration(sec) * time.Second
+				}
+			}
+
+			isBuff := def.DispelIndex != 2
+			ctx.Handler.applyOneAbStateToPlayer(player, def.ID, def.InxName, strength, dur, isBuff, sub)
+			ctx.Int1 = int(def.ID)
+			ctx.Reply = fmt.Sprintf("[GM] Applied AbState %s (idx=%d, id=%d, str=%d, dur=%ds).",
+				def.InxName, def.ID, def.RawID, strength, int(dur.Seconds()))
+			return nil
+		},
+	})
 }

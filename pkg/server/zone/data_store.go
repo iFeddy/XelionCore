@@ -5,7 +5,6 @@ import (
 	"log"
 	"path/filepath"
 
-	"github.com/iFeddy/XelionCore/pkg/data/abstate"
 	"github.com/iFeddy/XelionCore/pkg/data/areabmp"
 	"github.com/iFeddy/XelionCore/pkg/data/blockinfo"
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
@@ -41,7 +40,6 @@ type DataStore struct {
 	DropStore          *drop.Store
 	CombatStore        *combat.Store
 	NPCItem            *npcitem.Database
-	AbState            *abstate.Database
 	MiscStore          *misc.Store
 	QuestParser        *questparser.Store
 	Script             *script.Database
@@ -54,6 +52,8 @@ type DataStore struct {
 	MobInfoSHN         *shn.File
 	PassiveSkillMap    map[uint16]bool
 	ActiveSkillMap     map[uint16]bool
+	SkillCatalog       *SkillCatalog
+	SpecialSkills      *SpecialSkillConfig
 	MobCatalog         *MobCatalog
 	TitleCatalog       *TitleCatalog
 	CollectCatalog     *CollectCatalog
@@ -90,12 +90,20 @@ func (ds *DataStore) GetSHN(name string) *shn.File {
 	return nil
 }
 
-// IsPassiveSkill verifica rápidamente si un ID de habilidad pertenece a PassiveSkill.shn.
+// PassiveSkillIDOffset es el offset oficial de Zone.exe (0x7530 = 30000, VA 0x0057F27E)
+// utilizado en tSkill.nSkillNo para distinguir skills pasivas (>= 30000) de activas (< 30000),
+// ya que ActiveSkill.shn y PassiveSkill.shn comparten el mismo rango de IDs base (0..842).
+const PassiveSkillIDOffset uint16 = 0x7530
+
+// IsPassiveSkill verifica si un skillID (formato tSkill/protocolo) corresponde a una skill pasiva (>= 0x7530).
 func (ds *DataStore) IsPassiveSkill(skillID uint16) bool {
-	if ds == nil || ds.PassiveSkillMap == nil {
+	if skillID < PassiveSkillIDOffset {
 		return false
 	}
-	return ds.PassiveSkillMap[skillID]
+	if ds == nil || ds.PassiveSkillMap == nil {
+		return true
+	}
+	return ds.PassiveSkillMap[skillID-PassiveSkillIDOffset]
 }
 
 // LoadAllData carga en memoria RAM la totalidad del universo de datos estáticos de ZoneService
@@ -238,14 +246,6 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 		log.Printf("[Zone][Data] Loaded %d merchant inventories.", len(ds.NPCItem.Merchants))
 	}
 
-	// 13. AbState (Buffs / Debuffs)
-	ds.AbState, err = abstate.LoadFromDir(filepath.Join(dataDir, "AbState"))
-	if err != nil {
-		log.Printf("[Zone][Data] Warning: AbState load error: %v", err)
-	} else {
-		log.Printf("[Zone][Data] Loaded %d abnormal state configurations.", len(ds.AbState.States))
-	}
-
 	// 14. Misc Store
 	ds.MiscStore = misc.NewStore()
 	if err := ds.MiscStore.LoadDir(filepath.Join(dataDir, "World", "Misc")); err != nil {
@@ -288,11 +288,15 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	if err != nil || ds.ActiveSkillSHN == nil {
 		log.Printf("[Zone][Data] Warning: ActiveSkill.shn load error: %v", err)
 	} else {
+		if err := ValidateActiveSkillParity(ds); err != nil {
+			return nil, err
+		}
 		log.Printf("[Zone][Data] Loaded ActiveSkill.shn (%d skills).", ds.ActiveSkillSHN.RecordCount)
 		ds.ActiveSkillMap = make(map[uint16]bool, len(ds.ActiveSkillSHN.Rows))
 		for i := range ds.ActiveSkillSHN.Rows {
 			ds.ActiveSkillMap[ds.ActiveSkillSHN.Rows[i].GetUint16("ID")] = true
 		}
+		ds.SkillCatalog = BuildSkillCatalog(ds)
 	}
 
 	// 19. PassiveSkill.shn (reutilizado desde ds.SHNTables)
@@ -371,4 +375,21 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	ds.LoadKQOfficialData(dataDir)
 
 	return ds, nil
+}
+
+// ValidateActiveSkillParity exige paridad exacta de filas entre ActiveSkill.shn y ActiveSkillInfoServer.shn.
+// Si difieren en cantidad de filas, retorna error para abortar el arranque de ZoneService.
+func ValidateActiveSkillParity(ds *DataStore) error {
+	if ds == nil || ds.ActiveSkillSHN == nil {
+		return nil
+	}
+	srvSHN := ds.GetSHN("ActiveSkillInfoServer")
+	if srvSHN == nil {
+		return fmt.Errorf("ActiveSkillInfoServer.shn no cargado (ActiveSkill.shn tiene %d filas)", len(ds.ActiveSkillSHN.Rows))
+	}
+	if len(ds.ActiveSkillSHN.Rows) != len(srvSHN.Rows) {
+		return fmt.Errorf("desfase de filas entre ActiveSkill.shn (%d) y ActiveSkillInfoServer.shn (%d): abortando arranque de zona",
+			len(ds.ActiveSkillSHN.Rows), len(srvSHN.Rows))
+	}
+	return nil
 }
