@@ -145,112 +145,133 @@ type DefaultBridge struct {
 	MapID string
 }
 
-func (b *DefaultBridge) GetObjectHP(handle uint32) int32                                  { return 100 }
-func (b *DefaultBridge) SetObjectHP(handle uint32, hp int32)                              {}
-func (b *DefaultBridge) KillObject(handle uint32)                                         {}
-func (b *DefaultBridge) GetObjectType(handle uint32) int                                  { return 2 } // Player
-func (b *DefaultBridge) GetObjectCoord(handle uint32) (float64, float64, string, bool)   { return 0, 0, b.MapID, b.MapID != "" }
-func (b *DefaultBridge) GetMaster(handle uint32) uint32                                   { return 0 }
-func (b *DefaultBridge) GetAdminLevel(handle uint32) int                                  { return 0 }
-func (b *DefaultBridge) GetPlayerName(handle uint32) string                               { return "Player" }
-func (b *DefaultBridge) GetCharNo(handle uint32) int64                                   { return int64(handle) }
-func (b *DefaultBridge) GetLevel(handle uint32) int                                       { return 1 }
-func (b *DefaultBridge) GetBaseClass(handle uint32) int                                   { return 1 }
-func (b *DefaultBridge) IsPlayerExist(handle uint32) bool                                 { return true }
-func (b *DefaultBridge) IsObjectDead(handle uint32) bool                                  { return false }
-func (b *DefaultBridge) IsMovable(handle uint32) bool                                     { return true }
-func (b *DefaultBridge) GetWhoKillMe(handle uint32) uint32                                { return 0 }
-func (b *DefaultBridge) MoveTo(handle uint32, x, y float64, speed float64)                {}
-func (b *DefaultBridge) MoveStop(handle uint32)                                           {}
-func (b *DefaultBridge) CastTeleport(handle uint32, mapName string, x, y float64)         {}
-func (b *DefaultBridge) CameraMove(handle uint32, cameraID int)                           {}
-func (b *DefaultBridge) Animate(handle uint32, animID int, forced bool)                   {}
-func (b *DefaultBridge) Emotion(handle uint32, emotionID int)                             {}
-func (b *DefaultBridge) PlaySound(soundID int, x, y float64)                              {}
-func (b *DefaultBridge) ObjectEffect(handle uint32, effectID int)                         {}
-func (b *DefaultBridge) MobRegenXY(mobID uint32, mapName string, x, y float64, layer int) uint32 { return 1000 }
-func (b *DefaultBridge) MobRegenCircle(mobID uint32, mapName string, cx, cy float64, radius float64) uint32 { return 1001 }
-func (b *DefaultBridge) MobRegenRectangle(mobID uint32, mapName string, x1, y1, x2, y2 float64) uint32 { return 1002 }
-func (b *DefaultBridge) NPCRegen(npcID uint32, mapName string, x, y float64) uint32      { return 2000 }
-func (b *DefaultBridge) NPCVanish(handle uint32)                                          {}
-func (b *DefaultBridge) GroupRegen(groupID uint32, mapName string) int                    { return 1 }
-func (b *DefaultBridge) AggroSet(mobHandle, targetHandle uint32, amount int)              {}
-func (b *DefaultBridge) AggroReset(mobHandle uint32)                                      {}
-func (b *DefaultBridge) DoorAction(doorName string, action int) bool                      { return true }
-func (b *DefaultBridge) DoorBuild(doorName string) bool                                   { return true }
-func (b *DefaultBridge) CloseAllDoors()                                                   {}
-func (b *DefaultBridge) GetCurMapIndex() int                                              { return 1 }
-func (b *DefaultBridge) GetMapName() string                                               { return b.MapID }
-func (b *DefaultBridge) IsInArea(areaName string, x, y float64) bool                      { return true }
-func (b *DefaultBridge) IsInMap(handle uint32, mapName string) bool                       { return true }
-func (b *DefaultBridge) SetAbstate(handle uint32, stateID uint16, strength uint16, durationSec uint32) {}
-func (b *DefaultBridge) ResetAbstate(handle uint32, stateID uint16)                       {}
-func (b *DefaultBridge) GetAbstate(handle uint32, stateID uint16) (int, bool)             { return 0, false }
-func (b *DefaultBridge) Heal(handle uint32, amount int32)                                 {}
-func (b *DefaultBridge) Damaged(handle uint32, attackerHandle uint32, damage int32)       {}
-func (b *DefaultBridge) SkillBlast(handle uint32, skillID uint16, x, y float64)           {}
-func (b *DefaultBridge) EndOfKingdomQuest(success bool)                                   {}
-func (b *DefaultBridge) TimerStart(timerID int, seconds int)                              {}
-func (b *DefaultBridge) TimerEnd(timerID int)                                             {}
-func (b *DefaultBridge) ScoreBoard(recordType int, charNo int64, score int)               {}
-func (b *DefaultBridge) SendRankingList()                                                 {}
-func (b *DefaultBridge) Notice(msg string)                                                {}
-func (b *DefaultBridge) NoticeString(msg string)                                          {}
-func (b *DefaultBridge) ScriptMsg(handle uint32, msg string)                              {}
-func (b *DefaultBridge) SysMsg(handle uint32, code int)                                   {}
-func (b *DefaultBridge) SomebodyShout(handle uint32, msg string)                          {}
-func (b *DefaultBridge) SendGameLogDataType4(charNo int64, mapName string, x, y, z int, int1, int2, int3 int) {}
-func (b *DefaultBridge) SendGameLogDataType5(charNo int64, int1, int2 int)                {}
-func (b *DefaultBridge) PetGetMind(petHandle uint32) int                                  { return 50 }
-func (b *DefaultBridge) PetChangeMind(petHandle uint32, newMind int)                      {}
-func (b *DefaultBridge) PetUnsummon(petHandle uint32)                                     {}
+func (b *DefaultBridge) GetObjectHP(handle uint32) int32     { return 100 }
+func (b *DefaultBridge) SetObjectHP(handle uint32, hp int32) {}
+func (b *DefaultBridge) KillObject(handle uint32)            {}
+func (b *DefaultBridge) GetObjectType(handle uint32) int     { return 2 } // Player
+func (b *DefaultBridge) GetObjectCoord(handle uint32) (float64, float64, string, bool) {
+	return 0, 0, b.MapID, b.MapID != ""
+}
+func (b *DefaultBridge) GetMaster(handle uint32) uint32                           { return 0 }
+func (b *DefaultBridge) GetAdminLevel(handle uint32) int                          { return 0 }
+func (b *DefaultBridge) GetPlayerName(handle uint32) string                       { return "Player" }
+func (b *DefaultBridge) GetCharNo(handle uint32) int64                            { return int64(handle) }
+func (b *DefaultBridge) GetLevel(handle uint32) int                               { return 1 }
+func (b *DefaultBridge) GetBaseClass(handle uint32) int                           { return 1 }
+func (b *DefaultBridge) IsPlayerExist(handle uint32) bool                         { return true }
+func (b *DefaultBridge) IsObjectDead(handle uint32) bool                          { return false }
+func (b *DefaultBridge) IsMovable(handle uint32) bool                             { return true }
+func (b *DefaultBridge) GetWhoKillMe(handle uint32) uint32                        { return 0 }
+func (b *DefaultBridge) MoveTo(handle uint32, x, y float64, speed float64)        {}
+func (b *DefaultBridge) MoveStop(handle uint32)                                   {}
+func (b *DefaultBridge) CastTeleport(handle uint32, mapName string, x, y float64) {}
+func (b *DefaultBridge) CameraMove(handle uint32, cameraID int)                   {}
+func (b *DefaultBridge) Animate(handle uint32, animID int, forced bool)           {}
+func (b *DefaultBridge) Emotion(handle uint32, emotionID int)                     {}
+func (b *DefaultBridge) PlaySound(soundID int, x, y float64)                      {}
+func (b *DefaultBridge) ObjectEffect(handle uint32, effectID int)                 {}
+func (b *DefaultBridge) MobRegenXY(mobID uint32, mapName string, x, y float64, layer int) uint32 {
+	return 1000
+}
+func (b *DefaultBridge) MobRegenCircle(mobID uint32, mapName string, cx, cy float64, radius float64) uint32 {
+	return 1001
+}
+func (b *DefaultBridge) MobRegenRectangle(mobID uint32, mapName string, x1, y1, x2, y2 float64) uint32 {
+	return 1002
+}
+func (b *DefaultBridge) NPCRegen(npcID uint32, mapName string, x, y float64) uint32 { return 2000 }
+func (b *DefaultBridge) NPCVanish(handle uint32)                                    {}
+func (b *DefaultBridge) GroupRegen(groupID uint32, mapName string) int              { return 1 }
+func (b *DefaultBridge) AggroSet(mobHandle, targetHandle uint32, amount int)        {}
+func (b *DefaultBridge) AggroReset(mobHandle uint32)                                {}
+func (b *DefaultBridge) DoorAction(doorName string, action int) bool                { return true }
+func (b *DefaultBridge) DoorBuild(doorName string) bool                             { return true }
+func (b *DefaultBridge) CloseAllDoors()                                             {}
+func (b *DefaultBridge) GetCurMapIndex() int                                        { return 1 }
+func (b *DefaultBridge) GetMapName() string                                         { return b.MapID }
+func (b *DefaultBridge) IsInArea(areaName string, x, y float64) bool                { return true }
+func (b *DefaultBridge) IsInMap(handle uint32, mapName string) bool                 { return true }
+func (b *DefaultBridge) SetAbstate(handle uint32, stateID uint16, strength uint16, durationSec uint32) {
+}
+func (b *DefaultBridge) ResetAbstate(handle uint32, stateID uint16)                 {}
+func (b *DefaultBridge) GetAbstate(handle uint32, stateID uint16) (int, bool)       { return 0, false }
+func (b *DefaultBridge) Heal(handle uint32, amount int32)                           {}
+func (b *DefaultBridge) Damaged(handle uint32, attackerHandle uint32, damage int32) {}
+func (b *DefaultBridge) SkillBlast(handle uint32, skillID uint16, x, y float64)     {}
+func (b *DefaultBridge) EndOfKingdomQuest(success bool)                             {}
+func (b *DefaultBridge) TimerStart(timerID int, seconds int)                        {}
+func (b *DefaultBridge) TimerEnd(timerID int)                                       {}
+func (b *DefaultBridge) ScoreBoard(recordType int, charNo int64, score int)         {}
+func (b *DefaultBridge) SendRankingList()                                           {}
+func (b *DefaultBridge) Notice(msg string)                                          {}
+func (b *DefaultBridge) NoticeString(msg string)                                    {}
+func (b *DefaultBridge) ScriptMsg(handle uint32, msg string)                        {}
+func (b *DefaultBridge) SysMsg(handle uint32, code int)                             {}
+func (b *DefaultBridge) SomebodyShout(handle uint32, msg string)                    {}
+func (b *DefaultBridge) SendGameLogDataType4(charNo int64, mapName string, x, y, z int, int1, int2, int3 int) {
+}
+func (b *DefaultBridge) SendGameLogDataType5(charNo int64, int1, int2 int) {}
+func (b *DefaultBridge) PetGetMind(petHandle uint32) int                   { return 50 }
+func (b *DefaultBridge) PetChangeMind(petHandle uint32, newMind int)       {}
+func (b *DefaultBridge) PetUnsummon(petHandle uint32)                      {}
 func (b *DefaultBridge) PetGetActionRecord(petHandle uint32, action string) (string, string, string, string, bool) {
 	return "Idle", "SM_PetIdle", "", "", true
 }
-func (b *DefaultBridge) PetGetRunSpeed(petHandle uint32) int                               { return 115 }
-func (b *DefaultBridge) PetGetWalkSpeed(petHandle uint32) int                              { return 40 }
-func (b *DefaultBridge) PetGetStress(petHandle uint32) int                                 { return 0 }
-func (b *DefaultBridge) PetIsMasterCalling(petHandle uint32) bool                          { return false }
-func (b *DefaultBridge) PetSaveTendency(petHandle uint32) bool                             { return true }
-func (b *DefaultBridge) ServerMenu(playerHandle, npcHandle uint32, title string, options []MenuOptionEntry) {}
-func (b *DefaultBridge) NPCMenuOpen(npcHandle, playerHandle uint32)                        {}
-func (b *DefaultBridge) QuestResult(mapName, result string)                                {}
-func (b *DefaultBridge) QuestResultIndividual(playerHandle uint32, result string)          {}
+func (b *DefaultBridge) PetGetRunSpeed(petHandle uint32) int      { return 115 }
+func (b *DefaultBridge) PetGetWalkSpeed(petHandle uint32) int     { return 40 }
+func (b *DefaultBridge) PetGetStress(petHandle uint32) int        { return 0 }
+func (b *DefaultBridge) PetIsMasterCalling(petHandle uint32) bool { return false }
+func (b *DefaultBridge) PetSaveTendency(petHandle uint32) bool    { return true }
+func (b *DefaultBridge) ServerMenu(playerHandle, npcHandle uint32, title string, options []MenuOptionEntry) {
+}
+func (b *DefaultBridge) NPCMenuOpen(npcHandle, playerHandle uint32)                                {}
+func (b *DefaultBridge) QuestResult(mapName, result string)                                        {}
+func (b *DefaultBridge) QuestResultIndividual(playerHandle uint32, result string)                  {}
 func (b *DefaultBridge) QuestMobKill(playerHandle uint32, questID uint16, mobID uint32, count int) {}
-func (b *DefaultBridge) QuestMobKillAllInMap(mapName string, questID uint16, mobID uint32, maxCount int) {}
-func (b *DefaultBridge) GetTutorialInfo(playerHandle uint32) int                           { return 0 }
-func (b *DefaultBridge) SaveTutorialInfo(playerHandle uint32, saveType, step int)          {}
-func (b *DefaultBridge) ProgressTutorial(playerHandle uint32, step int)                    {}
-func (b *DefaultBridge) ShowKQTimerWithLife(mapName string, seconds int)                   {}
-func (b *DefaultBridge) ShowKQTimerWithLifeObj(playerHandle uint32, seconds int)           {}
-func (b *DefaultBridge) GetKQLimitSecond(mapName string) int                               { return 1800 }
-func (b *DefaultBridge) GetKQTeamType(handle uint32) int                                   { return 0 }
-func (b *DefaultBridge) IsKQJoiner(handle uint32) bool                                     { return true }
-func (b *DefaultBridge) KQRewardIndex(playerHandle uint32, rewardIndex string)             {}
-func (b *DefaultBridge) ScoreBoardAllInMap(mapName string, show bool, round, redWin, redScore, blueWin, blueScore int) {}
-func (b *DefaultBridge) IndunRankResult(mapName string, args []int)                        {}
-func (b *DefaultBridge) RewardAll(mapName, rewardType string)                              {}
-func (b *DefaultBridge) RewardItem(playerHandle uint32, itemInx string, count int)         {}
-func (b *DefaultBridge) InvenItemDestroy(playerHandle uint32, itemInx string, count int) int { return 1 }
+func (b *DefaultBridge) QuestMobKillAllInMap(mapName string, questID uint16, mobID uint32, maxCount int) {
+}
+func (b *DefaultBridge) GetTutorialInfo(playerHandle uint32) int                  { return 0 }
+func (b *DefaultBridge) SaveTutorialInfo(playerHandle uint32, saveType, step int) {}
+func (b *DefaultBridge) ProgressTutorial(playerHandle uint32, step int)           {}
+func (b *DefaultBridge) ShowKQTimerWithLife(mapName string, seconds int)          {}
+func (b *DefaultBridge) ShowKQTimerWithLifeObj(playerHandle uint32, seconds int)  {}
+func (b *DefaultBridge) GetKQLimitSecond(mapName string) int                      { return 1800 }
+func (b *DefaultBridge) GetKQTeamType(handle uint32) int                          { return 0 }
+func (b *DefaultBridge) IsKQJoiner(handle uint32) bool                            { return true }
+func (b *DefaultBridge) KQRewardIndex(playerHandle uint32, rewardIndex string)    {}
+func (b *DefaultBridge) ScoreBoardAllInMap(mapName string, show bool, round, redWin, redScore, blueWin, blueScore int) {
+}
+func (b *DefaultBridge) IndunRankResult(mapName string, args []int)                {}
+func (b *DefaultBridge) RewardAll(mapName, rewardType string)                      {}
+func (b *DefaultBridge) RewardItem(playerHandle uint32, itemInx string, count int) {}
+func (b *DefaultBridge) InvenItemDestroy(playerHandle uint32, itemInx string, count int) int {
+	return 1
+}
 func (b *DefaultBridge) GetItemLot(playerHandle uint32, itemInx string) (int, bool)        { return 1, false }
 func (b *DefaultBridge) DropItem(itemInx string, mobHandle, playerHandle uint32, rate int) {}
-func (b *DefaultBridge) SpawnNamedNPC(mapName, mobInx string, x, y float64, dir, scale int) uint32 { return 2000 }
-func (b *DefaultBridge) ScenarioSetTimeLimit(field string, seconds int)                    {}
-func (b *DefaultBridge) ScenarioSetInterrupt(field, eventName, callback string)            {}
-func (b *DefaultBridge) ScenarioSetScriptFile(field, scriptName string)                    {}
-func (b *DefaultBridge) ScenarioSendChatWindow(field, speaker, dialogKey string)           {}
-func (b *DefaultBridge) ScenarioEnd(field string)                                          {}
-func (b *DefaultBridge) ScenarioFindPlayer(field, charName, mode string) uint32            { return 1 }
-func (b *DefaultBridge) ScenarioCompleteWedding(groomHandle, brideHandle uint32)           {}
-func (b *DefaultBridge) ScenarioApplyAbnormalState(handle uint32, staName string, level, durationMs int) {}
-func (b *DefaultBridge) ScenarioSetNPCInteractHandler(npcHandle uint32, callback string)   {}
-func (b *DefaultBridge) ScenarioRegisterCaptureFlag(field string, npcHandle uint32, redEffect, blueEffect string) {}
-func (b *DefaultBridge) ScenarioRegisterGTPortal(field string, npcHandle, flagHandle uint32, redName, blueName string) {}
-func (b *DefaultBridge) ScenarioRegisterGuildGate(field string, npcHandle uint32, guildName string, flagHandle uint32, gateName string) {}
-func (b *DefaultBridge) ScenarioBroadcastToField(field, msg string)                        {}
-func (b *DefaultBridge) ScenarioEvaluateMatchScore(field string) string                    { return "" }
-func (b *DefaultBridge) ScenarioRewardGuildTournament(field, winningGuild string)          {}
-func (b *DefaultBridge) ScenarioWait(seconds int)                                          {}
+func (b *DefaultBridge) SpawnNamedNPC(mapName, mobInx string, x, y float64, dir, scale int) uint32 {
+	return 2000
+}
+func (b *DefaultBridge) ScenarioSetTimeLimit(field string, seconds int)          {}
+func (b *DefaultBridge) ScenarioSetInterrupt(field, eventName, callback string)  {}
+func (b *DefaultBridge) ScenarioSetScriptFile(field, scriptName string)          {}
+func (b *DefaultBridge) ScenarioSendChatWindow(field, speaker, dialogKey string) {}
+func (b *DefaultBridge) ScenarioEnd(field string)                                {}
+func (b *DefaultBridge) ScenarioFindPlayer(field, charName, mode string) uint32  { return 1 }
+func (b *DefaultBridge) ScenarioCompleteWedding(groomHandle, brideHandle uint32) {}
+func (b *DefaultBridge) ScenarioApplyAbnormalState(handle uint32, staName string, level, durationMs int) {
+}
+func (b *DefaultBridge) ScenarioSetNPCInteractHandler(npcHandle uint32, callback string) {}
+func (b *DefaultBridge) ScenarioRegisterCaptureFlag(field string, npcHandle uint32, redEffect, blueEffect string) {
+}
+func (b *DefaultBridge) ScenarioRegisterGTPortal(field string, npcHandle, flagHandle uint32, redName, blueName string) {
+}
+func (b *DefaultBridge) ScenarioRegisterGuildGate(field string, npcHandle uint32, guildName string, flagHandle uint32, gateName string) {
+}
+func (b *DefaultBridge) ScenarioBroadcastToField(field, msg string)               {}
+func (b *DefaultBridge) ScenarioEvaluateMatchScore(field string) string           { return "" }
+func (b *DefaultBridge) ScenarioRewardGuildTournament(field, winningGuild string) {}
+func (b *DefaultBridge) ScenarioWait(seconds int)                                 {}
 
 // LuaFieldRuntimeBridge extiende WorldBridge con las firmas exactas de Zone.exe
 // para scripts reales de data/LuaScript/ (spawns por índice, puertas con handle,
@@ -266,6 +287,7 @@ type LuaFieldRuntimeBridge interface {
 	VanishAll(mapName, mobInx string)
 	VanishReserv(mapName, mobInx string, seconds int)
 	VanishTimer(mapName string, seconds int)
+	SetDeadDelayTime(handle uint16, seconds int) bool
 	ObjectCount(mapName string, objType int) int
 	GetPlayerListInMap(mapName string) []uint32
 	LinkToAll(srcMap, destMap string, x, y float64)
@@ -297,28 +319,33 @@ func (b *DefaultBridge) GroupRegenInstanceXY(mapName, groupInx string, x, y, rad
 func (b *DefaultBridge) NPCRegenByName(mapName, npcInx string, x, y float64, dir int) uint32 {
 	return 2001
 }
-func (b *DefaultBridge) MobSuicideByMap(mapName string, handle uint32)                          {}
-func (b *DefaultBridge) VanishAll(mapName, mobInx string)                                       {}
-func (b *DefaultBridge) VanishReserv(mapName, mobInx string, seconds int)                       {}
-func (b *DefaultBridge) VanishTimer(mapName string, seconds int)                                {}
-func (b *DefaultBridge) ObjectCount(mapName string, objType int) int                            { return 0 }
-func (b *DefaultBridge) GetPlayerListInMap(mapName string) []uint32                             { return nil }
-func (b *DefaultBridge) LinkToAll(srcMap, destMap string, x, y float64)                         {}
+func (b *DefaultBridge) MobSuicideByMap(mapName string, handle uint32)    {}
+func (b *DefaultBridge) VanishAll(mapName, mobInx string)                 {}
+func (b *DefaultBridge) VanishReserv(mapName, mobInx string, seconds int) {}
+func (b *DefaultBridge) VanishTimer(mapName string, seconds int)          {}
+func (b *DefaultBridge) SetDeadDelayTime(handle uint16, seconds int) bool { return false }
+func (b *DefaultBridge) ObjectCount(mapName string, objType int) int      { return 0 }
+func (b *DefaultBridge) GetPlayerListInMap(mapName string) []uint32       { return nil }
+func (b *DefaultBridge) LinkToAll(srcMap, destMap string, x, y float64)   {}
 func (b *DefaultBridge) DoorBuildByField(fieldName, mobInx string, x, y float64, dir int, scale float64) uint32 {
 	return 3001
 }
 func (b *DefaultBridge) DoorActionByField(fieldOrHandle interface{}, blockName, action string) bool {
 	return true
 }
-func (b *DefaultBridge) IsInAreaByMap(handle uint32, mapName, areaName string) bool { return true }
+func (b *DefaultBridge) IsInAreaByMap(handle uint32, mapName, areaName string) bool            { return true }
 func (b *DefaultBridge) SetAbstateByName(handle uint32, staName string, level, durationMs int) {}
 func (b *DefaultBridge) SetAbstateInArea(mapName, staName string, level, durationMs int, areaName string, cx, cy, radius float64) {
 }
-func (b *DefaultBridge) EndOfKingdomQuestMap(mapName string) bool                        { return true }
-func (b *DefaultBridge) RegisterFieldScriptFunc(mapName, eventName, funcName string) bool { return true }
-func (b *DefaultBridge) RegisterAIScriptFunc(handle uint32, eventName, funcName string) bool { return true }
-func (b *DefaultBridge) TimerStartMap(mapName string, timerID, seconds int)              {}
-func (b *DefaultBridge) TimerEndMap(mapName string, timerID int)                         {}
+func (b *DefaultBridge) EndOfKingdomQuestMap(mapName string) bool { return true }
+func (b *DefaultBridge) RegisterFieldScriptFunc(mapName, eventName, funcName string) bool {
+	return true
+}
+func (b *DefaultBridge) RegisterAIScriptFunc(handle uint32, eventName, funcName string) bool {
+	return true
+}
+func (b *DefaultBridge) TimerStartMap(mapName string, timerID, seconds int) {}
+func (b *DefaultBridge) TimerEndMap(mapName string, timerID int)            {}
 
 // LuaKQRuntimeBridge provee las firmas exactas 1:1 desensambladas de Zone.exe para todos los
 // bindings c*KQ* y relacionados de Kingdom Quest (Sub-fase 27D).
@@ -450,5 +477,3 @@ func (b *DefaultBridge) TimerObj(playerHandle uint32, seconds int) bool {
 	b.TimerStart(int(playerHandle), seconds)
 	return true
 }
-
-

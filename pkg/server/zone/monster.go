@@ -25,36 +25,37 @@ const (
 
 // ZoneMonster representa un monstruo activo instanciado en un ZoneMap con todo su ciclo de vida, IA y combate.
 type ZoneMonster struct {
-	mu            sync.RWMutex
-	Template      *MobTemplate // Referencia inmutable compartida (paridad ShineMob -> MOB_DATA*)
-	Handle        uint16
-	MobID         uint16
-	Name          string // Nombre legible (MobInfo.Name)
-	InxName       string // Índice oficial (MobInfo.InxName)
-	Map           string
-	X             int32
-	Y             int32
-	Direct        int16
-	Level         uint8
-	CurHP         int
-	MaxHP         int
-	HPChangeOrder uint16
-	CurSP         int
-	MaxSP         int
-	AC            uint32
-	MR            uint32
-	MinWC         uint32
-	MaxWC         uint32
-	MinMA         uint32
-	MaxMA         uint32
-	TH            uint32
-	TB            uint32
-	Exp           uint32
+	mu             sync.RWMutex
+	Template       *MobTemplate // Referencia inmutable compartida (paridad ShineMob -> MOB_DATA*)
+	Handle         uint16
+	MobID          uint16
+	Name           string // Nombre legible (MobInfo.Name)
+	InxName        string // Índice oficial (MobInfo.InxName)
+	Map            string
+	X              int32
+	Y              int32
+	Direct         int16
+	Level          uint8
+	CurHP          int
+	MaxHP          int
+	HPChangeOrder  uint16
+	CurSP          int
+	MaxSP          int
+	AC             uint32
+	MR             uint32
+	MinWC          uint32
+	MaxWC          uint32
+	MinMA          uint32
+	MaxMA          uint32
+	TH             uint32
+	TB             uint32
+	Exp            uint32
 	IsDead         bool
 	RespawnTime    time.Time
 	CorpseDeleteAt time.Time
-	TargetHandle  uint16
-	ActiveStates  map[uint16]*ActiveAbState
+	DeadDelayTime  int
+	TargetHandle   uint16
+	ActiveStates   map[uint16]*ActiveAbState
 
 	// Origen de respawn y parámetros de MobRegen / MobInfoServer
 	SpawnX           int32

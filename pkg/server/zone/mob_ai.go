@@ -808,6 +808,21 @@ func (b *ZoneWorldBridge) VanishTimer(mapName string, seconds int) {
 		b.zMap.mu.Unlock()
 	}
 }
+func (b *ZoneWorldBridge) SetDeadDelayTime(handle uint16, seconds int) bool {
+	if b.zMap == nil {
+		return false
+	}
+	b.zMap.mu.RLock()
+	mob, ok := b.zMap.mobs[handle]
+	b.zMap.mu.RUnlock()
+	if !ok || mob == nil {
+		return false
+	}
+	mob.mu.Lock()
+	mob.DeadDelayTime = seconds
+	mob.mu.Unlock()
+	return true
+}
 func (b *ZoneWorldBridge) ObjectCount(mapName string, objType int) int {
 	if b.zMap != nil {
 		return b.zMap.bridgeObjectCount(mapName, objType)
@@ -2216,7 +2231,11 @@ func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
 	mob.mu.Lock()
 	mob.AIState = MobAIDead
 	mob.IsMoving = false
-	mob.CorpseDeleteAt = now.Add(10 * time.Second)
+	delaySec := 10 + mob.DeadDelayTime
+	if delaySec < 0 {
+		delaySec = 0
+	}
+	mob.CorpseDeleteAt = now.Add(time.Duration(delaySec) * time.Second)
 	if regenSec < 0 {
 		mob.RespawnTime = time.Time{}
 	} else {

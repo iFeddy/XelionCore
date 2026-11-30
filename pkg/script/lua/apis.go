@@ -811,7 +811,18 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0 // exe: 0x005E8509
 	}))
 	L.SetGlobal("cSetDeadDelayTime", L.NewFunction(func(L *glua.LState) int {
-		return 0
+		if L.Get(1) == glua.LNil {
+			return 0
+		}
+		handle := uint16(L.OptInt(1, 0))
+		delaySec := L.OptInt(2, 0)
+		if ext, ok := br.(LuaFieldRuntimeBridge); ok {
+			if ext.SetDeadDelayTime(handle, delaySec) {
+				L.Push(glua.LNumber(1))
+				return 1
+			}
+		}
+		return 0 // exe: 0x005DE090
 	}))
 	L.SetGlobal("cHideOtherPlayer", L.NewFunction(func(L *glua.LState) int {
 		return 0
