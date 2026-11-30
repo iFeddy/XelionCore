@@ -35,14 +35,47 @@ func init() {
 
 	registerGMCommand([]string{"mobbreed"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&mobbreed <mobID> [count 1-20]",
+		Usage:   "&mobbreed <mobID|InxName> [count 1-20]",
 		Exec: func(ctx *gmContext) error {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
 			}
-			mobID, err := strconv.Atoi(ctx.Args[0])
-			if err != nil || mobID < 0 {
-				return errors.New("Invalid mobID.")
+			arg := strings.TrimSpace(ctx.Args[0])
+			var tmpl *MobTemplate
+			var mobID int
+			if id, err := strconv.Atoi(arg); err == nil {
+				if id < 0 {
+					return errors.New("Invalid mobID.")
+				}
+				mobID = id
+				if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
+					tmpl = ctx.Handler.dataStore.MobCatalog.ByID[uint16(mobID)]
+				}
+				if tmpl == nil {
+					tmpl = &MobTemplate{
+						ID:    uint16(mobID),
+						Name:  fmt.Sprintf("Mob%d", mobID),
+						Level: 1,
+						MaxHP: 100,
+					}
+				}
+			} else {
+				if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
+					low := strings.ToLower(arg)
+					tmpl = ctx.Handler.dataStore.MobCatalog.ByInx[low]
+					if tmpl == nil {
+						for _, cand := range ctx.Handler.dataStore.MobCatalog.ByID {
+							if cand != nil && strings.EqualFold(cand.Name, arg) {
+								tmpl = cand
+								break
+							}
+						}
+					}
+				}
+				if tmpl == nil {
+					return fmt.Errorf("Mob '%s' not found.", arg)
+				}
+				mobID = int(tmpl.ID)
 			}
 			count := 1
 			if len(ctx.Args) >= 2 {
@@ -52,22 +85,14 @@ func init() {
 			}
 			ctx.TargetID = mobID
 			ctx.Int1 = count
-			var tmpl *MobTemplate
-			if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
-				tmpl = ctx.Handler.dataStore.MobCatalog.ByID[uint16(mobID)]
-			}
-			if tmpl == nil {
-				tmpl = &MobTemplate{
-					ID:    uint16(mobID),
-					Name:  fmt.Sprintf("Mob%d", mobID),
-					Level: 1,
-					MaxHP: 100,
-				}
-			}
 			for i := 0; i < count; i++ {
-				_ = ctx.Player.CurrentMap.SpawnMobFromTemplate(tmpl, int32(ctx.Player.Char.XPos), int32(ctx.Player.Char.YPos), 0, "", 0, true)
+				_ = ctx.Player.CurrentMap.SpawnMobFromTemplate(tmpl, int32(ctx.Player.Char.XPos), int32(ctx.Player.Char.YPos), 0, "", -1, true)
 			}
-			ctx.Reply = fmt.Sprintf("[GM] Spawned mob %d x%d", mobID, count)
+			label := tmpl.InxName
+			if label == "" {
+				label = tmpl.Name
+			}
+			ctx.Reply = fmt.Sprintf("[GM] Spawned %s (ID=%d) x%d", label, mobID, count)
 			return nil
 		},
 	})

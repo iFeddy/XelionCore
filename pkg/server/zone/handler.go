@@ -1259,13 +1259,6 @@ func (h *Handler) handleMoveRun(client *network.Client, pkt *protocol.Packet) {
 
 	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayerCmd(player, int(fromX), int(fromY), int(toX), int(toY), false)
-
-	// Verificar activación de Gate si el jugador corrió hacia el portal
-	if time.Since(player.LastWarpTime) >= 3*time.Second {
-		if gate, found := player.CurrentMap.FindGateNear(int(toX), int(toY), 180.0); found && gate.GateToWhere != "" {
-			h.triggerGateWarp(player, gate.GateToWhere)
-		}
-	}
 }
 
 func (h *Handler) handleStop(client *network.Client, pkt *protocol.Packet) {
@@ -1281,13 +1274,6 @@ func (h *Handler) handleStop(client *network.Client, pkt *protocol.Packet) {
 	newY, _ := pkt.Reader.ReadInt32()
 
 	player.CurrentMap.StopPlayer(player, int(newX), int(newY))
-
-	// Verificar si el jugador pisó la zona de activación de un portal/gate
-	if time.Since(player.LastWarpTime) >= 3*time.Second {
-		if gate, found := player.CurrentMap.FindGateNear(int(newX), int(newY), 180.0); found && gate.GateToWhere != "" {
-			h.triggerGateWarp(player, gate.GateToWhere)
-		}
-	}
 }
 
 func (h *Handler) handleJump(client *network.Client, pkt *protocol.Packet) {
@@ -2531,23 +2517,35 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C2)
 		return
 	}
-	if portalIndex >= 5 {
+	// Consultar destino oficial en TownPortal.shn por columna Index
+	var targetMap string
+	var spawnX, spawnY int
+	var minLevel int
+	foundPortal := false
+	if tbl := h.getSHN("TownPortal"); tbl != nil {
+		for _, row := range tbl.Rows {
+			if row.GetByte("Index") == portalIndex {
+				targetMap = strings.TrimSpace(row.GetString("MapName"))
+				minLevel = int(row.GetByte("MinLevel"))
+				spawnX = row.GetInt("X")
+				spawnY = row.GetInt("Y")
+				foundPortal = targetMap != ""
+				break
+			}
+		}
+	}
+	if !foundPortal {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
+		return
+	}
+	if player.Char != nil && int(player.Char.Level) < minLevel {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
 		return
 	}
 
-	log.Printf("[Zone][%s] Town portal request (Index: %d) from '%s'",
-		client.RemoteAddr(), portalIndex, player.Char.Name)
+	log.Printf("[Zone][%s] Town portal request (Index: %d -> %s %d,%d) from '%s'",
+		client.RemoteAddr(), portalIndex, targetMap, spawnX, spawnY, player.Char.Name)
 
-	targetMap := ""
-	if player.Char != nil {
-		targetMap = player.Char.TownName
-	}
-	if targetMap == "" && h.fieldStore != nil {
-		if f0, ok := h.fieldStore.GetFieldBySerial(0); ok && f0 != nil {
-			targetMap = f0.MapID
-		}
-	}
 	allowed, targetField := h.canEnterField(player, targetMap)
 	if !allowed {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
@@ -2555,11 +2553,12 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 	}
 	h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C1)
 
-	spawnX := 6208
-	spawnY := 6405
-	if targetField != nil && len(targetField.Respawn.Spots) > 0 {
-		spawnX = targetField.Respawn.Spots[0].X
-		spawnY = targetField.Respawn.Spots[0].Y
+	if spawnX == 0 && spawnY == 0 {
+		spawnX, spawnY = 6208, 6405
+		if targetField != nil && len(targetField.Respawn.Spots) > 0 {
+			spawnX = targetField.Respawn.Spots[0].X
+			spawnY = targetField.Respawn.Spots[0].Y
+		}
 	}
 	h.WarpPlayer(player, targetMap, spawnX, spawnY, 0x55)
 }

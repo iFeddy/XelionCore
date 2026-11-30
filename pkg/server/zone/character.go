@@ -252,6 +252,7 @@ type ZonePlayer struct {
 	LastQuestGiveUpAt        time.Time
 	PendingMenuNPC           uint16
 	PendingMenuCallbacks     []string
+	PendingGateWarpArg       string
 	ActivePet                *ActivePetState
 	InsideMiniHouseOwner     int
 	MiniHouseOpen            bool

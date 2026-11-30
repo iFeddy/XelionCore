@@ -870,6 +870,14 @@ func (h *Handler) handleMenuServerMenuAck(client *network.Client, pkt *protocol.
 		h.resetPlayerNPCState(player)
 		return
 	}
+	if player.PendingGateWarpArg != "" {
+		gateArg := player.PendingGateWarpArg
+		h.resetPlayerNPCState(player)
+		if reply == 0 {
+			h.triggerGateWarp(player, gateArg)
+		}
+		return
+	}
 	var cbName string
 	if idx >= 0 && idx < len(player.PendingMenuCallbacks) {
 		cbName = player.PendingMenuCallbacks[idx]
@@ -897,6 +905,7 @@ func (h *Handler) resetPlayerNPCState(player *ZonePlayer) {
 	player.OpenMultyLinkNPC = 0
 	player.OpenMultyLinkOptions = nil
 	player.PendingMenuCallbacks = nil
+	player.PendingGateWarpArg = ""
 }
 
 func (h *Handler) withinNPCRange(player *ZonePlayer, x, y int32) bool {
@@ -958,12 +967,103 @@ func (h *Handler) sendShopOpenTable(player *ZonePlayer, npc *ZoneNPC) {
 	_ = player.Client.SendPacket(pw)
 }
 
+// sendShopOpenSoulStone envía PROTO_NC_MENU_SHOPOPENSOULSTONE_CMD (0x3C05, sizeof = 24 bytes)
+// con los valores oficiales de ClassParam (SoulHP/MAXSoulHP/PriceHPStone y SoulSP/MAXSoulSP/PriceSPStone).
+func (h *Handler) sendShopOpenSoulStone(player *ZonePlayer) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	maxHP := player.LevelParam.MAXSoulHP
+	if maxHP <= 0 {
+		maxHP = int(player.MaxStonesHP)
+	}
+	maxSP := player.LevelParam.MAXSoulSP
+	if maxSP <= 0 {
+		maxSP = int(player.MaxStonesSP)
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_SHOPOPENSOULSTONE_CMD)
+	pw.WriteUint32(uint32(player.LevelParam.SoulHP))       // hp.recover
+	pw.WriteUint32(uint32(maxHP))                          // hp.maxnum
+	pw.WriteUint32(uint32(player.LevelParam.PriceHPStone)) // hp.price
+	pw.WriteUint32(uint32(player.LevelParam.SoulSP))       // sp.recover
+	pw.WriteUint32(uint32(maxSP))                          // sp.maxnum
+	pw.WriteUint32(uint32(player.LevelParam.PriceSPStone)) // sp.price
+	_ = player.Client.SendPacket(pw)
+}
+
+// sendGateConfirmMenu envía PROTO_NC_MENU_SERVERMENU_REQ (0x3C01) con confirmación Yes/No
+// replicando exactamente NPCRole_Portal::nrb_Role @ 0x004C3272 en Zone.pdb.
+func (h *Handler) sendGateConfirmMenu(player *ZonePlayer, npc *ZoneNPC) {
+	if player == nil || player.Client == nil || npc == nil {
+		return
+	}
+	destMap := npc.GateToWhere
+	if h.dataStore != nil && h.dataStore.NPCStore != nil {
+		if link, ok := h.dataStore.NPCStore.GetLinkByArg(npc.GateToWhere); ok {
+			if link.MapClient != "" {
+				destMap = link.MapClient
+			} else if link.MapServer != "" {
+				destMap = link.MapServer
+			}
+		}
+	}
+	mapDisplay := destMap
+	if tbl := h.getSHN("MapInfo"); tbl != nil {
+		for _, row := range tbl.Rows {
+			if strings.EqualFold(strings.TrimSpace(row.GetString("MapName")), destMap) {
+				if n := strings.TrimSpace(row.GetString("Name")); n != "" {
+					mapDisplay = n
+				}
+				break
+			}
+		}
+	}
+
+	linkTitleFmt := "Do you want to move to %s field?"
+	yesText := "Yes"
+	noText := "No"
+	if h.dataStore != nil && h.dataStore.Script != nil {
+		if s, ok := h.dataStore.Script.Get("MenuString", "LinkTitle"); ok && s != "" {
+			linkTitleFmt = s
+		}
+		if s, ok := h.dataStore.Script.Get("ETC", "Yes"); ok && s != "" {
+			yesText = s
+		}
+		if s, ok := h.dataStore.Script.Get("ETC", "No"); ok && s != "" {
+			noText = s
+		}
+	}
+	title := fmt.Sprintf(linkTitleFmt, mapDisplay)
+
+	player.PendingMenuNPC = npc.Handle
+	player.PendingMenuCallbacks = nil
+	player.PendingGateWarpArg = npc.GateToWhere
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_SERVERMENU_REQ)
+	writeFixedStr(pw, title, 128)
+	pw.WriteByte(1) // Priority
+	pw.WriteUint16(npc.Handle)
+	pw.WriteUint32(uint32(npc.X))
+	pw.WriteUint32(uint32(npc.Y))
+	pw.WriteUint16(1000) // LimitRange (0x3E8 en Zone.exe @ 0x4C3346)
+	pw.WriteByte(2)      // num = 2 (Yes / No)
+	pw.WriteByte(0)
+	writeFixedStr(pw, yesText, 32)
+	pw.WriteByte(1)
+	writeFixedStr(pw, noText, 32)
+	_ = player.Client.SendPacket(pw)
+}
+
 func (h *Handler) openNPCRole(player *ZonePlayer, npc *ZoneNPC) {
 	if player == nil || npc == nil {
 		return
 	}
 	switch npc.Role {
 	case "Merchant":
+		if strings.EqualFold(npc.RoleArg, "SoulStone") {
+			h.sendShopOpenSoulStone(player)
+			return
+		}
 		h.sendShopOpenTable(player, npc)
 	case "StoreManager":
 		h.sendStoragePage(player, 10, 0, 1)
@@ -1030,7 +1130,7 @@ func (h *Handler) handleActNPCClickCmd(client *network.Client, pkt *protocol.Pac
 			_ = client.SendPacket(ml)
 			return
 		}
-		h.triggerGateWarp(player, npc.GateToWhere)
+		h.sendGateConfirmMenu(player, npc)
 		return
 	}
 

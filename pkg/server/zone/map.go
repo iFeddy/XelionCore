@@ -537,7 +537,7 @@ func (mm *MapManager) loadMapNPCs(zMap *ZoneMap) {
 		handle := zMap.nextObjID
 		zMap.nextObjID++
 
-		isGate := n.Role == "Gate" || n.Role == "IDGate" || strings.Contains(strings.ToLower(n.MobName), "gate")
+		isGate := n.Role == "Gate" || n.Role == "IDGate" || n.Role == "ModeIDGate" || n.Role == "RandomGate"
 		gateToWhere := ""
 		if isGate {
 			gateToWhere = n.RoleArg

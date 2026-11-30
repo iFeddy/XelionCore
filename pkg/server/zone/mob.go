@@ -626,7 +626,9 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.MinMA = tmpl.MinMA
 	mob.MaxMA = tmpl.MaxMA
 	mob.RegenGroupID = groupID
-	if regenSec > 0 {
+	if regenSec < 0 {
+		mob.RegenIntervalSec = -1
+	} else if regenSec > 0 {
 		mob.RegenIntervalSec = regenSec
 	} else {
 		mob.RegenIntervalSec = tmpl.RegenIntervalSec

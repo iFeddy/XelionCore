@@ -2142,16 +2142,25 @@ func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
 	h := m.handler
 	m.mu.RUnlock()
 
-	// Fijar timer de respawn
+	// Fijar timer de respawn (RegenIntervalSec < 0 => sin regeneración, ej. &mobbreed)
 	regenSec := mob.RegenIntervalSec
-	if regenSec <= 0 {
-		regenSec = 25
-	}
 	mob.mu.Lock()
 	mob.AIState = MobAIDead
-	mob.RespawnTime = time.Now().Add(time.Duration(regenSec) * time.Second)
 	mob.IsMoving = false
+	if regenSec < 0 {
+		mob.RespawnTime = time.Time{}
+	} else {
+		if regenSec == 0 {
+			regenSec = 25
+		}
+		mob.RespawnTime = time.Now().Add(time.Duration(regenSec) * time.Second)
+	}
 	mob.mu.Unlock()
+	if regenSec < 0 {
+		m.mu.Lock()
+		delete(m.mobs, mob.Handle)
+		m.mu.Unlock()
+	}
 
 	if h != nil {
 		h.HandleMonsterDeath(m, mob, killer)
