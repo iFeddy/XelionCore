@@ -149,27 +149,27 @@ type ZonePlayer struct {
 	EquipTH       uint32
 	EquipTB       uint32
 	// Bonificadores dinámicos acumulados por AbStates activos (SubAbstate.shn SAA_* oficial de Zone.pdb)
-	AbWC           int
-	AbWCRate       int
-	AbAC           int
-	AbACRate       int
-	AbMA           int
-	AbMARate       int
-	AbMR           int
-	AbMRRate       int
-	AbTH           int
-	AbTHRate       int
-	AbTB           int
-	AbTBRate       int
-	AbMaxHP        int
-	AbMaxHPRate    int
-	AbMaxSP        int
-	AbMaxSPRate    int
-	AbCritRate     int
-	AbDamageRate   int
-	AbDmgDownRate  int
-	AbReflectRate  int
-	AbHealRate     int
+	AbWC            int
+	AbWCRate        int
+	AbAC            int
+	AbACRate        int
+	AbMA            int
+	AbMARate        int
+	AbMR            int
+	AbMRRate        int
+	AbTH            int
+	AbTHRate        int
+	AbTB            int
+	AbTBRate        int
+	AbMaxHP         int
+	AbMaxHPRate     int
+	AbMaxSP         int
+	AbMaxSPRate     int
+	AbCritRate      int
+	AbDamageRate    int
+	AbDmgDownRate   int
+	AbReflectRate   int
+	AbHealRate      int
 	AbCastTimeMod   int
 	AbMinHPFloor    int
 	AbSpeedRate     int
@@ -179,8 +179,8 @@ type ZonePlayer struct {
 	AbResistDisease int
 	AbResistCurse   int
 	AbPolymorphID   uint16
-	LoginTime     time.Time
-	LastWarpTime  time.Time
+	LoginTime       time.Time
+	LastWarpTime    time.Time
 
 	// Campos de subsistemas de la Fase 11
 	HideExceptMe bool
@@ -679,7 +679,7 @@ func (p *ZonePlayer) NextHPChangeOrder() uint16 {
 // WriteCharacterDisplay serializa PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD (235 bytes exactos en PDB).
 // Alineado con Zone.exe 0BriefInformationCharacter (0x00549090), sp_MakeTentBriefInfo (0x0056E720) y bia_Fill.
 func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
-	var polymorphID uint16
+	var polymorphID uint16 = 0xFFFF
 	for _, st := range p.ActiveStates {
 		if st != nil && st.PolymorphID > 0 {
 			polymorphID = st.PolymorphID
@@ -707,8 +707,9 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 		p.WriteEquipment(pw) // 43 bytes
 		pw.WriteUint16(0)    // 2 bytes pad
 	}
-	pw.WriteUint16(polymorphID)         // 0x052 (82): polymorph (2)
-	pw.Fill(3, 0)                       // 0x054 (84): STOPEMOTICON_DESCRIPT emoticon (3)
+	pw.WriteUint16(polymorphID)         // 0x052 (82): polymorph (2, 0xFFFF = sin transformación)
+	pw.WriteByte(0xFF)                  // 0x054 (84): STOPEMOTICON_DESCRIPT.id (0xFF = ninguno en bic_InitBriefInfo)
+	pw.WriteUint16(0)                   // 0x055 (85): STOPEMOTICON_DESCRIPT.frame (2)
 	pw.WriteByte(p.CurrentTitleType)    // 0x057 (87): CHARTITLE_BRIEFINFO.Type (1)
 	pw.WriteByte(p.CurrentTitleElement) // 0x058 (88): CHARTITLE_BRIEFINFO.ElementNo (1)
 	pw.WriteUint16(p.CurrentTitleMobID) // 0x059 (89): CHARTITLE_BRIEFINFO.MobID (2)
