@@ -3,6 +3,7 @@ package zone
 import (
 	"fmt"
 	"log"
+	"math"
 	"math/rand"
 	"strings"
 
@@ -165,12 +166,6 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 				ReturnToRegen:    true,
 				Visible:          true,
 				IsKillable:       true,
-			}
-			if t.WalkSpeed == 0 {
-				t.WalkSpeed = 30
-			}
-			if t.RunSpeed == 0 {
-				t.RunSpeed = 105
 			}
 			cat.ByID[id] = t
 			cat.ByInx[strings.ToLower(inx)] = t
@@ -538,14 +533,42 @@ func (m *ZoneMap) LoadMobsFromRegen(ds *DataStore) int {
 func (m *ZoneMap) pickWalkableCoordInGroup(grp mobregen.Group) (int32, int32) {
 	halfW := grp.Width / 2
 	halfH := grp.Height / 2
-	for attempt := 0; attempt < 8; attempt++ {
+	isRect := halfW > 0 || halfH > 0
+	// En MobRegen oficial de Fiesta: si Width==0 && Height==0, RangeDegree es el radio circular del grupo.
+	// Si Width>0 || Height>0, RangeDegree es el ángulo de rotación en grados del rectángulo.
+	radius := float64(grp.RangeDegree)
+	if !isRect && radius < 0 {
+		radius = -radius
+	}
+	rotRad := float64(grp.RangeDegree) * math.Pi / 180.0
+	cosR, sinR := math.Cos(rotRad), math.Sin(rotRad)
+
+	for attempt := 0; attempt < 16; attempt++ {
 		x := grp.CenterX
 		y := grp.CenterY
-		if halfW > 0 {
-			x += rand.Intn(halfW*2+1) - halfW
-		}
-		if halfH > 0 {
-			y += rand.Intn(halfH*2+1) - halfH
+		if isRect {
+			dx := 0.0
+			dy := 0.0
+			if halfW > 0 {
+				dx = float64(rand.Intn(halfW*2+1) - halfW)
+			}
+			if halfH > 0 {
+				dy = float64(rand.Intn(halfH*2+1) - halfH)
+			}
+			if grp.RangeDegree != 0 {
+				rx := dx*cosR - dy*sinR
+				ry := dx*sinR + dy*cosR
+				x += int(math.Round(rx))
+				y += int(math.Round(ry))
+			} else {
+				x += int(dx)
+				y += int(dy)
+			}
+		} else if radius > 0 {
+			angle := rand.Float64() * 2 * math.Pi
+			r := math.Sqrt(rand.Float64()) * radius
+			x += int(math.Round(math.Cos(angle) * r))
+			y += int(math.Round(math.Sin(angle) * r))
 		}
 		if m.IsPositionWalkable(float64(x), float64(y)) {
 			return int32(x), int32(y)

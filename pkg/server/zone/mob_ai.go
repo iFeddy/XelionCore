@@ -1376,11 +1376,31 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 		mob.mu.RLock()
 		isDead := mob.IsDead
 		respawnAt := mob.RespawnTime
+		corpseDeleteAt := mob.CorpseDeleteAt
 		aiScript := mob.AIScriptFunc
 		mob.mu.RUnlock()
 
-		// 1. Ciclo de Respawn cuando está muerto
+		// 1. Ciclo de Desaparición de cadáver (3s tras muerte/gather) y Respawn cuando está muerto
 		if isDead {
+			if !corpseDeleteAt.IsZero() && !now.Before(corpseDeleteAt) {
+				mob.mu.Lock()
+				mob.CorpseDeleteAt = time.Time{}
+				mx, my := mob.X, mob.Y
+				noRegen := mob.RegenIntervalSec < 0
+				mob.mu.Unlock()
+
+				delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+				delPkt.WriteUint16(mob.Handle)
+				if m.grid != nil {
+					m.grid.BroadcastAOI(delPkt, int(mx), int(my), 0)
+				}
+				if noRegen {
+					m.mu.Lock()
+					delete(m.mobs, mob.Handle)
+					m.mu.Unlock()
+					continue
+				}
+			}
 			if !respawnAt.IsZero() && !now.Before(respawnAt) {
 				m.respawnMonster(mob)
 			}
@@ -1527,7 +1547,8 @@ func (m *ZoneMap) respawnMonster(mob *ZoneMonster) {
 
 func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 	mob.mu.RLock()
-	aggressive := mob.EnemyDetectType > 0
+	// En MobInfoServer.shn: EnemyDetectType 0 = pasivo, 1 = agresivo, 2 = no-combate (NPCs, Gather/Herb/Mine/Chest)
+	aggressive := mob.EnemyDetectType == 1 && mob.IsKillableByUser && mob.MobType != 6 && mob.MobType < 9
 	detectRange := mob.DetectRange
 	mx, my := mob.X, mob.Y
 	mob.mu.RUnlock()
@@ -1589,6 +1610,9 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 	mob.LastMoveTick = now
 
 	var targetX, targetY int32
+	var startFromX, startFromY int32
+	startedNewWalk := false
+
 	if mob.Route != nil && len(mob.Route.Points) > 0 {
 		if mob.RoamIndex < 0 || mob.RoamIndex >= len(mob.Route.Points) {
 			mob.RoamIndex = 0
@@ -1598,6 +1622,8 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 		dist := math.Hypot(float64(targetX-mob.X), float64(targetY-mob.Y))
 		if dist <= 25.0 {
 			// Llegó al waypoint: avanzar índice según LoopMode (rotate vs return)
+			mob.X, mob.Y = targetX, targetY
+			mob.IsMoving = false
 			restMs := mob.RoamRestTimeMs
 			if restMs <= 0 {
 				restMs = 800
@@ -1625,31 +1651,51 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 				mob.RoamIndex = (mob.RoamIndex + 1) % len(mob.Route.Points)
 			}
 			mob.mu.Unlock()
+			if m.grid != nil {
+				m.grid.UpdateEntityPosition(mob, int(targetX), int(targetY))
+			}
 			return
 		}
-	} else if mob.IsRoaming && mob.RoamDistance > 0 {
+		if !mob.IsMoving {
+			mob.DestX, mob.DestY = targetX, targetY
+			mob.IsMoving = true
+			startFromX, startFromY = mob.X, mob.Y
+			startedNewWalk = true
+		}
+	} else if (mob.IsRoaming && mob.RoamDistance > 0) || (mob.WalkSpeed > 0 && mob.IsKillableByUser) {
+		roamDist := mob.RoamDistance
+		if roamDist <= 0 {
+			roamDist = 180
+		}
 		if !mob.IsMoving {
 			angle := rand.Float64() * 2 * math.Pi
-			r := float64(mob.RoamDistance) * (0.3 + 0.7*rand.Float64())
+			r := float64(roamDist) * (0.3 + 0.7*rand.Float64())
 			candX := mob.SpawnX + int32(math.Cos(angle)*r)
 			candY := mob.SpawnY + int32(math.Sin(angle)*r)
 			if !m.IsPositionWalkable(float64(candX), float64(candY)) {
+				mob.RoamWaitUntil = now.Add(1500 * time.Millisecond)
 				mob.mu.Unlock()
 				return
 			}
 			mob.DestX = candX
 			mob.DestY = candY
 			mob.IsMoving = true
+			startFromX, startFromY = mob.X, mob.Y
+			startedNewWalk = true
 		}
 		targetX, targetY = mob.DestX, mob.DestY
 		if math.Hypot(float64(targetX-mob.X), float64(targetY-mob.Y)) <= 20.0 {
+			mob.X, mob.Y = targetX, targetY
 			mob.IsMoving = false
 			restMs := mob.RoamRestTimeMs
 			if restMs <= 0 {
-				restMs = 1500
+				restMs = 3000 + rand.Intn(4000)
 			}
 			mob.RoamWaitUntil = now.Add(time.Duration(restMs) * time.Millisecond)
 			mob.mu.Unlock()
+			if m.grid != nil {
+				m.grid.UpdateEntityPosition(mob, int(targetX), int(targetY))
+			}
 			return
 		}
 	} else {
@@ -1657,17 +1703,39 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 		return
 	}
 
-	nx, ny := stepToward(mob.X, mob.Y, targetX, targetY, float64(mob.WalkSpeed)*0.35)
+	nx, ny := stepToward(mob.X, mob.Y, targetX, targetY, float64(mob.WalkSpeed)*0.3)
 	walkSpeed := mob.WalkSpeed
 	mob.mu.Unlock()
 
 	if !m.IsPositionWalkable(float64(nx), float64(ny)) {
 		mob.mu.Lock()
 		mob.IsMoving = false
+		mob.RoamWaitUntil = now.Add(1500 * time.Millisecond)
 		mob.mu.Unlock()
 		return
 	}
-	m.moveMonsterStep(mob, nx, ny, walkSpeed, false)
+
+	// Emitir 0x2018 UNA sola vez al iniciar el trayecto completo (el cliente interpola start -> dest);
+	// en los ticks siguientes solo actualizamos la posición interna en el servidor y la grilla AOI.
+	if startedNewWalk && m.grid != nil {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVEWALK_CMD)
+		pw.WriteUint16(mob.Handle)
+		pw.WriteInt32(startFromX)
+		pw.WriteInt32(startFromY)
+		pw.WriteInt32(targetX)
+		pw.WriteInt32(targetY)
+		pw.WriteUint16(walkSpeed)
+		pw.WriteUint16(0)
+		m.grid.BroadcastAOI(pw, int(startFromX), int(startFromY), 0)
+	}
+
+	mob.mu.Lock()
+	mob.X = nx
+	mob.Y = ny
+	mob.mu.Unlock()
+	if m.grid != nil {
+		m.grid.UpdateEntityPosition(mob, int(nx), int(ny))
+	}
 }
 
 func (m *ZoneMap) tickMobReturn(mob *ZoneMonster, now time.Time) {
@@ -2142,25 +2210,22 @@ func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
 	h := m.handler
 	m.mu.RUnlock()
 
-	// Fijar timer de respawn (RegenIntervalSec < 0 => sin regeneración, ej. &mobbreed)
+	// Zone.exe @ 0x0056BDEC: (DeadDelayTime*10 + 100) ticks de 100ms = 10s antes de som_FreeObject (0x1C0E BRIEFINFODELETE)
 	regenSec := mob.RegenIntervalSec
+	now := time.Now()
 	mob.mu.Lock()
 	mob.AIState = MobAIDead
 	mob.IsMoving = false
+	mob.CorpseDeleteAt = now.Add(10 * time.Second)
 	if regenSec < 0 {
 		mob.RespawnTime = time.Time{}
 	} else {
 		if regenSec == 0 {
 			regenSec = 25
 		}
-		mob.RespawnTime = time.Now().Add(time.Duration(regenSec) * time.Second)
+		mob.RespawnTime = now.Add(time.Duration(regenSec) * time.Second)
 	}
 	mob.mu.Unlock()
-	if regenSec < 0 {
-		m.mu.Lock()
-		delete(m.mobs, mob.Handle)
-		m.mu.Unlock()
-	}
 
 	if h != nil {
 		h.HandleMonsterDeath(m, mob, killer)

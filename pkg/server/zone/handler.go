@@ -1555,20 +1555,40 @@ func (h *Handler) handleGatherStart(client *network.Client, pkt *protocol.Packet
 			objHandle = hnd
 		}
 	}
+
+	mob := player.CurrentMap.GetMonster(objHandle)
+	if mob == nil || mob.IsDead {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
+		ack.WriteUint16(0)
+		ack.WriteUint16(objHandle)
+		ack.WriteUint16(0x0B02) // Invalid Object (Zone.exe @ 0x46cddd)
+		_ = client.SendPacket(ack)
+		return
+	}
+
+	// Resolver GatherID desde Gather.shn según MobType (9=Herbing 29000, 10=WoodCutting 29002, 11=Mining 29001)
+	pickerID := uint16(29000)
+	switch mob.MobType {
+	case 10:
+		pickerID = 29002
+	case 11:
+		pickerID = 29001
+	}
+
 	player.GatheringObj = objHandle
 
-	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16)
+	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16 = 0x0B01 en Zone.exe @ 0x46ce6a)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
-	ack.WriteUint16(player.MapObjectID)
+	ack.WriteUint16(pickerID)
 	ack.WriteUint16(objHandle)
-	ack.WriteUint16(0) // success
+	ack.WriteUint16(0x0B01) // success
 	_ = client.SendPacket(ack)
 
 	// PROTO_NC_ACT_SOMEONEGATHERSTART_CMD (6 bytes: player uint16, object uint16, picker uint16)
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEGATHERSTART_CMD)
 	pw.WriteUint16(player.MapObjectID)
 	pw.WriteUint16(objHandle)
-	pw.WriteUint16(player.MapObjectID)
+	pw.WriteUint16(pickerID)
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 }
 
@@ -1595,9 +1615,9 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 	objHandle := player.GatheringObj
 	player.GatheringObj = 0
 
-	// PROTO_NC_ACT_GATHERCOMPLETE_ACK (4 bytes: err uint16, object uint16)
+	// PROTO_NC_ACT_GATHERCOMPLETE_ACK (4 bytes: err uint16 = 0x0B01, object uint16)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERCOMPLETE_ACK)
-	ack.WriteUint16(0) // err = 0
+	ack.WriteUint16(0x0B01) // success
 	ack.WriteUint16(objHandle)
 	_ = client.SendPacket(ack)
 
@@ -1606,6 +1626,16 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 	pw.WriteUint16(player.MapObjectID)
 	pw.WriteUint16(objHandle)
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+
+	if mob := player.CurrentMap.GetMonster(objHandle); mob != nil && !mob.IsDead {
+		mob.mu.Lock()
+		mob.CurHP = 0
+		mob.IsDead = true
+		mob.mu.Unlock()
+
+		// NotifyMonsterDeath agenda el 0x1C0E (BRIEFINFODELETE) tras 3s para respetar la animación de gather/muerte
+		player.CurrentMap.NotifyMonsterDeath(mob, player)
+	}
 }
 
 func (h *Handler) handleRideFeeding(client *network.Client, pkt *protocol.Packet) {

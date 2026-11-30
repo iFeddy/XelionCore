@@ -50,8 +50,9 @@ type ZoneMonster struct {
 	TH            uint32
 	TB            uint32
 	Exp           uint32
-	IsDead        bool
-	RespawnTime   time.Time
+	IsDead         bool
+	RespawnTime    time.Time
+	CorpseDeleteAt time.Time
 	TargetHandle  uint16
 	ActiveStates  map[uint16]*ActiveAbState
 
