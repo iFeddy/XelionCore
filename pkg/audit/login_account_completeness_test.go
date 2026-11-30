@@ -28,8 +28,8 @@ func TestFase07_Control6_SHNChecksumsAndHackScanLog(t *testing.T) {
 	shnDir := filepath.Join(findRepoRoot(t), "data")
 	viewDir := filepath.Join(shnDir, "View")
 
-	if _, err := os.Stat(filepath.Join(shnDir, "Abstate.shn")); err != nil {
-		t.Fatalf("No se encontró Abstate.shn en '%s': %v", shnDir, err)
+	if _, err := os.Stat(filepath.Join(shnDir, "AbState.shn")); err != nil {
+		t.Fatalf("No se encontró AbState.shn en '%s': %v", shnDir, err)
 	}
 
 	// 2. Instanciar ChecksumEngine oficial con los 49 archivos desde data/ y data/View/

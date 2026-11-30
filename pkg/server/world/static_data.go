@@ -15,7 +15,7 @@ import (
 
 // CharacterSHNFiles lista los 54 archivos .shn verificados por shndatafilechecksum.cpp en Character.exe.
 var CharacterSHNFiles = []string{
-	"AbStateView.shn", "Abstate.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
+	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
 	"CharacterTitleData.shn", "CharacterTitleStateView.shn", "ChargedDeletableBuff.shn", "ChargedEffect.shn", "ChatColor.shn", "ClassName.shn",
 	"CollectCardView.shn", "DiceDividind.shn", "EffectViewInfo.shn", "FaceInfo.shn", "GTIView.shn", "Gather.shn",
 	"GradeItemOption.shn", "HairColorInfo.shn", "HairInfo.shn", "HolyPromiseReward.shn", "ItemDismantle.shn", "ItemInfo.shn",
@@ -23,12 +23,12 @@ var CharacterSHNFiles = []string{
 	"MapViewInfo.shn", "MapWayPoint.shn", "MarketSearchInfo.shn", "MiniHouse.shn", "MiniHouseEndure.shn", "MiniHouseFurniture.shn",
 	"MiniHouseFurnitureObjEffect.shn", "MiniHouseObjAni.shn", "MinimonAutoUseItem.shn", "MinimonInfo.shn", "MobInfo.shn", "MobViewInfo.shn",
 	"NPCViewInfo.shn", "PassiveSkill.shn", "PassiveSkillView.shn", "ProduceView.shn", "PupMain.shn", "Riding.shn",
-	"SingleData.shn", "SubAbstate.shn", "TermExtendMatch.shn", "UpgradeInfo.shn", "WeaponAttrib.shn", "WeaponTitleData.shn",
+	"SingleData.shn", "SubAbState.shn", "TermExtendMatch.shn", "UpgradeInfo.shn", "WeaponAttrib.shn", "WeaponTitleData.shn",
 }
 
 // WorldManagerSHNFiles lista los 71 archivos .shn oficiales cargados por WorldManager.exe.
 var WorldManagerSHNFiles = []string{
-	"AbStateView.shn", "Abstate.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
+	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
 	"AttendSchedule.shn", "BadNameFilter.shn", "CharacterTitleData.shn", "CharacterTitleStateView.shn", "ChargedDeletableBuff.shn", "ChargedEffect.shn",
 	"ChatColor.shn", "ClassName.shn", "CollectCardView.shn", "DiceDividind.shn", "EffectViewInfo.shn", "GBHouse.shn",
 	"GTIView.shn", "Gather.shn", "GradeItemOption.shn", "GuildAcademy.shn", "GuildAcademyLevelUp.shn", "GuildAcademyRank.shn",
@@ -38,7 +38,7 @@ var WorldManagerSHNFiles = []string{
 	"MapLinkPoint.shn", "MapViewInfo.shn", "MapWayPoint.shn", "MarketSearchInfo.shn", "MiniHouse.shn", "MiniHouseEndure.shn",
 	"MiniHouseFurniture.shn", "MiniHouseFurnitureObjEffect.shn", "MiniHouseObjAni.shn", "MinimonAutoUseItem.shn", "MinimonInfo.shn", "MobInfo.shn",
 	"MobViewInfo.shn", "MsgWorldManager.shn", "NPCViewInfo.shn", "NpcSchedule.shn", "PassiveSkill.shn", "PassiveSkillView.shn",
-	"ProduceView.shn", "PupMain.shn", "Riding.shn", "SingleData.shn", "SpamerReport.shn", "SubAbstate.shn",
+	"ProduceView.shn", "PupMain.shn", "Riding.shn", "SingleData.shn", "SpamerReport.shn", "SubAbState.shn",
 	"TermExtendMatch.shn", "UpgradeInfo.shn", "UseClassTypeInfo.shn", "WeaponAttrib.shn", "WeaponTitleData.shn",
 }
 

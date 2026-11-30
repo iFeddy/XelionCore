@@ -13,7 +13,7 @@ import (
 // ChecksumFileList contiene la lista oficial exacta y ordenada de los 49 archivos .shn
 // extraída directamente del enum oficial SHN_DATA_FILE_INDEX (Zone.pdb / WorldManager.pdb, índices 0 a 48).
 var ChecksumFileList = [49]string{
-	"Abstate.shn",                     // 0: SHN_Abstate
+	"AbState.shn",                     // 0: SHN_Abstate
 	"ActiveSkill.shn",                 // 1: SHN_ActiveSkill
 	"CharacterTitleData.shn",          // 2: SHN_CharacterTitleData
 	"ChargedEffect.shn",               // 3: SHN_ChargedEffect
@@ -29,7 +29,7 @@ var ChecksumFileList = [49]string{
 	"MobInfo.shn",                     // 13: SHN_MobInfo
 	"PassiveSkill.shn",                // 14: SHN_PassiveSkill
 	"Riding.shn",                      // 15: SHN_Riding
-	"SubAbstate.shn",                  // 16: SHN_SubAbstate
+	"SubAbState.shn",                  // 16: SHN_SubAbstate
 	"UpgradeInfo.shn",                 // 17: SHN_UpgradeInfo
 	"WeaponAttrib.shn",                // 18: SHN_WeaponAttrib
 	"WeaponTitleData.shn",             // 19: SHN_WeaponTitleData

@@ -40,8 +40,8 @@ func TestChecksumEngine_Verification(t *testing.T) {
 	if wrongIndex != 0 {
 		t.Errorf("Expected wrong index 0, got %d (%s)", wrongIndex, engine.GetFileName(wrongIndex))
 	}
-	if engine.GetFileName(wrongIndex) != "Abstate.shn" {
-		t.Errorf("Expected file name 'Abstate.shn', got '%s'", engine.GetFileName(wrongIndex))
+	if engine.GetFileName(wrongIndex) != "AbState.shn" {
+		t.Errorf("Expected file name 'AbState.shn', got '%s'", engine.GetFileName(wrongIndex))
 	}
 
 	// 3. Simular alteración del archivo ChargedDeletableBuff.shn (índice 48)
