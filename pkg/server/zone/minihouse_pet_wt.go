@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -58,16 +59,16 @@ func (h *Handler) getOrCreateMiniHouse(owner *ZonePlayer) *miniHouseState {
 		title = fmt.Sprintf("%s's House", owner.Char.Name)
 	}
 	st := &miniHouseState{
-		OwnerCharNo:   owner.Char.ID,
-		OwnerName:     owner.Char.Name,
-		HouseHandle:   owner.MapObjectID,
-		HouseID:       1,
-		Level:         1,
-		MaxGuests:     maxG,
-		Password:      owner.MiniHousePassword,
-		Title:         title,
-		Guests:        make(map[uint16]bool),
-		Kicked:        make(map[uint32]bool),
+		OwnerCharNo: owner.Char.ID,
+		OwnerName:   owner.Char.Name,
+		HouseHandle: owner.MapObjectID,
+		HouseID:     1,
+		Level:       1,
+		MaxGuests:   maxG,
+		Password:    owner.MiniHousePassword,
+		Title:       title,
+		Guests:      make(map[uint16]bool),
+		Kicked:      make(map[uint32]bool),
 		PrevLocation: make(map[uint32]struct {
 			MapID string
 			X, Y  int
@@ -123,9 +124,32 @@ func (h *Handler) broadcastMiniHouse(st *miniHouseState, pkt *protocol.PacketWri
 	}
 }
 
+func utf8ToCP1252(s string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			// Byte suelto ya codificado en CP1252 (ej. strings leídos directo de .shn)
+			out = append(out, s[i])
+			i++
+			continue
+		}
+		switch {
+		case r <= 0xFF:
+			out = append(out, byte(r))
+		case r == '€':
+			out = append(out, 0x80)
+		default:
+			out = append(out, '?')
+		}
+		i += size
+	}
+	return string(out)
+}
+
 func writeFixedStr(pw *protocol.PacketWriter, s string, size int) {
 	buf := make([]byte, size)
-	copy(buf, s)
+	copy(buf, utf8ToCP1252(s))
 	pw.WriteBytes(buf)
 }
 

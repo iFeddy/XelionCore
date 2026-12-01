@@ -1002,9 +1002,10 @@ func (h *Handler) sendGateConfirmMenu(player *ZonePlayer, npc *ZoneNPC) {
 	if player == nil || player.Client == nil || npc == nil {
 		return
 	}
+	gateArg := npc.GateLinkArg()
 	destMap := npc.GateToWhere
-	if h.dataStore != nil && h.dataStore.NPCStore != nil {
-		if link, ok := h.dataStore.NPCStore.GetLinkByArg(npc.GateToWhere); ok {
+	if h.dataStore != nil && h.dataStore.NPCStore != nil && gateArg != "" {
+		if link, ok := h.dataStore.NPCStore.GetLinkByArg(gateArg); ok {
 			if link.MapClient != "" {
 				destMap = link.MapClient
 			} else if link.MapServer != "" {
@@ -1042,7 +1043,7 @@ func (h *Handler) sendGateConfirmMenu(player *ZonePlayer, npc *ZoneNPC) {
 
 	player.PendingMenuNPC = npc.Handle
 	player.PendingMenuCallbacks = nil
-	player.PendingGateWarpArg = npc.GateToWhere
+	player.PendingGateWarpArg = gateArg
 
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_SERVERMENU_REQ)
 	writeFixedStr(pw, title, 128)
@@ -1106,10 +1107,10 @@ func (h *Handler) handleActNPCClickCmd(client *network.Client, pkt *protocol.Pac
 	player.OpenMultyLinkNPC = 0
 	player.OpenMultyLinkOptions = nil
 
-	if npc.IsGate && npc.GateToWhere != "" {
-		if strings.Contains(npc.GateToWhere, ",") {
+	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
+		if strings.Contains(gateArg, ",") {
 			// PROTO_NC_MAP_MULTY_LINK_CMD (0x181F, sizeof = 73 -> wire = 75)
-			parts := strings.Split(npc.GateToWhere, ",")
+			parts := strings.Split(gateArg, ",")
 			if len(parts) > 5 {
 				parts = parts[:5]
 			}

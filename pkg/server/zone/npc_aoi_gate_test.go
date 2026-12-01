@@ -212,3 +212,92 @@ func TestNPCVisibleAcrossMapAndVanishDeletes(t *testing.T) {
 		t.Fatalf("expected bridgeNPCVanish to broadcast BRIEFINFODELETE for Julia (handle %d)", julia.Handle)
 	}
 }
+
+func TestGateWarpUsesRoleArgWhileMinimapKeepsGateToWhere(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	link, ok := ds.NPCStore.GetLinkByArg("GateEld2")
+	if !ok {
+		t.Fatal("expected GateEld2 in LinkTable.json")
+	}
+	if link.MapClient != "EldPri01" {
+		t.Fatalf("expected GateEld2 MapClient=EldPri01, got %q", link.MapClient)
+	}
+
+	mm := NewMapManager(ds.FieldStore)
+	mm.SetNPCStore(ds.NPCStore, ds.MobInfoSHN)
+	mm.SetDataStore(ds)
+	eldMap := mm.GetOrCreateMap("Eld")
+	if eldMap == nil {
+		t.Fatal("Eld map not created")
+	}
+
+	gate := &ZoneNPC{
+		Handle:      700,
+		MobID:       100,
+		Name:        "GateEld2",
+		Role:        "Gate",
+		RoleArg:     "GateEld2",
+		IsGate:      true,
+		GateToWhere: "EldPri01",
+		X:           1000,
+		Y:           1000,
+	}
+
+	// 1. El minimapa conserva GateToWhere = "EldPri01"
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MOB_CMD)
+	pw.WriteByte(1)
+	gate.WriteRegenMob(pw)
+	entry := pw.Data()[3:]
+	gotWhere := strings.TrimRight(string(entry[0x0F:0x0F+12]), "\x00")
+	if gotWhere != "EldPri01" {
+		t.Fatalf("minimap gate2where=%q, want EldPri01", gotWhere)
+	}
+
+	// 2. GateLinkArg() devuelve "GateEld2" (con fallback a GateToWhere si RoleArg == "")
+	if gate.GateLinkArg() != "GateEld2" {
+		t.Fatalf("GateLinkArg()=%q, want GateEld2", gate.GateLinkArg())
+	}
+	fallbackGate := &ZoneNPC{IsGate: true, GateToWhere: "GateRou1"}
+	if fallbackGate.GateLinkArg() != "GateRou1" {
+		t.Fatalf("fallback GateLinkArg()=%q, want GateRou1", fallbackGate.GateLinkArg())
+	}
+
+	// 3. sendGateConfirmMenu guarda PendingGateWarpArg = "GateEld2" (no "EldPri01")
+	cc := &aoiCaptureConn{}
+	client, _ := network.NewClient(cc, nil)
+	player := &ZonePlayer{
+		Client:      client,
+		MapObjectID: 1,
+		CurrentMap:  eldMap,
+		Char: &database.Character{
+			ID: 1, Name: "PortalTester", Level: 50, XPos: 1000, YPos: 1000,
+		},
+	}
+	h := &Handler{
+		dataStore:  ds,
+		mapManager: mm,
+	}
+	h.sendGateConfirmMenu(player, gate)
+	if player.PendingGateWarpArg != "GateEld2" {
+		t.Fatalf("PendingGateWarpArg=%q, want GateEld2", player.PendingGateWarpArg)
+	}
+
+	// 4. triggerGateWarp con GateLinkArg() resuelve "GateEld2" en LinkTable y emite PROTO_NC_MAP_LINKOTHER_CMD (0x1807) hacia EldPri01
+	cc.buf.Reset()
+	h.triggerGateWarp(player, gate.GateLinkArg())
+	pkts := decodeCapturedPackets(t, cc.buf.Bytes())
+	gotLinkOther := false
+	for _, pkt := range pkts {
+		if pkt.OpCode == protocol.PROTO_NC_MAP_LINKOTHER_CMD || pkt.OpCode == protocol.PROTO_NC_MAP_LINKSAME_CMD {
+			gotLinkOther = true
+		}
+	}
+	if !gotLinkOther {
+		t.Fatalf("expected triggerGateWarp(GateEld2) to send MAP_LINKOTHER/LINKSAME packet, got %d packets", len(pkts))
+	}
+}

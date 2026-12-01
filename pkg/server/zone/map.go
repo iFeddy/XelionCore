@@ -33,6 +33,17 @@ type ZoneNPC struct {
 	GateToWhere string
 }
 
+// GateLinkArg devuelve la clave de LinkTable.json (RoleArg) con fallback a GateToWhere.
+func (n *ZoneNPC) GateLinkArg() string {
+	if n == nil {
+		return ""
+	}
+	if n.RoleArg != "" {
+		return n.RoleArg
+	}
+	return n.GateToWhere
+}
+
 // GetHandle implementa GridEntity para ZoneNPC.
 func (n *ZoneNPC) GetHandle() uint16 {
 	return n.Handle

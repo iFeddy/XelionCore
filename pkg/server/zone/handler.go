@@ -2135,9 +2135,9 @@ func (h *Handler) handleNPCClick(client *network.Client, pkt *protocol.Packet) {
 
 	player.OpenNPCMobID = npc.MobID
 
-	// Si es un Gate / Portal, ejecutar la transición
-	if npc.IsGate && npc.GateToWhere != "" {
-		h.triggerGateWarp(player, npc.GateToWhere)
+	// Si es un Gate / Portal, ejecutar la transición usando RoleArg (clave de LinkTable.json) con fallback a GateToWhere
+	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
+		h.triggerGateWarp(player, gateArg)
 		return
 	}
 
@@ -2191,7 +2191,8 @@ func (h *Handler) handleUseGate(client *network.Client, pkt *protocol.Packet) {
 
 	// Buscar el gate más cercano (sp_NC_ACT_AUTO_WAY_FINDING_USE_GATE_REQ valida Gate cercano; si falla -> nError = 0x2403)
 	gate, found := player.CurrentMap.FindGateNear(player.Char.XPos, player.Char.YPos, 350.0)
-	if !found || gate == nil || gate.GateToWhere == "" {
+	gateArg := gate.GateLinkArg()
+	if !found || gate == nil || gateArg == "" {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_AUTO_WAY_FINDING_USE_GATE_ACK)
 		ack.WriteUint16(0x2403)
 		_ = client.SendPacket(ack)
@@ -2203,7 +2204,7 @@ func (h *Handler) handleUseGate(client *network.Client, pkt *protocol.Packet) {
 	ack.WriteUint16(0) // OK
 	_ = client.SendPacket(ack)
 
-	h.triggerGateWarp(player, gate.GateToWhere)
+	h.triggerGateWarp(player, gateArg)
 }
 
 // triggerGateWarp consulta LinkTable.json y ejecuta la teletransportación oficial entre mapas.
