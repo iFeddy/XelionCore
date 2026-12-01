@@ -434,11 +434,7 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 					t.AttackDelayMs = atkDly
 				}
 				if rng := int(we.Range); rng > 0 {
-					if rng < 50 {
-						t.AttackRange = rng * 12
-					} else {
-						t.AttackRange = rng
-					}
+					t.AttackRange = rng
 				}
 				if sta != "" {
 					t.StaName = sta
@@ -945,6 +941,10 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.InxName = tmpl.InxName
 	mob.MinMA = tmpl.MinMA
 	mob.MaxMA = tmpl.MaxMA
+	mob.MH = tmpl.MH
+	mob.ResetInterval = tmpl.ResetInterval
+	mob.CutInterval = tmpl.CutInterval
+	mob.CutNonAT = tmpl.CutNonAT
 	mob.RegenGroupID = groupID
 	if regenSec < 0 {
 		mob.RegenIntervalSec = -1

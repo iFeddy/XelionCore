@@ -673,7 +673,7 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 			sendSkillBashCastFail(client, 0x0FC3)
 			return
 		}
-		targetObjSize = 30
+		targetObjSize = te.BodySize()
 	case *ZonePlayer:
 		isRevive := h.dataStore != nil && h.dataStore.SkillCatalog != nil && h.dataStore.SkillCatalog.Get(skillID).IsReviveSkill()
 		isDeadPlayer := te.State == 3 || (te.Char != nil && te.Char.CurHP <= 0)
@@ -1387,7 +1387,7 @@ func (h *Handler) handleMoverSkillBashObjCastReq(client *network.Client, pkt *pr
 			sendSkillBashCastFail(client, 0x0FD6)
 			return
 		}
-		targetObjSize = 30
+		targetObjSize = te.BodySize()
 	case *ZonePlayer:
 		if te.HasAbState(0x1F3) || te.State == 3 || (te.Char != nil && te.Char.CurHP <= 0) {
 			sendSkillBashCastFail(client, 0x0FD6)

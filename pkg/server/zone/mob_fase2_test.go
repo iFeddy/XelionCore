@@ -134,4 +134,55 @@ func TestMobFase2_ActiveSHNParity(t *testing.T) {
 			t.Fatalf("in-range attacker should receive StaCrackerWCDownRate from MobAutoAction.shn")
 		}
 	})
+
+	// 5. BodySize (so_BodySize = AbsoluteSize*50/1000), AtkHPRcv, ResetInterval/CutInterval y DmgByHeal
+	t.Run("ZoneExeBodySizeAndCombatLoops", func(t *testing.T) {
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		zMap.SetHandler(&Handler{dataStore: ds})
+
+		// BodySize = (AbsoluteSize * 50) / 1000
+		mob := NewZoneMonster(400, 1, "TestBoss", "Eld", 100, 100, 0, 10, 1000, 100, 10, 10, 10, 20, 50, 10, 100)
+		mob.AbsoluteSize = 2000
+		if got := mob.BodySize(); got != 100 {
+			t.Fatalf("BodySize(2000) = %d, want 100", got)
+		}
+
+		// AtkHPRcv en combate
+		mob.CurHP = 500
+		mob.AtkHPRcv = 75
+		mob.AtkHPRcvDly = 1000
+		mob.Aggro = map[uint16]int{1: 100}
+		zMap.AddMonster(mob)
+		zMap.TickMonsters1s(time.Now().Add(2 * time.Second))
+		if mob.CurHP != 575 {
+			t.Fatalf("AtkHPRcv in combat: CurHP=%d, want 575", mob.CurHP)
+		}
+
+		// CutInterval + CutNonAT decay de aggro por inactividad
+		mob.CutInterval = 5
+		mob.CutNonAT = 40
+		mob.LastDamagedAt = time.Now().Add(-10 * time.Second)
+		zMap.TickMonsters1s(time.Now())
+		if mob.Aggro[1] != 60 {
+			t.Fatalf("CutNonAT aggro decay: got %d, want 60", mob.Aggro[1])
+		}
+
+		// ResetInterval limpia aggro por completo
+		mob.ResetInterval = 8
+		zMap.TickMonsters1s(time.Now())
+		if len(mob.Aggro) != 0 {
+			t.Fatalf("ResetInterval should clear aggro, still %d entries", len(mob.Aggro))
+		}
+
+		// DmgByHealMin..Max daña no-muertos al curarlos
+		mob.CurHP = 500
+		mob.DmgByHealMin = 120
+		mob.DmgByHealMax = 120
+		bridge := NewZoneWorldBridge(zMap)
+		bridge.Heal(uint32(mob.Handle), 200)
+		if mob.CurHP != 380 {
+			t.Fatalf("DmgByHeal should damage undead mob by 120: CurHP=%d, want 380", mob.CurHP)
+		}
+	})
 }

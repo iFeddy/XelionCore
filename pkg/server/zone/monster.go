@@ -50,6 +50,7 @@ type ZoneMonster struct {
 	MinMA          uint32
 	MaxMA          uint32
 	TH             uint32
+	MH             uint32
 	TB             uint32
 	Exp            uint32
 	IsDead         bool
@@ -93,6 +94,9 @@ type ZoneMonster struct {
 	BroadAtDead       bool
 	AtkHPRcvDly       uint16
 	AtkHPRcv          uint16
+	ResetInterval     uint8
+	CutInterval       uint16
+	CutNonAT          uint32
 	DmgByHealMin      uint16
 	DmgByHealMax      uint16
 	Rank              uint8
@@ -121,6 +125,7 @@ type ZoneMonster struct {
 	LastAttackAt   time.Time
 	LastDamagedAt  time.Time
 	LastPeaceHPAt  time.Time
+	LastAtkHPAt    time.Time
 	AttackSeqIndex int
 	MobAI          *mobattack.MobAI
 	Triggers       []mobsetting.ActionTrigger
@@ -301,6 +306,22 @@ func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
 		}
 	}
 	return 0
+}
+
+// BodySize replica ShineMob::so_BodySize (Zone.exe @ 0x005566A0):
+// retorna (MobInfo.AbsoluteSize * 50) / 1000.
+func (m *ZoneMonster) BodySize() int {
+	if m == nil {
+		return 0
+	}
+	absSize := m.AbsoluteSize
+	if absSize <= 0 && m.Template != nil {
+		absSize = m.Template.Size
+	}
+	if absSize <= 0 {
+		return 0
+	}
+	return (absSize * 50) / 1000
 }
 
 // GetUseWeaponRate replica ShineMob::sm_GetUseWeaponRate (Zone.exe @ 0x004AA060):

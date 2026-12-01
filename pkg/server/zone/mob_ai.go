@@ -393,6 +393,24 @@ func (b *ZoneWorldBridge) Heal(handle uint32, amount int32) {
 			p.Char.CurHP = p.MaxHP
 		}
 	} else if mob := b.zMap.GetMonster(uint16(handle)); mob != nil {
+		mob.mu.RLock()
+		dmgMin := int(mob.DmgByHealMin)
+		dmgMax := int(mob.DmgByHealMax)
+		mob.mu.RUnlock()
+		if dmgMax > 0 {
+			// MobInfoServer.DmgByHealMin..Max: no-muertos que reciben daño al ser curados
+			if dmgMin > dmgMax {
+				dmgMin = dmgMax
+			}
+			dmg := dmgMin
+			if dmgMax > dmgMin {
+				dmg += rand.Intn(dmgMax - dmgMin + 1)
+			}
+			if dmg > 0 {
+				b.zMap.ApplyDamageToMonster(mob, nil, dmg)
+			}
+			return
+		}
 		mob.mu.Lock()
 		mob.CurHP += int(amount)
 		if mob.CurHP > mob.MaxHP {
@@ -1527,6 +1545,52 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 			}
 		}
 
+		// Recuperación de HP en combate (MobInfoServer.AtkHPRcv cada AtkHPRcvDly ms)
+		if len(mob.Aggro) > 0 && mob.AtkHPRcv > 0 && mob.CurHP < mob.MaxHP {
+			dly := time.Duration(mob.AtkHPRcvDly) * time.Millisecond
+			if dly <= 0 {
+				dly = 3 * time.Second
+			}
+			if mob.LastAtkHPAt.IsZero() || now.Sub(mob.LastAtkHPAt) >= dly {
+				mob.CurHP += int(mob.AtkHPRcv)
+				if mob.CurHP > mob.MaxHP {
+					mob.CurHP = mob.MaxHP
+				}
+				mob.LastAtkHPAt = now
+			}
+		}
+
+		// Decaída/reset de aggro por inactividad (MobInfoServer.ResetInterval / CutInterval / CutNonAT)
+		if len(mob.Aggro) > 0 && !mob.LastDamagedAt.IsZero() {
+			idleDur := now.Sub(mob.LastDamagedAt)
+			if mob.ResetInterval > 0 && idleDur >= time.Duration(mob.ResetInterval)*time.Second {
+				mob.Aggro = nil
+				mob.TargetHandle = 0
+				if mob.ReturnToRegen {
+					mob.AIState = MobAIReturn
+				} else {
+					mob.AIState = MobAIIdle
+				}
+			} else if mob.CutInterval > 0 && mob.CutNonAT > 0 && idleDur >= time.Duration(mob.CutInterval)*time.Second {
+				cut := int(mob.CutNonAT)
+				for th, score := range mob.Aggro {
+					if score <= cut {
+						delete(mob.Aggro, th)
+					} else {
+						mob.Aggro[th] = score - cut
+					}
+				}
+				if len(mob.Aggro) == 0 {
+					mob.TargetHandle = 0
+					if mob.ReturnToRegen {
+						mob.AIState = MobAIReturn
+					} else {
+						mob.AIState = MobAIIdle
+					}
+				}
+			}
+		}
+
 		// Ticks de DoT y expiración de AbState
 		var dotTotal int
 		var expiredAbStates []uint16
@@ -1865,9 +1929,11 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 	triggers := mob.Triggers
 	mob.mu.RUnlock()
 
+	// Zone.exe ShineMob::so_AttackRange (0x005566C0): target.so_BodySize() (30 jugador) + mob.BodySize() + MobWeapon.Range
 	if atkRange <= 0 {
-		atkRange = 120
+		atkRange = 10
 	}
+	atkRange = mob.BodySize() + 30 + atkRange
 
 	if runSpeed == 0 {
 		runSpeed = 105
@@ -2041,8 +2107,20 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	}
 	minWC := mob.MinWC
 	maxWC := mob.MaxWC
+	minMA := mob.MinMA
+	maxMA := mob.MaxMA
 	th := mob.TH
+	mh := mob.MH
+	dex := mob.Dex
 	atkSpd := mob.AttackSpeed
+	atkType := 0
+	var staName string
+	var staStrength, staRate, aggroInit uint16
+	if mob.Template != nil && mob.Template.StaName != "" {
+		staName = mob.Template.StaName
+		staStrength = uint16(mob.Template.StaStrength)
+		staRate = uint16(mob.Template.StaRate)
+	}
 	// Paridad Zone.exe ShineMob::so_mob_SelectWeapon (0x004AB8AA): si MobAttackSequence
 	// no eligió una skill específica, seleccionar arma/skill de MobWeapon.shn por BlastRate.
 	if skillName == "" && mob.Template != nil && len(mob.Template.Weapons) > 0 {
@@ -2050,16 +2128,30 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 			if we.Skill != "" {
 				skillName = we.Skill
 			}
+			atkType = we.AtkType
 			if we.MinWC > 0 || we.MaxWC > 0 {
 				minWC = we.MinWC
 				maxWC = we.MaxWC
 			}
+			if we.MinMA > 0 || we.MaxMA > 0 {
+				minMA = we.MinMA
+				maxMA = we.MaxMA
+			}
 			if we.TH > 0 {
 				th = uint32(we.TH)
+			}
+			if we.MH > 0 {
+				mh = uint32(we.MH)
 			}
 			if we.AtkSpd > 0 {
 				atkSpd = we.AtkSpd
 			}
+			if we.StaName != "" {
+				staName = we.StaName
+				staStrength = we.StaStrength
+				staRate = we.StaRate
+			}
+			aggroInit = we.AggroInitialize
 			if we.AtkDly > 0 {
 				if mob.WeaponCooldowns == nil {
 					mob.WeaponCooldowns = make(map[int]time.Time)
@@ -2089,12 +2181,23 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	swingStart.WriteUint8(1)
 	m.Broadcast(swingStart, 0)
 
-	// Evaluar impacto vs Evasión (TB) del jugador
-	hitBonus := int(th) + 30
-	if skillDef != nil && skillDef.PyHitRate > 0 {
-		hitBonus += skillDef.PyHitRate / 100
+	// Determinar ataque mágico (enum ATKTYPE AT_MAGIC = 2) vs físico
+	isMagic := atkType == 2 || ((minMA > 0 || maxMA > 0) && maxWC == 0)
+	var hitStat, evadeStat int
+	if isMagic {
+		hitStat = int(mh)
+		if skillDef != nil && skillDef.MaHitRate > 0 {
+			hitStat += skillDef.MaHitRate / 100
+		}
+		evadeStat = int(target.EquipTB)
+	} else {
+		hitStat = int(th)
+		if skillDef != nil && skillDef.PyHitRate > 0 {
+			hitStat += skillDef.PyHitRate / 100
+		}
+		evadeStat = int(target.EquipTB)
 	}
-	if !CheckHit(hitBonus, int(target.EquipTB)) {
+	if !CheckHit(hitStat, evadeStat) {
 		var curHP uint32
 		if target.Char != nil {
 			curHP = uint32(target.Char.CurHP)
@@ -2103,27 +2206,70 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 		return
 	}
 
-	rawMin := int(minWC)
-	rawMax := int(maxWC)
-	if skillDef != nil && skillDef.MaxWC > 0 {
-		rawMin += int(skillDef.MinWC)
-		rawMax += int(skillDef.MaxWC)
+	var rawMin, rawMax int
+	if isMagic {
+		rawMin = int(minMA)
+		rawMax = int(maxMA)
+		if skillDef != nil && skillDef.MaxMA > 0 {
+			rawMin += int(skillDef.MinMA)
+			rawMax += int(skillDef.MaxMA)
+		}
+	} else {
+		rawMin = int(minWC)
+		rawMax = int(maxWC)
+		if skillDef != nil && skillDef.MaxWC > 0 {
+			rawMin += int(skillDef.MinWC)
+			rawMax += int(skillDef.MaxWC)
+		}
 	}
-	if rawMax <= rawMin {
-		rawMax = rawMin + 2
+	if rawMax < rawMin {
+		rawMax = rawMin
 	}
-	atkRoll := rawMin + rand.Intn(rawMax-rawMin+1)
+	atkRoll := rawMin
+	if rawMax > rawMin {
+		atkRoll += rand.Intn(rawMax - rawMin + 1)
+	}
 	px, py := target.GetPosition()
 	mx, my := mob.GetPosition()
 	angle := CalculateAngleDeg(float64(mx), float64(my), float64(px), float64(py), 0)
-	isCrit := CheckCrit(5, 0)
+	critRate := int(dex) / 20
+	if critRate < 1 {
+		critRate = 1
+	} else if critRate > 25 {
+		critRate = 25
+	}
+	isCrit := CheckCrit(critRate, 0)
 	var combatStore = dsCombatStore(ds)
-	dmg := CalculatePhysicalDamage(atkRoll, int(target.EquipAC), angle, false, 0, 1000, isCrit, combatStore)
+	defStat := int(target.EquipAC)
+	if isMagic {
+		defStat = int(target.EquipMR)
+	}
+	dmg := CalculatePhysicalDamage(atkRoll, defStat, angle, false, 0, 1000, isCrit, combatStore)
 	if dmg < 1 {
 		dmg = 1
 	}
 
 	m.applyMonsterDamageToPlayer(mob, target, dmg, isCrit)
+
+	// Zone.exe ShineMob::smo_SwingDamage (0x00433A70): aplicar MobWeapon.StaName/StaStrength/StaRate y AggroInitialize
+	if staName != "" && staRate > 0 && rand.Intn(1000) < int(staRate) {
+		m.mu.RLock()
+		h := m.handler
+		m.mu.RUnlock()
+		if h != nil {
+			str := int(staStrength)
+			if str <= 0 {
+				str = 1
+			}
+			if abID, dur, def, sub, ok := h.resolveAbStateInfo(staName, str); ok {
+				isBuff := def == nil || def.DispelIndex != 2
+				h.applyOneAbStateToPlayer(target, abID, staName, str, dur, isBuff, sub)
+			}
+		}
+	}
+	if aggroInit > 0 && rand.Intn(1000) < int(aggroInit) {
+		mob.RemoveAggroTarget(target.MapObjectID)
+	}
 }
 
 func dsCombatStore(ds *DataStore) interface {
