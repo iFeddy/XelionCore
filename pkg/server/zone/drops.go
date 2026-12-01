@@ -58,10 +58,58 @@ type PartyBonusTables struct {
 }
 
 var (
-	randOptCache    sync.Map // *DataStore -> *RandomOptionCatalog
-	partyCache      sync.Map // *DataStore -> *PartyBonusTables
-	partyLootCursor sync.Map // partyNo(int) -> *partyLootRotator
+	randOptCache       sync.Map // *DataStore -> *RandomOptionCatalog
+	partyCache         sync.Map // *DataStore -> *PartyBonusTables
+	partyLootCursor    sync.Map // partyNo(int) -> *partyLootRotator
+	itemDropGroupCache sync.Map // *DataStore -> *ItemDropGroupIndex
 )
+
+// ItemDropGroupIndex indexa ItemInfoServer.shn (DropGroupA / DropGroupB -> []*item.ItemInfo)
+// replicando ItemDropFromMob::DropItemListInGroup::dilig_AppendItem en Zone.exe.
+type ItemDropGroupIndex struct {
+	ByGroup map[string][]*item.ItemInfo
+}
+
+func getItemDropGroupIndex(ds *DataStore) *ItemDropGroupIndex {
+	if ds == nil || ds.ItemStore == nil {
+		return nil
+	}
+	if v, ok := itemDropGroupCache.Load(ds); ok {
+		return v.(*ItemDropGroupIndex)
+	}
+	idx := &ItemDropGroupIndex{
+		ByGroup: make(map[string][]*item.ItemInfo),
+	}
+	if f := ds.GetSHN("ItemInfoServer"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.TrimSpace(row.GetString("InxName"))
+			var info *item.ItemInfo
+			if inx != "" {
+				info, _ = ds.ItemStore.GetItemInfoByName(inx)
+			}
+			if info == nil {
+				if id := row.GetUint16("ID"); id > 0 {
+					info, _ = ds.ItemStore.GetItemInfo(id)
+				}
+			}
+			if info == nil {
+				continue
+			}
+			ga := strings.TrimSpace(row.GetString("DropGroupA"))
+			gb := strings.TrimSpace(row.GetString("DropGroupB"))
+			if ga != "" && ga != "-" {
+				k := strings.ToLower(ga)
+				idx.ByGroup[k] = append(idx.ByGroup[k], info)
+			}
+			if gb != "" && gb != "-" && !strings.EqualFold(gb, ga) {
+				k := strings.ToLower(gb)
+				idx.ByGroup[k] = append(idx.ByGroup[k], info)
+			}
+		}
+	}
+	actual, _ := itemDropGroupCache.LoadOrStore(ds, idx)
+	return actual.(*ItemDropGroupIndex)
+}
 
 type partyLootRotator struct {
 	mu  sync.Mutex
@@ -922,11 +970,29 @@ func (h *Handler) rollAndSpawnDropEntry(
 			}
 		}
 	}
-	if itemInx == "" || excluded[strings.ToLower(strings.TrimSpace(itemInx))] {
+	if itemInx == "" {
 		return
 	}
-	info, ok := h.itemStore.GetItemInfoByName(itemInx)
-	if !ok || info == nil {
+	var info *item.ItemInfo
+	if direct, ok := h.itemStore.GetItemInfoByName(itemInx); ok && direct != nil {
+		if excluded[strings.ToLower(strings.TrimSpace(direct.InxName))] {
+			return
+		}
+		info = direct
+	} else if grpIdx := getItemDropGroupIndex(h.dataStore); grpIdx != nil {
+		if pool := grpIdx.ByGroup[strings.ToLower(strings.TrimSpace(itemInx))]; len(pool) > 0 {
+			var eligible []*item.ItemInfo
+			for _, cand := range pool {
+				if cand != nil && !excluded[strings.ToLower(strings.TrimSpace(cand.InxName))] {
+					eligible = append(eligible, cand)
+				}
+			}
+			if len(eligible) > 0 {
+				info = eligible[rand.Intn(len(eligible))]
+			}
+		}
+	}
+	if info == nil {
 		return
 	}
 	if qty <= 0 {

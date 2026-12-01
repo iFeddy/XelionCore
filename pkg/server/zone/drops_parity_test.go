@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
+	"github.com/iFeddy/XelionCore/pkg/network"
+	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
 func TestDropsParity_Block1_ExpPartyAndBonuses(t *testing.T) {
@@ -428,5 +430,72 @@ func TestTitlesParity_CTKillMobAndLevelUp(t *testing.T) {
 	}
 	if !foundFighter {
 		t.Fatalf("expected Fighter level title Type 45 Stage 0 unlocked at Lv 10, got %+v", titles)
+	}
+}
+
+func TestSlimeDropInRouRealDataStore(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	repo := database.NewMemoryCharacterRepository()
+	h := NewHandler(repo, nil, ds.ClassStore, ds.FieldStore, ds.ChkEngine)
+	h.SetDataStore(ds)
+
+	rou := h.MapManager().GetOrCreateMap("Rou")
+	if rou == nil {
+		t.Fatal("Rou map not created")
+	}
+
+	// Verificar que ItemDropGroupIndex (ItemInfoServer.shn DropGroupA/DropGroupB) resuelve LowCarcass
+	grpIdx := getItemDropGroupIndex(ds)
+	if grpIdx == nil || len(grpIdx.ByGroup["lowcarcass"]) == 0 {
+		t.Fatal("expected ItemInfoServer.shn DropGroupA/DropGroupB to index 'lowcarcass' items")
+	}
+
+	cc := &aoiCaptureConn{}
+	cli, _ := network.NewClient(cc, nil)
+	player := &ZonePlayer{
+		MapObjectID: 10,
+		Client:      cli,
+		CurrentMap:  rou,
+		Char: &database.Character{
+			ID: 10, Name: "RouSlimeKiller", Level: 1, XPos: 6500, YPos: 6500,
+		},
+	}
+	rou.AddPlayer(player)
+
+	// Matar 10 Slimes reales en Rou con el jugador en AOI
+	cc.buf.Reset()
+	for i := 0; i < 10; i++ {
+		slime, err := rou.SpawnMonsterByInx("Slime", 6520, 6500, false)
+		if err != nil {
+			t.Fatalf("SpawnMonsterByInx Slime: %v", err)
+		}
+		slime.CurHP = 1
+		rou.ApplyDamageToMonster(slime, player, 100)
+	}
+
+	rou.mu.RLock()
+	totalDrops := len(rou.droppedItems)
+	rou.mu.RUnlock()
+
+	pkts := decodeCapturedPackets(t, cc.buf.Bytes())
+	dropPkts := 0
+	for _, pkt := range pkts {
+		if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD {
+			if len(pkt.Payload) != 15 {
+				t.Fatalf("expected PROTO_NC_BRIEFINFO_DROPEDITEM_CMD payload=15B, got %dB", len(pkt.Payload))
+			}
+			dropPkts++
+		}
+	}
+	if totalDrops == 0 {
+		t.Fatalf("expected >0 dropped items in Rou after killing 10 Slimes, got 0")
+	}
+	if dropPkts != totalDrops {
+		t.Fatalf("expected %d PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) packets sent to player in AOI, got %d", totalDrops, dropPkts)
 	}
 }
