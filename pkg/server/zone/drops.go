@@ -260,13 +260,18 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 		}
 	}
 
-	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458) y MobKillLog.shn (Zone.exe AxialListMobKillLog @ 0x00429590)
+	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458), MobKillLog.shn y BroadAtDead (0x244C)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
 		if textIdx, hasAnn := h.dataStore.MobCatalog.KillAnnounce[mobID]; hasAnn {
 			h.broadcastMobKillAnnounce(zMap, textIdx)
 		}
 		if h.dataStore.MobCatalog.KillLog[mobID] && h.gameLogDispatcher != nil {
 			h.gameLogDispatcher.EnqueueType8(7, ownerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
+		}
+	}
+	if mob.BroadAtDead {
+		if pkt := buildMobSlayerPacket(mob); pkt != nil {
+			zMap.Broadcast(pkt, 0)
 		}
 	}
 
@@ -935,6 +940,34 @@ func (h *Handler) sendCellChangeWithOptions(client *network.Client, box uint8, s
 		pw.WriteBytes(attrBuf)
 	}
 	_ = client.SendPacket(pw)
+}
+
+// buildMobSlayerPacket construye PROTO_NC_BAT_MOBSLAYER_CMD (0x244C) según Zone.pdb
+// (invocado desde ShineMob::so_KilledBy @ 0x00432A6C cuando MobInfoServer.BroadAtDead != 0):
+// killedmob (uint16) + number (uint8) + slayers[number] (uint32 CharID).
+func buildMobSlayerPacket(mob *ZoneMonster) *protocol.PacketWriter {
+	if mob == nil {
+		return nil
+	}
+	mob.mu.RLock()
+	mobID := mob.MobID
+	slayers := make([]uint32, 0, len(mob.DamageContrib))
+	for charID, dmg := range mob.DamageContrib {
+		if charID > 0 && dmg > 0 {
+			slayers = append(slayers, uint32(charID))
+		}
+	}
+	mob.mu.RUnlock()
+	if len(slayers) > 255 {
+		slayers = slayers[:255]
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_MOBSLAYER_CMD)
+	pw.WriteUint16(mobID)
+	pw.WriteByte(byte(len(slayers)))
+	for _, cid := range slayers {
+		pw.WriteUint32(cid)
+	}
+	return pw
 }
 
 func (h *Handler) broadcastMobKillAnnounce(zMap *ZoneMap, textIndex uint32) {

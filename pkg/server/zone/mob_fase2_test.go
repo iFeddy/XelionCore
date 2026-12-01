@@ -1,11 +1,13 @@
 package zone
 
 import (
+	"encoding/binary"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
+	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
 func TestMobFase2_ActiveSHNParity(t *testing.T) {
@@ -183,6 +185,83 @@ func TestMobFase2_ActiveSHNParity(t *testing.T) {
 		bridge.Heal(uint32(mob.Handle), 200)
 		if mob.CurHP != 380 {
 			t.Fatalf("DmgByHeal should damage undead mob by 120: CurHP=%d, want 380", mob.CurHP)
+		}
+	})
+
+	// 6. Ataque mágico (AtkType=2 -> MinMA/MaxMA/MH vs EquipMR), debuff on-hit (StaName/StaRate) y AggroInitialize
+	t.Run("MagicAttackOnHitDebuffAndAggroInit", func(t *testing.T) {
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		zMap.SetHandler(&Handler{dataStore: ds})
+
+		tmpl := &MobTemplate{
+			ID:      9999,
+			InxName: "TestMageMob",
+			Weapons: []MobWeaponEntry{
+				{
+					AtkType:         2, // AT_MAGIC
+					BlastRate:       1000,
+					MinMA:           400,
+					MaxMA:           400,
+					MH:              9999,
+					AtkSpd:          1000,
+					StaName:         "StaCrackerWCDownRate",
+					StaStrength:     1,
+					StaRate:         1000,
+					AggroInitialize: 1000,
+				},
+			},
+		}
+		mob := NewZoneMonster(401, 9999, "TestMageMob", "Eld", 100, 100, 0, 50, 1000, 100, 10, 10, 1, 1, 1, 10, 100)
+		mob.Template = tmpl
+		mob.Aggro = map[uint16]int{20: 500}
+
+		// Jugador con AC altísimo pero MR=0 -> el ataque mágico ignora AC y hace daño real + aplica debuff + limpia aggro
+		target := &ZonePlayer{
+			MapObjectID: 20,
+			CurrentMap:  zMap,
+			MaxHP:       2000,
+			EquipAC:     99999,
+			EquipMR:     0,
+			EquipTB:     0,
+			Char:        &database.Character{ID: 77, CurHP: 2000, XPos: 120, YPos: 100},
+		}
+		zMap.executeMonsterAttack(mob, target, time.Now(), ds, cat)
+
+		if target.Char.CurHP >= 2000 {
+			t.Fatalf("magic attack (AtkType=2) should ignore EquipAC=99999 and deal damage, CurHP=%d", target.Char.CurHP)
+		}
+		if len(target.ActiveStates) == 0 {
+			t.Fatalf("expected MobWeapon.StaName (StaRate=1000) to apply AbState on-hit")
+		}
+		if len(mob.Aggro) != 0 {
+			t.Fatalf("expected MobWeapon.AggroInitialize=1000 to clear target aggro, got %v", mob.Aggro)
+		}
+	})
+
+	// 7. BroadAtDead -> PROTO_NC_BAT_MOBSLAYER_CMD (0x244C) según Zone.pdb
+	t.Run("BroadAtDeadMobSlayerPacket", func(t *testing.T) {
+		mob := NewZoneMonster(402, 7000, "Helga", "Eld", 100, 100, 0, 105, 1000, 100, 10, 10, 10, 20, 50, 10, 100)
+		mob.BroadAtDead = true
+		mob.DamageContrib = map[int]int{101: 600, 202: 400}
+
+		pw := buildMobSlayerPacket(mob)
+		if pw == nil {
+			t.Fatal("buildMobSlayerPacket returned nil")
+		}
+		if op := pw.OpCode(); op != protocol.PROTO_NC_BAT_MOBSLAYER_CMD {
+			t.Fatalf("opcode=0x%04X, want 0x%04X", op, protocol.PROTO_NC_BAT_MOBSLAYER_CMD)
+		}
+		data := pw.Data()
+		// Data() incluye 2B opcode + 2B killedmob + 1B number + 2*4B slayers = 13B
+		if len(data) != 13 {
+			t.Fatalf("PROTO_NC_BAT_MOBSLAYER_CMD len=%d, want 13", len(data))
+		}
+		if killed := binary.LittleEndian.Uint16(data[2:4]); killed != 7000 {
+			t.Fatalf("killedmob=%d, want 7000", killed)
+		}
+		if num := data[4]; num != 2 {
+			t.Fatalf("number=%d, want 2", num)
 		}
 	})
 }
