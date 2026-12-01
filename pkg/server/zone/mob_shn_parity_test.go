@@ -26,7 +26,7 @@ var mobSHNInventory = []mobSHNSpec{
 	{2, "MobInfoServer.shn", "MobInfoServer.shn", 5376, 49, 169, false},
 	{3, "MobWeapon.shn", "MobWeapon.shn", 5179, 22, 154, false},
 	{4, "MobKillAble.shn", "MobKillAble.shn", 3, 4, 9, false},
-	{5, "MobKillAnnounce.shn", "MobKillAnnounce.shn", 7, 2, 10, false},
+	{5, "MobKillAnnounce.shn", "MobKillAnnounce.shn", 11, 2, 10, false},
 	{6, "MobAutoAction.shn", "MobAutoAction.shn", 4, 8, 83, false},
 	{7, "MobConditionServer.shn", "MobConditionServer.shn", 6, 5, 47, false},
 	{8, "MobViewInfo.shn", "MobViewInfo.shn", 5376, 17, 311, true},
