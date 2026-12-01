@@ -1653,6 +1653,7 @@ func (m *ZoneMap) respawnMonster(mob *ZoneMonster) {
 	mob.LastAttacker = 0
 	mob.LastKillerChar = 0
 	mob.AttackSeqIndex = 0
+	mob.LastSkillName = ""
 	mob.HelpCalled = false
 	mob.IsMoving = false
 	if mob.Route != nil || mob.IsRoaming {
@@ -2077,33 +2078,106 @@ func asPermilleInt(v any) int {
 }
 
 func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now time.Time, ds *DataStore, cat *MobCatalog) {
+	px, py := target.GetPosition()
 	mob.mu.Lock()
 	mob.LastAttackAt = now
 	mob.AIState = MobAIAttack
 	skillName := ""
 	if mob.MobAI != nil {
-		// Verificar cambios de skill condicionales (por HP permille/porcentaje)
-		if mob.MaxHP > 0 {
-			hpPermille := mob.CurHP * 1000 / mob.MaxHP
-			for _, sc := range mob.MobAI.SkillChanges {
-				thresh := asPermilleInt(sc.Value)
-				if thresh > 0 && thresh <= 100 {
-					thresh *= 10
-				}
-				if strings.Contains(strings.ToLower(sc.Condition), "hp") && thresh > 0 && hpPermille <= thresh && sc.To != "" && sc.To != "-" {
-					skillName = sc.To
-					break
-				}
-			}
-		}
-		// Si no aplicó SkillChange, rotar por Sequence
-		if skillName == "" && len(mob.MobAI.Sequence) > 0 {
-			ord := mob.MobAI.Sequence[mob.AttackSeqIndex%len(mob.MobAI.Sequence)]
+		// 1. Rotar por Sequence (Zone.exe AttackElement4Mob::ae4m_NextSkill @ 0x004A9730)
+		seqIdx := -1
+		if len(mob.MobAI.Sequence) > 0 {
+			seqIdx = mob.AttackSeqIndex % len(mob.MobAI.Sequence)
+			ord := mob.MobAI.Sequence[seqIdx]
 			mob.AttackSeqIndex++
 			if ord.Attack != "" && ord.Attack != "-" && !strings.EqualFold(ord.Attack, "Attack") {
 				skillName = ord.Attack
 			}
 		}
+
+		// 2. Evaluar SkillChanges (HPLow_ChangeOrder, HPLow, NextSkill, TargetState, OutOfRange)
+		hpPermille := 1000
+		if mob.MaxHP > 0 {
+			hpPermille = mob.CurHP * 1000 / mob.MaxHP
+		}
+		dist := math.Hypot(float64(int(mob.X)-px), float64(int(mob.Y)-py))
+		effRange := float64(mob.BodySize() + 30 + mob.AttackRange)
+		if skillName != "" && cat != nil {
+			if sd := cat.SkillsByInx[strings.ToLower(skillName)]; sd != nil && sd.Range > 0 {
+				effRange = float64(mob.BodySize() + 30 + sd.Range)
+			}
+		}
+
+		for _, sc := range mob.MobAI.SkillChanges {
+			condLow := strings.ToLower(strings.TrimSpace(sc.Condition))
+			fromStr := strings.TrimSpace(fmt.Sprint(sc.From))
+			toStr := strings.TrimSpace(sc.To)
+			matchesFrom := fromStr == "" || fromStr == "-" || strings.EqualFold(fromStr, skillName)
+
+			switch {
+			case condLow == "nextskill":
+				if mob.LastSkillName != "" && strings.EqualFold(fromStr, mob.LastSkillName) && toStr != "" {
+					if toStr == "-" {
+						skillName = ""
+					} else {
+						skillName = toStr
+					}
+				}
+			case condLow == "hplow_changeorder":
+				thresh := asPermilleInt(sc.Value)
+				if thresh > 0 && thresh <= 100 {
+					thresh *= 10
+				}
+				if thresh > 0 && hpPermille <= thresh && seqIdx >= 0 && asPermilleInt(sc.From) == seqIdx && toStr != "" {
+					if toStr == "-" {
+						skillName = ""
+					} else {
+						skillName = toStr
+					}
+				}
+			case strings.Contains(condLow, "hp"):
+				thresh := asPermilleInt(sc.Value)
+				if thresh > 0 && thresh <= 100 {
+					thresh *= 10
+				}
+				if thresh > 0 && hpPermille <= thresh && matchesFrom && toStr != "" {
+					if toStr == "-" {
+						skillName = ""
+					} else {
+						skillName = toStr
+					}
+				}
+			case strings.Contains(condLow, "targetstate"):
+				// Zone.exe ShineMob::sm_SkillExchange_TargetState (0x004BB390)
+				valStr := strings.TrimSpace(fmt.Sprint(sc.Value))
+				if valStr != "" && valStr != "-" && matchesFrom && target != nil {
+					hasState := false
+					for _, st := range target.ActiveStates {
+						if st != nil && strings.EqualFold(st.Name, valStr) {
+							hasState = true
+							break
+						}
+					}
+					if hasState && toStr != "" {
+						if toStr == "-" {
+							skillName = ""
+						} else {
+							skillName = toStr
+						}
+					}
+				}
+			case strings.Contains(condLow, "outofrange"):
+				// Zone.exe ShineMob::sm_SkillExchange_OutOfRange (0x004BAEF0)
+				if dist > effRange && matchesFrom {
+					if toStr == "-" || toStr == "" {
+						skillName = ""
+					} else {
+						skillName = toStr
+					}
+				}
+			}
+		}
+		mob.LastSkillName = skillName
 	}
 	minWC := mob.MinWC
 	maxWC := mob.MaxWC
@@ -2229,7 +2303,7 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	if rawMax > rawMin {
 		atkRoll += rand.Intn(rawMax - rawMin + 1)
 	}
-	px, py := target.GetPosition()
+	px, py = target.GetPosition()
 	mx, my := mob.GetPosition()
 	angle := CalculateAngleDeg(float64(mx), float64(my), float64(px), float64(py), 0)
 	critRate := int(dex) / 20

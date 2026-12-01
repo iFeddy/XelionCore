@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iFeddy/XelionCore/pkg/data/mobattack"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -262,6 +263,55 @@ func TestMobFase2_ActiveSHNParity(t *testing.T) {
 		}
 		if num := data[4]; num != 2 {
 			t.Fatalf("number=%d, want 2", num)
+		}
+	})
+
+	// 8. MobAttackSequence SkillChanges: OutOfRange, TargetState y NextSkill
+	t.Run("MobAttackSequenceOutOfRangeTargetStateNextSkill", func(t *testing.T) {
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		zMap.SetHandler(&Handler{dataStore: ds})
+
+		mob := NewZoneMonster(403, 9998, "SeqBoss", "Eld", 100, 100, 0, 80, 1000, 100, 10, 10, 10, 10, 50, 10, 100)
+		mob.AttackRange = 50
+		mob.MobAI = &mobattack.MobAI{
+			Mob: "SeqBoss",
+			Sequence: []mobattack.AttackOrder{
+				{Order: 0, Attack: "SkillA"},
+				{Order: 1, Attack: "SkillA"},
+			},
+			SkillChanges: []mobattack.SkillChange{
+				{Condition: "OutOfRange", Value: "-", From: "SkillA", To: "SkillRanged"},
+				{Condition: "TargetState", Value: "StaPoison", From: "SkillA", To: "SkillPunish"},
+				{Condition: "NextSkill", Value: "-", From: "SkillPunish", To: "SkillFinisher"},
+			},
+		}
+
+		// A. OutOfRange: distancia 500 > effRange -> debe cambiar SkillA a SkillRanged
+		farTarget := &ZonePlayer{MapObjectID: 30, CurrentMap: zMap, MaxHP: 1000, Char: &database.Character{ID: 80, CurHP: 1000, XPos: 600, YPos: 100}}
+		zMap.executeMonsterAttack(mob, farTarget, time.Now(), ds, cat)
+		if mob.LastSkillName != "SkillRanged" {
+			t.Fatalf("OutOfRange: expected LastSkillName=SkillRanged, got %q", mob.LastSkillName)
+		}
+
+		// B. TargetState: cerca + target con StaPoison -> debe cambiar SkillA a SkillPunish
+		nearTarget := &ZonePlayer{
+			MapObjectID:  31,
+			CurrentMap:   zMap,
+			MaxHP:        1000,
+			ActiveStates: map[uint16]*ActiveAbState{1: {Name: "StaPoison"}},
+			Char:         &database.Character{ID: 81, CurHP: 1000, XPos: 120, YPos: 100},
+		}
+		zMap.executeMonsterAttack(mob, nearTarget, time.Now(), ds, cat)
+		if mob.LastSkillName != "SkillPunish" {
+			t.Fatalf("TargetState: expected LastSkillName=SkillPunish, got %q", mob.LastSkillName)
+		}
+
+		// C. NextSkill: tras SkillPunish -> debe encadenar SkillFinisher
+		nearTarget.ActiveStates = nil
+		zMap.executeMonsterAttack(mob, nearTarget, time.Now(), ds, cat)
+		if mob.LastSkillName != "SkillFinisher" {
+			t.Fatalf("NextSkill: expected LastSkillName=SkillFinisher, got %q", mob.LastSkillName)
 		}
 	})
 }

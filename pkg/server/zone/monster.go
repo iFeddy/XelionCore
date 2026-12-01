@@ -127,6 +127,7 @@ type ZoneMonster struct {
 	LastPeaceHPAt  time.Time
 	LastAtkHPAt    time.Time
 	AttackSeqIndex int
+	LastSkillName  string
 	MobAI          *mobattack.MobAI
 	Triggers       []mobsetting.ActionTrigger
 	FiredTriggers  map[int]bool
