@@ -1,0 +1,211 @@
+package zone
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/iFeddy/XelionCore/pkg/database"
+)
+
+func TestDropsParity_Block1_ExpPartyAndBonuses(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	// 1. Curva oficial ExpRecalculation.json byLevelDiff (Zone.exe @ 0x00481810)
+	t.Run("GetLevelDiffExpRate", func(t *testing.T) {
+		cs := ds.CombatStore
+		cases := []struct {
+			diff int
+			want int
+		}{
+			{-35, 0},
+			{-30, 0},
+			{-29, 200},
+			{-15, 1200}, // interpolado entre -24 (1200) y -10 (1200)
+			{-5, 1200},
+			{-2, 1050},
+			{0, 1000},
+			{2, 950},
+			{6, 500},
+			{10, 5},
+			{11, 0},
+			{50, 0},
+		}
+		for _, tc := range cases {
+			if got := cs.GetLevelDiffExpRate(tc.diff); got != tc.want {
+				t.Errorf("GetLevelDiffExpRate(%d) = %d, want %d", tc.diff, got, tc.want)
+			}
+		}
+	})
+
+	// 2. Reparto multi-atacante proporcional al daño (HitMeList::EnemyList::el_ExpDistribute @ 0x004828B0)
+	t.Run("MultiAttackerDamageProportionalExp", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := &Handler{
+			dataStore: ds,
+			itemStore: ds.ItemStore,
+			charRepo:  repo,
+		}
+		zm := NewZoneMap(10, "Eld", "Elderine")
+		zm.SetDataStore(ds)
+
+		pA := &ZonePlayer{
+			MapObjectID: 101,
+			Char: &database.Character{
+				ID: 101, Name: "SoloA", Level: 20, XPos: 500, YPos: 500,
+			},
+		}
+		pB := &ZonePlayer{
+			MapObjectID: 102,
+			Char: &database.Character{
+				ID: 102, Name: "SoloB", Level: 20, XPos: 520, YPos: 500,
+			},
+		}
+		zm.AddPlayer(pA)
+		zm.AddPlayer(pB)
+
+		mob := &ZoneMonster{
+			Handle:   5001,
+			MobID:    1,
+			InxName:  "TestMob",
+			Level:    20, // diff=0 -> 1000/1000
+			Exp:      1000,
+			EXPRange: 1500,
+			Rank:     5, // Verificar que NO otorga fama hardcodeada
+			X:        510,
+			Y:        500,
+			DamageContrib: map[int]int{
+				101: 750,
+				102: 250,
+			},
+		}
+
+		h.HandleMonsterDeath(zm, mob, pA)
+		if pA.Char.TCharacterState.Exp != 750 {
+			t.Fatalf("SoloA expected 750 EXP (75%% dmg), got %d", pA.Char.TCharacterState.Exp)
+		}
+		if pB.Char.TCharacterState.Exp != 250 {
+			t.Fatalf("SoloB expected 250 EXP (25%% dmg), got %d", pB.Char.TCharacterState.Exp)
+		}
+		if pA.Char.TCharacterState.Fame != 0 {
+			t.Fatalf("expected no hardcoded fame gain for Rank>=4, got %d", pA.Char.TCharacterState.Fame)
+		}
+	})
+
+	// 3. Party EXP: NearFriendInformationSummary (nfis_ExpBase (lv+5)^2 + nfis_ExpBonus lv^2 si topLv-lv<=20)
+	t.Run("PartyExpSquaredWeightingAndBonusEligibility", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := &Handler{
+			dataStore: ds,
+			itemStore: ds.ItemStore,
+			charRepo:  repo,
+		}
+		zm := NewZoneMap(11, "Eld", "Elderine")
+		zm.SetDataStore(ds)
+
+		// Crear party con miembro Lv 10 y miembro Lv 40 (topLv - lv = 30 > 20 -> Lv 10 NO cobra bonus de party)
+		partyNo, err := repo.CreateParty(201, 0)
+		if err != nil || partyNo <= 0 {
+			t.Fatalf("CreateParty: %v", err)
+		}
+		if err := repo.AddPartyMember(partyNo, 202, 0); err != nil {
+			t.Fatalf("AddPartyMember: %v", err)
+		}
+
+		pHigh := &ZonePlayer{
+			MapObjectID: 201,
+			Char: &database.Character{
+				ID: 201, Name: "HighLv", Level: 40, XPos: 600, YPos: 600,
+			},
+		}
+		pLow := &ZonePlayer{
+			MapObjectID: 202,
+			Char: &database.Character{
+				ID: 202, Name: "LowLv", Level: 10, XPos: 620, YPos: 600,
+			},
+		}
+		zm.AddPlayer(pHigh)
+		zm.AddPlayer(pLow)
+
+		// Mob Lv 35:
+		//   pHigh (40): diff = +5 -> ExpRecalculation = 650/1000
+		//   pLow  (10): diff = -25 -> ExpRecalculation = 1000/1000
+		// sumBase = (40+5)^2 + (10+5)^2 = 2025 + 225 = 2250
+		// Para groupExp = 10000:
+		//   pLow base = 10000 * 225 / 2250 = 1000 (sin bonus porque 40-10=30 > 20)
+		//   pHigh base = 10000 * 2025 / 2250 = 9000 + 100% del bonusPool (solo pHigh es elegible)
+		mob := &ZoneMonster{
+			Handle:   5002,
+			MobID:    2,
+			InxName:  "PartyTestMob",
+			Level:    35,
+			Exp:      10000,
+			EXPRange: 1500,
+			X:        610,
+			Y:        600,
+			DamageContrib: map[int]int{
+				201: 1000,
+			},
+		}
+
+		pt := getPartyBonusTables(ds)
+		memberRatio := 1000
+		if pt != nil {
+			if r, ok := pt.ByMember[2]; ok {
+				memberRatio = r
+			}
+		}
+		bonusPool := uint64(0)
+		if memberRatio > 1000 {
+			bonusPool = (10000 * uint64(memberRatio-1000)) / 1000
+		}
+		wantLowRaw := uint64(1000)
+		if pt != nil {
+			if lim, ok := pt.MaxLvLim[10]; ok && lim > 0 && wantLowRaw > lim {
+				wantLowRaw = lim
+			}
+		}
+		wantHighRaw := uint64(9000) + bonusPool
+		if pt != nil {
+			if lim, ok := pt.MaxLvLim[40]; ok && lim > 0 && wantHighRaw > lim {
+				wantHighRaw = lim
+			}
+		}
+		wantHigh := (wantHighRaw * uint64(ds.CombatStore.GetLevelDiffExpRate(5))) / 1000
+		wantLow := (wantLowRaw * uint64(ds.CombatStore.GetLevelDiffExpRate(-25))) / 1000
+
+		h.HandleMonsterDeath(zm, mob, pHigh)
+		if uint64(pHigh.Char.TCharacterState.Exp) != wantHigh {
+			t.Fatalf("pHigh EXP = %d, want %d (memberRatio=%d, bonusPool=%d)", pHigh.Char.TCharacterState.Exp, wantHigh, memberRatio, bonusPool)
+		}
+		if uint64(pLow.Char.TCharacterState.Exp) != wantLow {
+			t.Fatalf("pLow EXP = %d, want %d", pLow.Char.TCharacterState.Exp, wantLow)
+		}
+	})
+
+	// 4. AbState EXP (SAA_EXPRATE) + RestExp acotados a Common.MaxExpBonus (3000)
+	t.Run("AbStateAndRestExpCappedAtMaxExpBonus", func(t *testing.T) {
+		h := &Handler{dataStore: ds}
+		p := &ZonePlayer{
+			Char: &database.Character{
+				ID: 301, Level: 30,
+			},
+			AbExpRate:        2500, // +250%
+			RestExpBonusRate: 1,    // +10% (RestExpRate=1100) -> total 3600 -> capped a MaxExpBonus=3000 (3x)
+		}
+		got := h.applyLevelDiffAndPlayerExpBonuses(p, 1000, 30)
+		if got != 3000 {
+			t.Fatalf("expected capped EXP=3000 (300%% MaxExpBonus), got %d", got)
+		}
+
+		// Sin exceso: +50% AbState + 10% RestExp = 1600 (1.6x)
+		p.AbExpRate = 500
+		got2 := h.applyLevelDiffAndPlayerExpBonuses(p, 1000, 30)
+		if got2 != 1600 {
+			t.Fatalf("expected EXP=1600 (160%%), got %d", got2)
+		}
+	})
+}

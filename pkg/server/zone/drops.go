@@ -227,19 +227,25 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 	mobInx := mob.InxName
 	mobHandle := mob.Handle
 	mobX, mobY := mob.X, mob.Y
+	mobLevel := mob.Level
 	monEXP := mob.Exp
 	expRange := mob.EXPRange
 	allCanLoot := mob.AllCanLoot
-	mobRank := mob.Rank
+	dmgSnap := make(map[int]uint64, len(mob.DamageContrib))
+	for cid, d := range mob.DamageContrib {
+		if cid > 0 && d > 0 {
+			dmgSnap[cid] = uint64(d)
+		}
+	}
 	mob.mu.RUnlock()
 
 	if expRange <= 0 {
 		expRange = 1500
 	}
 
-	// 1. Distribución de EXP (Solo / Party / Raid) y Fama
-	if killer != nil && killer.Char != nil {
-		h.distributeMonsterExpAndFame(zMap, mobID, mobHandle, mobX, mobY, monEXP, expRange, mobRank, killer)
+	// 1. Distribución de EXP multi-atacante / Solo / Party / Raid (Zone.exe el_ExpDistribute @ 0x004828B0)
+	if monEXP > 0 && (killer != nil || len(dmgSnap) > 0) {
+		h.distributeMonsterExp(zMap, mobID, mobHandle, mobX, mobY, mobLevel, monEXP, expRange, dmgSnap, killer)
 	}
 
 	// 2. Generación de Drops (Cen, Items, Cartas) + AutoPick + GameLog Tipo 6
@@ -298,123 +304,255 @@ func (h *Handler) findPlayerInMapByCharID(zMap *ZoneMap, charID int) *ZonePlayer
 	return nil
 }
 
-// distributeMonsterExpAndFame distribuye experiencia individual, en Party o en Raid aplicando RestExp y Fame.
-func (h *Handler) distributeMonsterExpAndFame(zMap *ZoneMap, mobID, mobHandle uint16, mobX, mobY int32, monEXP uint32, expRange int, mobRank uint8, killer *ZonePlayer) {
-	if killer == nil || killer.Char == nil {
-		return
-	}
+type expAttackerGroup struct {
+	partyNo int
+	dmg     uint64
+	members []*ZonePlayer
+}
 
-	recipients := []*ZonePlayer{killer}
-	if h.charRepo != nil {
-		if partyNo, _, _, err := h.charRepo.GetPartyByChar(killer.Char.ID); err == nil && partyNo > 0 {
-			if members, err := h.charRepo.GetPartyMembers(partyNo); err == nil && len(members) > 0 {
-				var inRange []*ZonePlayer
-				seen := make(map[int]bool)
-				for _, m := range members {
-					if m == nil || seen[m.CharNo] {
-						continue
-					}
-					p := h.findPlayerInMapByCharID(zMap, m.CharNo)
-					if p == nil || p.Char == nil || p.State == 3 {
-						continue
-					}
-					px, py := p.GetPosition()
-					if math.Hypot(float64(px-int(mobX)), float64(py-int(mobY))) <= float64(expRange) {
-						inRange = append(inRange, p)
-						seen[m.CharNo] = true
-					}
-				}
-				if len(inRange) > 0 {
-					recipients = inRange
-				}
-			}
+// resolvePartyMembersInRange devuelve los miembros vivos de una party en zMap dentro de expRange del mob.
+func (h *Handler) resolvePartyMembersInRange(zMap *ZoneMap, partyNo int, mobX, mobY int32, expRange int) []*ZonePlayer {
+	if h.charRepo == nil || partyNo <= 0 {
+		return nil
+	}
+	members, err := h.charRepo.GetPartyMembers(partyNo)
+	if err != nil || len(members) == 0 {
+		return nil
+	}
+	var inRange []*ZonePlayer
+	seen := make(map[int]bool, len(members))
+	for _, m := range members {
+		if m == nil || seen[m.CharNo] {
+			continue
+		}
+		p := h.findPlayerInMapByCharID(zMap, m.CharNo)
+		if p == nil || p.Char == nil || p.State == 3 {
+			continue
+		}
+		px, py := p.GetPosition()
+		if math.Hypot(float64(px-int(mobX)), float64(py-int(mobY))) <= float64(expRange) {
+			inRange = append(inRange, p)
+			seen[m.CharNo] = true
 		}
 	}
+	return inRange
+}
 
+// distributeMonsterExp replica HitMeList::EnemyList::el_ExpDistribute (0x004828B0 -> 0x00483360),
+// GroupExpDistribute::NearFriendInformationSummary (0x00482500 - 0x004826B0) y la curva
+// ExpRecalculation.json byLevelDiff (0x00481810).
+func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, mobX, mobY int32, mobLevel uint8, monEXP uint32, expRange int, dmgSnap map[int]uint64, killer *ZonePlayer) {
 	if monEXP == 0 {
 		return
 	}
 
-	var maxLv uint8
-	for _, p := range recipients {
-		if p.Char.Level > maxLv {
-			maxLv = p.Char.Level
+	// 1. Agrupar contribuciones de daño por entidad (solo o party) dentro de expRange
+	groupsByKey := make(map[int]*expAttackerGroup)
+	var orderedGroups []*expAttackerGroup
+	var totalDmg uint64
+
+	addContributor := func(p *ZonePlayer, dmg uint64) {
+		if p == nil || p.Char == nil || p.State == 3 || dmg == 0 {
+			return
 		}
+		px, py := p.GetPosition()
+		if math.Hypot(float64(px-int(mobX)), float64(py-int(mobY))) > float64(expRange) {
+			return
+		}
+		partyNo := 0
+		if h.charRepo != nil {
+			if pno, _, _, err := h.charRepo.GetPartyByChar(p.Char.ID); err == nil && pno > 0 {
+				partyNo = pno
+			}
+		}
+		key := -p.Char.ID
+		if partyNo > 0 {
+			key = partyNo
+		}
+		grp, exists := groupsByKey[key]
+		if !exists {
+			var members []*ZonePlayer
+			if partyNo > 0 {
+				members = h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
+			}
+			if len(members) == 0 {
+				members = []*ZonePlayer{p}
+			}
+			grp = &expAttackerGroup{
+				partyNo: partyNo,
+				members: members,
+			}
+			groupsByKey[key] = grp
+			orderedGroups = append(orderedGroups, grp)
+		}
+		grp.dmg += dmg
+		totalDmg += dmg
 	}
 
-	nMembers := len(recipients)
+	for cid, d := range dmgSnap {
+		if p := h.findPlayerInMapByCharID(zMap, cid); p != nil {
+			addContributor(p, d)
+		}
+	}
+	// Fallback cuando el mob muere sin daño registrado en DamageContrib (ej. kill directo/test)
+	if len(orderedGroups) == 0 && killer != nil && killer.Char != nil && killer.State != 3 {
+		partyNo := 0
+		if h.charRepo != nil {
+			if pno, _, _, err := h.charRepo.GetPartyByChar(killer.Char.ID); err == nil && pno > 0 {
+				partyNo = pno
+			}
+		}
+		var members []*ZonePlayer
+		if partyNo > 0 {
+			members = h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
+		}
+		if len(members) == 0 {
+			members = []*ZonePlayer{killer}
+		}
+		orderedGroups = append(orderedGroups, &expAttackerGroup{
+			partyNo: partyNo,
+			dmg:     1,
+			members: members,
+		})
+		totalDmg = 1
+	}
+	if len(orderedGroups) == 0 || totalDmg == 0 {
+		return
+	}
+
 	partyTables := getPartyBonusTables(h.dataStore)
-	memberRatio := 1000
-	if nMembers > 1 {
+
+	for _, grp := range orderedGroups {
+		groupExp := (uint64(monEXP) * grp.dmg) / totalDmg
+		if groupExp == 0 {
+			continue
+		}
+		nMembers := len(grp.members)
+		if nMembers == 1 {
+			p := grp.members[0]
+			share := h.applyLevelDiffAndPlayerExpBonuses(p, groupExp, mobLevel)
+			if share > 0 {
+				h.AddPlayerExpAndCheckLevelUp(p, share, mobID, mobHandle, mobX, mobY, zMap.MapID)
+			}
+			continue
+		}
+
+		// Party / Raid: NearFriendInformationSummary (Zone.exe 0x00482500 - 0x004826B0)
+		// 1. nfis_TopLevelFind
+		var topLv uint8
+		for _, p := range grp.members {
+			if p.Char.Level > topLv {
+				topLv = p.Char.Level
+			}
+		}
+
+		// 2. nfis_BonusCheck (0x00482500): sumBase = Σ(lv+5)^2, sumBonus = Σ(lv^2) para (topLv - lv) <= 20
+		var sumBase, sumBonus uint64
+		for _, p := range grp.members {
+			lv := uint64(p.Char.Level)
+			sumBase += (lv + 5) * (lv + 5)
+			if int(topLv)-int(p.Char.Level) <= 20 {
+				sumBonus += lv * lv
+			}
+		}
+		if sumBase == 0 {
+			continue
+		}
+
+		// 3. Ratio de bonus por cantidad de miembros (acotado a MaxMemK, sin extrapolación lineal)
+		memberRatio := 1000
 		if partyTables != nil {
 			if r, ok := partyTables.ByMember[nMembers]; ok {
 				memberRatio = r
 			} else if nMembers > partyTables.MaxMemK && partyTables.MaxMemK > 0 {
-				// Soporta grupos tipo Raid (>5 miembros) escalando desde la última entrada SHN
-				memberRatio = partyTables.ByMember[partyTables.MaxMemK] + (nMembers-partyTables.MaxMemK)*100
+				memberRatio = partyTables.ByMember[partyTables.MaxMemK]
 			}
 		} else if h.dataStore != nil && h.dataStore.CombatStore != nil {
 			memberRatio = h.dataStore.CombatStore.GetPartyExpBonus(nMembers)
 		}
-	}
 
-	totalPartyExp := (uint64(monEXP) * uint64(memberRatio)) / 1000
-	if totalPartyExp == 0 {
-		totalPartyExp = uint64(monEXP)
-	}
-
-	for _, p := range recipients {
-		share := totalPartyExp / uint64(nMembers)
-		if nMembers > 1 && partyTables != nil {
-			diff := int(maxLv) - int(p.Char.Level)
-			if diff < 0 {
-				diff = -diff
-			}
-			diffRatio := 1000
-			if r, ok := partyTables.ByLvDiff[diff]; ok {
-				diffRatio = r
-			} else if diff > partyTables.MaxDiffK && partyTables.MaxDiffK > 0 {
-				diffRatio = partyTables.ByLvDiff[partyTables.MaxDiffK]
-			}
-			share = (share * uint64(diffRatio)) / 1000
-			if lim, ok := partyTables.MaxLvLim[p.Char.Level]; ok && lim > 0 && share > lim {
-				share = lim
-			}
-		}
-		if share == 0 {
-			share = 1
+		var bonusPool uint64
+		if memberRatio > 1000 {
+			bonusPool = (groupExp * uint64(memberRatio-1000)) / 1000
 		}
 
-		// Aplicar RestExp desde Common.json + tRestExp
-		share = h.applyRestExpBonus(p, share)
-
-		h.AddPlayerExpAndCheckLevelUp(p, share, mobID, mobHandle, mobX, mobY, zMap.MapID)
-
-		// Otorgar fama al matar jefes/héroes (Rank >= 4)
-		if mobRank >= 4 && h.charRepo != nil {
-			fameGain := int(mobRank) * 2
-			beforeFame := p.Char.TCharacterState.Fame
-			if err := h.charRepo.AddCharFame(p.Char.ID, fameGain); err == nil {
-				if p.Char.TCharacterState.Fame == beforeFame {
-					p.Char.TCharacterState.Fame += fameGain
+		for _, p := range grp.members {
+			lv := uint64(p.Char.Level)
+			// nfis_ExpBase (0x004825A0): floor(groupExp * (lv+5)^2 / sumBase)
+			share := (groupExp * (lv + 5) * (lv + 5)) / sumBase
+			// nfis_ExpBonus (0x00482620): floor(bonusPool * lv^2 / sumBonus) si topLv - lv <= 20
+			if int(topLv)-int(p.Char.Level) <= 20 && sumBonus > 0 && bonusPool > 0 {
+				share += (bonusPool * lv * lv) / sumBonus
+			}
+			// nfis_ExpLimitCut (0x00482560): PartyBonusLimit.shn
+			if partyTables != nil {
+				if lim, ok := partyTables.MaxLvLim[p.Char.Level]; ok && lim > 0 && share > lim {
+					share = lim
 				}
-				if p.Client != nil {
-					famePkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_FAMECHANGE_CMD)
-					famePkt.WriteUint32(uint32(p.Char.TCharacterState.Fame))
-					_ = p.Client.SendPacket(famePkt)
-				}
+			}
+
+			share = h.applyLevelDiffAndPlayerExpBonuses(p, share, mobLevel)
+			if share > 0 {
+				h.AddPlayerExpAndCheckLevelUp(p, share, mobID, mobHandle, mobX, mobY, zMap.MapID)
 			}
 		}
 	}
 }
 
-func (h *Handler) applyRestExpBonus(p *ZonePlayer, baseExp uint64) uint64 {
+// applyLevelDiffAndPlayerExpBonuses aplica la curva oficial ExpRecalculation.json byLevelDiff (0x00481810)
+// y los multiplicadores de EXP del jugador (AbState SAA_EXPRATE + RestExp) acotados a Common.MaxExpBonus.
+func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint64, mobLevel uint8) uint64 {
+	if p == nil || p.Char == nil || baseExp == 0 {
+		return 0
+	}
+
+	// 1. Curva por diferencia de nivel (playerLevel - mobLevel)
+	exp := baseExp
+	if h.dataStore != nil && h.dataStore.CombatStore != nil {
+		diff := int(p.Char.Level) - int(mobLevel)
+		lvRate := h.dataStore.CombatStore.GetLevelDiffExpRate(diff)
+		if lvRate <= 0 {
+			return 0
+		}
+		exp = (exp * uint64(lvRate)) / 1000
+		if exp == 0 {
+			exp = 1
+		}
+	}
+
+	// 2. Multiplicadores de jugador: AbState (SAA_EXPRATE) + RestExp, acotados a Common.MaxExpBonus (3000 = 300%)
+	bonusRate := 1000
+	if p.AbExpRate > 0 {
+		bonusRate += p.AbExpRate
+	}
+	if restAdd := h.getRestExpAddRate(p); restAdd > 0 {
+		bonusRate += restAdd
+	}
+	maxBonus := 3000
+	if h.dataStore != nil && h.dataStore.CombatStore != nil {
+		if mb := h.dataStore.CombatStore.Common().MaxExpBonus; mb > 0 {
+			maxBonus = mb
+		}
+	}
+	if bonusRate > maxBonus {
+		bonusRate = maxBonus
+	}
+	if bonusRate != 1000 {
+		exp = (exp * uint64(bonusRate)) / 1000
+		if exp == 0 {
+			exp = 1
+		}
+	}
+	return exp
+}
+
+func (h *Handler) getRestExpAddRate(p *ZonePlayer) int {
 	if h.dataStore == nil || h.dataStore.CombatStore == nil || p == nil || p.Char == nil {
-		return baseExp
+		return 0
 	}
 	common := h.dataStore.CombatStore.Common()
 	if common.RestExpRate <= 1000 {
-		return baseExp
+		return 0
 	}
 
 	hasRestBonus := p.RestExpBonusRate > 0
@@ -430,9 +568,17 @@ func (h *Handler) applyRestExpBonus(p *ZonePlayer, baseExp uint64) uint64 {
 		}
 	}
 	if !hasRestBonus {
+		return 0
+	}
+	return common.RestExpRate - 1000
+}
+
+func (h *Handler) applyRestExpBonus(p *ZonePlayer, baseExp uint64) uint64 {
+	add := h.getRestExpAddRate(p)
+	if add <= 0 {
 		return baseExp
 	}
-	boosted := (baseExp * uint64(common.RestExpRate)) / 1000
+	boosted := (baseExp * uint64(1000+add)) / 1000
 	if boosted <= baseExp {
 		return baseExp
 	}

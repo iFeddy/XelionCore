@@ -316,6 +316,36 @@ func (s *Store) GetPartyExpBonus(memberCount int) int {
 	return 1000
 }
 
+// GetLevelDiffExpRate returns the experience multiplier (1000 = 100%) for diff = playerLevel - mobLevel
+// using the official ExpRecalculation.json byLevelDiff curve (Zone.exe @ 0x00481810).
+func (s *Store) GetLevelDiffExpRate(diff int) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	records := s.expRecalculation.ByLevelDiff
+	if len(records) == 0 {
+		return 1000
+	}
+	if diff <= records[0].LevelDiff {
+		return records[0].BonusRate
+	}
+	last := records[len(records)-1]
+	if diff >= last.LevelDiff {
+		return last.BonusRate
+	}
+	for i := 0; i < len(records); i++ {
+		if records[i].LevelDiff == diff {
+			return records[i].BonusRate
+		}
+		if i < len(records)-1 && diff > records[i].LevelDiff && diff < records[i+1].LevelDiff {
+			d0, r0 := records[i].LevelDiff, records[i].BonusRate
+			d1, r1 := records[i+1].LevelDiff, records[i+1].BonusRate
+			return r0 + (r1-r0)*(diff-d0)/(d1-d0)
+		}
+	}
+	return 1000
+}
+
 // GetAngleDamageRate returns the damage multiplier based on attack angle (interpolated between thresholds).
 func (s *Store) GetAngleDamageRate(isMonster bool, angle int) int {
 	s.mu.RLock()

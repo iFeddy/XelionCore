@@ -394,6 +394,7 @@ func TestFase13_DeathExpPartyRaidDropsAutoPickAndAnnounce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SpawnMonsterByInx err: %v", err)
 	}
+	mob.Level = 1  // Alineado con el killer Lv 1 para evaluar ganancia oficial de EXP sin penalización -30
 	mob.Exp = 5000 // Suficiente para subir de nivel desde Lv 1 (NextExp ~ 10)
 	mob.CurHP = 20
 
