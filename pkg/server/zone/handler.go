@@ -1128,16 +1128,21 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	sendItemBox(15, itemsByBox[15], true)
 
 	// 15. 0x1049 - PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD (Siempre, wire len = 8, payload = 6)
-	var titles []*database.CharacterTitleData
+	var unlockedTitles []*database.CharacterTitleData
 	if h.charRepo != nil && p.Char != nil {
-		titles, _ = h.charRepo.GetCharacterTitles(p.Char.ID)
+		allTitles, _ := h.charRepo.GetCharacterTitles(p.Char.ID)
+		for _, t := range allTitles {
+			if t != nil && t.ElementNo != TitleElementLocked {
+				unlockedTitles = append(unlockedTitles, t)
+			}
+		}
 	}
 	titlesPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD)
-	titlesPkt.WriteByte(p.CurrentTitleType)    // CurrentTitle
-	titlesPkt.WriteByte(p.CurrentTitleElement) // CurrentTitleElement
-	titlesPkt.WriteUint16(p.CurrentTitleMobID) // CurrentTitleMobID
-	titlesPkt.WriteUint16(uint16(len(titles))) // NumOfTitle
-	for _, t := range titles {
+	titlesPkt.WriteByte(p.CurrentTitleType)           // CurrentTitle
+	titlesPkt.WriteByte(p.CurrentTitleElement)        // CurrentTitleElement
+	titlesPkt.WriteUint16(p.CurrentTitleMobID)        // CurrentTitleMobID
+	titlesPkt.WriteUint16(uint16(len(unlockedTitles))) // NumOfTitle
+	for _, t := range unlockedTitles {
 		titlesPkt.WriteByte(byte(t.TitleType))
 		titlesPkt.WriteByte(t.ElementNo)
 	}

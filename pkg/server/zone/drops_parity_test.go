@@ -351,3 +351,82 @@ func TestDropsParity_Block2_DropRateForcedUpgradeLootModesAndCenSplit(t *testing
 		}
 	})
 }
+
+func TestTitlesParity_CTKillMobAndLevelUp(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	repo := database.NewMemoryCharacterRepository()
+	h := &Handler{dataStore: ds, charRepo: repo}
+
+	// 1. Matar un Slime Lv 1 siendo jugador Lv 1 solo avanza Type 11 (Monster Hunter) con ElementNo=0xFF sin falsos desbloqueos
+	p1 := &ZonePlayer{
+		MapObjectID: 601,
+		Char: &database.Character{
+			ID: 601, Name: "SlimeTester", Level: 1, TCharacter: database.TCharacter{Class: 1},
+		},
+	}
+	slime := &ZoneMonster{Handle: 7001, MobID: 1, InxName: "Slime", Level: 1}
+	h.OnMonsterKilledTitles(p1, slime)
+
+	titles, err := repo.GetCharacterTitles(601)
+	if err != nil {
+		t.Fatalf("GetCharacterTitles: %v", err)
+	}
+	if len(titles) != 1 || titles[0].TitleType != int16(TitleTypeKillMob) {
+		t.Fatalf("expected ONLY Type 11 (Monster Hunter) tracked on Slime kill, got %+v", titles)
+	}
+	if titles[0].ElementValue != 1 || titles[0].ElementNo != TitleElementLocked {
+		t.Fatalf("expected ElementValue=1 ElementNo=0xFF (not unlocked yet, Value0=1000), got val=%d elem=%d",
+			titles[0].ElementValue, titles[0].ElementNo)
+	}
+
+	// 2. Jugador Lv 12 matando Slime Lv 1 (mob.Level+10=11 < 12) NO debe sumar a Type 11 (Zone.exe @ 0x005CBEE7)
+	pHigh := &ZonePlayer{
+		MapObjectID: 602,
+		Char: &database.Character{
+			ID: 602, Name: "HighTester", Level: 12, TCharacter: database.TCharacter{Class: 1},
+		},
+	}
+	h.OnMonsterKilledTitles(pHigh, slime)
+	highTitles, _ := repo.GetCharacterTitles(602)
+	if len(highTitles) != 0 {
+		t.Fatalf("expected no title progress when mob.Level+10 < player.Level, got %+v", highTitles)
+	}
+
+	// 3. Alcanzar Value0=1000 en Type 11 desbloquea Stage 0 (ElementNo=0) y otorga Fame0=10
+	h.UnlockOrAdvanceTitle(p1, TitleTypeKillMob, 999, false)
+	titles, _ = repo.GetCharacterTitles(601)
+	foundStage0 := false
+	for _, tt := range titles {
+		if tt.TitleType == int16(TitleTypeKillMob) && tt.ElementNo == 0 && tt.ElementValue == 1000 {
+			foundStage0 = true
+		}
+	}
+	if !foundStage0 {
+		t.Fatalf("expected Type 11 Stage 0 unlocked at 1000 kills, got %+v", titles)
+	}
+	if p1.Char.TCharacterState.Fame != 10 {
+		t.Fatalf("expected Fame0=10 on Type 11 Stage 0 unlock, got %d", p1.Char.TCharacterState.Fame)
+	}
+
+	// 4. CT_LevelUp para Fighter Lv 10 solo avanza Type 45 (Apprentice Fighter), nunca Type 118 (Silver Medalist)
+	p1.Char.Level = 10
+	h.OnPlayerLevelUpTitles(p1)
+	titles, _ = repo.GetCharacterTitles(601)
+	foundFighter := false
+	for _, tt := range titles {
+		if tt.TitleType == 118 || tt.TitleType == 46 || tt.TitleType == 47 || tt.TitleType == 48 {
+			t.Fatalf("unexpected non-Fighter level title Type %d unlocked", tt.TitleType)
+		}
+		if tt.TitleType == int16(TitleTypeLevelFighter) && tt.ElementNo == 0 {
+			foundFighter = true
+		}
+	}
+	if !foundFighter {
+		t.Fatalf("expected Fighter level title Type 45 Stage 0 unlocked at Lv 10, got %+v", titles)
+	}
+}
