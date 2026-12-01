@@ -34,7 +34,7 @@ var mobSHNInventory = []mobSHNSpec{
 	{10, "MobSpecies.shn", "MobSpecies.shn", 3386, 5, 136, false},
 	{11, "MobResist.shn", "MobResist.shn", 37, 11, 54, false},
 	{12, "MobAbStateDropSetting.shn", "MobAbStateDropSetting.shn", 6, 4, 73, false},
-	{13, "MobKillLog.shn", "MobKillLog.shn", 33, 1, 6, false},
+	{13, "MobKillLog.shn", "MobKillLog.shn", 26, 1, 6, false},
 	{14, "MobLifeTime.shn", "MobLifeTime.shn", 47, 2, 36, false},
 	{15, "MobRegenAni.shn", "MobRegenAni.shn", 3, 4, 69, false},
 	{16, "NpcSchedule.shn", "NpcSchedule.shn", 0, 9, 44, false},
@@ -262,15 +262,18 @@ func TestMobSHNParity_Fase1(t *testing.T) {
 			}
 		}
 
-		// MobKillLog.MobID -> MobInfo.ID (auditar)
+		// MobKillLog.MobID -> MobInfo.ID (estricto 0 huérfanos)
 		mklOrphans := 0
-		for _, r := range loaded["MobKillLog.shn"].Rows {
+		for i, r := range loaded["MobKillLog.shn"].Rows {
 			mobID := r.GetUint32("MobID")
 			if _, ok := miByID[mobID]; !ok {
+				t.Errorf("MobKillLog row %d: orphan MobID=%d not in MobInfo.ID", i, mobID)
 				mklOrphans++
 			}
 		}
-		t.Logf("FK audit MobKillLog.MobID -> MobInfo.ID: rows=%d orphans=%d", len(loaded["MobKillLog.shn"].Rows), mklOrphans)
+		if mklOrphans != 0 {
+			t.Errorf("MobKillLog.MobID -> MobInfo.ID: expected 0 orphans, got %d", mklOrphans)
+		}
 	})
 
 	// 5. Paridad Cliente: los 9 SHNs de cliente idénticos en AstraClient/ressystem/
