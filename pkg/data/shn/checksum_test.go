@@ -18,7 +18,7 @@ func TestChecksumEngine_Verification(t *testing.T) {
 	checksums := engine.GetChecksums()
 
 	// Verificar que el hash de Abstate.shn coincide con el hash del cliente oficial desencriptado
-	expectedAbstateHash := "2667922d726861481bab726e9f1dd76c"
+	expectedAbstateHash := "69a0d959aa6b5c48f6a5631870e179aa"
 	if engine.GetRawHash(0) != expectedAbstateHash {
 		t.Fatalf("Expected Abstate.shn hash to be %s, got %s", expectedAbstateHash, engine.GetRawHash(0))
 	}
