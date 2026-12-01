@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand"
 	"strings"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/blockinfo"
 	"github.com/iFeddy/XelionCore/pkg/data/mobregen"
@@ -44,6 +45,37 @@ type MobKillAbleEntry struct {
 	Cheat      bool
 	Mob        bool
 	User       bool
+}
+
+// MobResistEntry representa una fila oficial de MobResist.shn (sizeof=52 en Zone.pdb).
+type MobResistEntry struct {
+	InxName      string
+	ResDot       uint16
+	ResStun      uint16
+	ResMoveSpeed uint16
+	ResFear      uint16
+	ResBinding   uint16
+	ResReverse   uint16
+	ResMesmerize uint16
+	ResSeverBone uint16
+	ResKnockBack uint16
+	ResTBMinus   uint16
+}
+
+// MobAbStateDropEntry representa una fila oficial de MobAbStateDropSetting.shn (sizeof=71 en Zone.pdb).
+type MobAbStateDropEntry struct {
+	MobInx     string
+	ABStateInx string
+	DropType   int // 0 = Count de AbStates activos, 1 = Strength/Stack
+	MaxCount   uint8
+}
+
+// MobRegenAniEntry representa una fila oficial de MobRegenAni.shn (sizeof=67 en Zone.pdb).
+type MobRegenAniEntry struct {
+	MobIDX          string
+	RegenTimeMs     uint16
+	GroupAbStateIDX string
+	IsAggro         bool
 }
 
 // MobTemplate unifica la definición oficial de un monstruo desde MobInfo.shn,
@@ -123,7 +155,12 @@ type MobTemplate struct {
 	StaStrength       int
 	StaRate           int
 	Weapons           []MobWeaponEntry
+	SpeciesID         uint16
+	SpeciesMembers    []string // MobSpecies.shn (FamilyMobManagement)
 	SpeciesParent     string
+	Resist            *MobResistEntry   // MobResist.shn via ResIndex
+	LifeTimeSec       uint16            // MobLifeTime.shn (segundos)
+	RegenAni          *MobRegenAniEntry // MobRegenAni.shn
 	IsKillable        bool
 	IsKillableByMob   bool
 	IsKillableByCheat bool
@@ -170,25 +207,35 @@ type MobConditionEntry struct {
 
 // MobCatalog indexa en memoria todas las tablas .shn de monstruos y habilidades de ataque.
 type MobCatalog struct {
-	ByID         map[uint16]*MobTemplate
-	ByInx        map[string]*MobTemplate
-	KillAnnounce map[uint16]uint32 // MobID -> TextIndex
-	AutoActions  map[string][]MobAutoActionEntry
-	Conditions   map[string][]MobConditionEntry
-	SkillsByInx  map[string]*MobSkillDef
-	SkillsByID   map[uint16]*MobSkillDef
+	ByID                map[uint16]*MobTemplate
+	ByInx               map[string]*MobTemplate
+	KillAnnounce        map[uint16]uint32 // MobID -> TextIndex
+	KillLog             map[uint16]bool   // MobKillLog.shn whitelist de MobID
+	AutoActions         map[string][]MobAutoActionEntry
+	Conditions          map[string][]MobConditionEntry
+	Resists             map[string]*MobResistEntry     // MobResist.shn InxName(lower) -> entry
+	AbStateDropSettings map[string][]MobAbStateDropEntry // MobAbStateDropSetting.shn MobInx(lower) -> entries
+	LifeTimes           map[string]uint16              // MobLifeTime.shn MobIndex(lower) -> segundos
+	RegenAnis           map[string]*MobRegenAniEntry   // MobRegenAni.shn MobIDX(lower) -> entry
+	SkillsByInx         map[string]*MobSkillDef
+	SkillsByID          map[uint16]*MobSkillDef
 }
 
 // BuildMobCatalog construye el índice completo de monstruos a partir de DataStore.
 func BuildMobCatalog(ds *DataStore) *MobCatalog {
 	cat := &MobCatalog{
-		ByID:         make(map[uint16]*MobTemplate),
-		ByInx:        make(map[string]*MobTemplate),
-		KillAnnounce: make(map[uint16]uint32),
-		AutoActions:  make(map[string][]MobAutoActionEntry),
-		Conditions:   make(map[string][]MobConditionEntry),
-		SkillsByInx:  make(map[string]*MobSkillDef),
-		SkillsByID:   make(map[uint16]*MobSkillDef),
+		ByID:                make(map[uint16]*MobTemplate),
+		ByInx:               make(map[string]*MobTemplate),
+		KillAnnounce:        make(map[uint16]uint32),
+		KillLog:             make(map[uint16]bool),
+		AutoActions:         make(map[string][]MobAutoActionEntry),
+		Conditions:          make(map[string][]MobConditionEntry),
+		Resists:             make(map[string]*MobResistEntry),
+		AbStateDropSettings: make(map[string][]MobAbStateDropEntry),
+		LifeTimes:           make(map[string]uint16),
+		RegenAnis:           make(map[string]*MobRegenAniEntry),
+		SkillsByInx:         make(map[string]*MobSkillDef),
+		SkillsByID:          make(map[uint16]*MobSkillDef),
 	}
 	if ds == nil {
 		return cat
@@ -445,6 +492,129 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 				MCValueMin: row.GetInt("MC_ValueMin"),
 				MCValueMax: row.GetInt("MC_ValueMax"),
 			})
+		}
+	}
+
+	// 7b. MobSpecies.shn (Zone.exe MobDataBoxIndex.species -> FamilyMobManagement)
+	if f := ds.GetSHN("MobSpecies"); f != nil {
+		for _, row := range f.Rows {
+			speciesID := row.GetUint16("ID")
+			mobName := strings.TrimSpace(row.GetStringAt(1))
+			if mobName == "" || mobName == "-" {
+				continue
+			}
+			t := cat.ByInx[strings.ToLower(mobName)]
+			if t == nil {
+				continue
+			}
+			t.SpeciesID = speciesID
+			var members []string
+			for c := 2; c < row.ColumnCount(); c++ {
+				mName := strings.TrimSpace(row.GetStringAt(c))
+				if mName != "" && mName != "-" {
+					members = append(members, strings.ToLower(mName))
+				}
+			}
+			t.SpeciesMembers = members
+			if len(members) > 0 {
+				t.SpeciesParent = members[0]
+			}
+		}
+	}
+
+	// 7c. MobResist.shn (Zone.exe MobResistTable @ 0x00644E80 -> MobInfoServer.ResIndex)
+	if f := ds.GetSHN("MobResist"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.TrimSpace(row.GetString("InxName"))
+			if inx == "" || inx == "-" {
+				continue
+			}
+			entry := &MobResistEntry{
+				InxName:      inx,
+				ResDot:       row.GetUint16("ResDot"),
+				ResStun:      row.GetUint16("ResStun"),
+				ResMoveSpeed: row.GetUint16("ResMoveSpeed"),
+				ResFear:      row.GetUint16("ResFear"),
+				ResBinding:   row.GetUint16("ResBinding"),
+				ResReverse:   row.GetUint16("ResReverse"),
+				ResMesmerize: row.GetUint16("ResMesmerize"),
+				ResSeverBone: row.GetUint16("ResSeverBone"),
+				ResKnockBack: row.GetUint16("ResKnockBack"),
+				ResTBMinus:   row.GetUint16("ResTBMinus"),
+			}
+			cat.Resists[strings.ToLower(inx)] = entry
+		}
+		for _, t := range cat.ByID {
+			if t.ResIndex != "" && t.ResIndex != "-" {
+				t.Resist = cat.Resists[strings.ToLower(t.ResIndex)]
+			}
+		}
+	}
+
+	// 7d. MobAbStateDropSetting.shn (Zone.exe BossFieldContent::ListOfMobStateCheckAtDead @ 0x005D5970)
+	if f := ds.GetSHN("MobAbStateDropSetting"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.ToLower(strings.TrimSpace(row.GetString("MobInx")))
+			abInx := strings.TrimSpace(row.GetString("ABStateInx"))
+			if inx == "" || abInx == "" || abInx == "-" {
+				continue
+			}
+			cat.AbStateDropSettings[inx] = append(cat.AbStateDropSettings[inx], MobAbStateDropEntry{
+				MobInx:     inx,
+				ABStateInx: abInx,
+				DropType:   row.GetInt("DropType"),
+				MaxCount:   row.GetByte("MaxCount"),
+			})
+		}
+	}
+
+	// 7e. MobKillLog.shn (Zone.exe MobDataBoxIndex.p_mobkilllog -> AxialListMobKillLog @ 0x00429590)
+	if f := ds.GetSHN("MobKillLog"); f != nil {
+		for _, row := range f.Rows {
+			mobID := uint16(row.GetUint32("MobID"))
+			if mobID > 0 {
+				cat.KillLog[mobID] = true
+			}
+		}
+	}
+
+	// 7f. MobLifeTime.shn (Zone.exe MobDataBoxIndex.p_MobLifeTime -> so_mob_SetLifeTime @ 0x0055E5B0)
+	if f := ds.GetSHN("MobLifeTime"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.ToLower(strings.TrimSpace(row.GetString("MobIndex")))
+			lt := row.GetUint16("LifeTime")
+			if inx == "" || lt == 0 {
+				continue
+			}
+			cat.LifeTimes[inx] = lt
+			if t := cat.ByInx[inx]; t != nil {
+				t.LifeTimeSec = lt
+			}
+		}
+	}
+
+	// 7g. MobRegenAni.shn (Zone.exe MobDataBoxIndex.pRegenAni -> sm_DuringRegen @ 0x0055E760)
+	if f := ds.GetSHN("MobRegenAni"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.TrimSpace(row.GetString("MobIDX"))
+			if inx == "" || inx == "-" {
+				continue
+			}
+			grp := strings.TrimSpace(row.GetString("GroupAbStateIDX"))
+			if grp == "-" {
+				grp = ""
+			}
+			entry := &MobRegenAniEntry{
+				MobIDX:          inx,
+				RegenTimeMs:     row.GetUint16("RegenTime"),
+				GroupAbStateIDX: grp,
+				IsAggro:         row.GetByte("IsAggro") != 0,
+			}
+			low := strings.ToLower(inx)
+			cat.RegenAnis[low] = entry
+			if t := cat.ByInx[low]; t != nil {
+				t.RegenAni = entry
+			}
 		}
 	}
 
@@ -813,6 +983,16 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.AtkHPRcv = tmpl.AtkHPRcv
 	mob.DmgByHealMin = tmpl.DmgByHealMin
 	mob.DmgByHealMax = tmpl.DmgByHealMax
+	mob.Resist = tmpl.Resist
+	if tmpl.LifeTimeSec > 0 {
+		mob.LifeExpireAt = time.Now().Add(time.Duration(tmpl.LifeTimeSec) * time.Second)
+	}
+	if tmpl.RegenAni != nil && tmpl.RegenAni.RegenTimeMs > 0 {
+		mob.RegenAniUntil = time.Now().Add(time.Duration(tmpl.RegenAni.RegenTimeMs) * time.Millisecond)
+		mob.RegenAniComplete = false
+	} else {
+		mob.RegenAniComplete = true
+	}
 	mob.Rank = tmpl.Rank
 	mob.GradeType = tmpl.GradeType
 	mob.MobType = tmpl.MobType

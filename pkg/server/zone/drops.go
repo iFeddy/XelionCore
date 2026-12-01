@@ -251,10 +251,22 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 	}
 	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, allCanLoot, ownerCharID, killer)
 
-	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458)
+	// 2b. MobAbStateDropSetting.shn (Zone.exe BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck @ 0x005D3880)
+	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
+		if bonusDrops := mob.EvalAbStateDropBonus(h.dataStore.MobCatalog); bonusDrops > 0 {
+			for i := 0; i < bonusDrops; i++ {
+				h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, allCanLoot, ownerCharID, killer)
+			}
+		}
+	}
+
+	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458) y MobKillLog.shn (Zone.exe AxialListMobKillLog @ 0x00429590)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
 		if textIdx, hasAnn := h.dataStore.MobCatalog.KillAnnounce[mobID]; hasAnn {
 			h.broadcastMobKillAnnounce(zMap, textIdx)
+		}
+		if h.dataStore.MobCatalog.KillLog[mobID] && h.gameLogDispatcher != nil {
+			h.gameLogDispatcher.EnqueueType8(7, ownerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
 		}
 	}
 

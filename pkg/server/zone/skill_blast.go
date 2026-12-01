@@ -570,8 +570,12 @@ func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, s
 		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
 			continue
 		}
-		abID, dur, _, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		abID, dur, abDef, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
 		if !ok {
+			continue
+		}
+		// Zone.exe ShineMob::so_AbnormalState_Resist (0x00416660): evaluar MobResist.shn por SubDispelIndex
+		if abDef != nil && mob.CheckAbStateResist(abDef.SubDispelIndex) {
 			continue
 		}
 		dur += extraDur

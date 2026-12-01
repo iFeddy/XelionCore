@@ -1422,6 +1422,24 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 			continue
 		}
 
+		// 1b. MobRegenAni.shn (Zone.exe ShineMob::sm_DuringRegen @ 0x0055E760):
+		// mientras la animación de respawn no finalizó, omitir IA/aggro salvo que IsAggro == true.
+		mob.mu.Lock()
+		regenDone := mob.RegenAniComplete
+		allowAggroDuringRegen := false
+		if !regenDone {
+			if mob.RegenAniUntil.IsZero() || !now.Before(mob.RegenAniUntil) {
+				mob.RegenAniComplete = true
+				regenDone = true
+			} else if mob.Template != nil && mob.Template.RegenAni != nil && mob.Template.RegenAni.IsAggro {
+				allowAggroDuringRegen = true
+			}
+		}
+		mob.mu.Unlock()
+		if !regenDone && !allowAggroDuringRegen {
+			continue
+		}
+
 		// 2. Hook opcional de AIScript Lua oficial
 		if aiScript != "" {
 			if m.RunMobBehaviorLua(mob, aiScript) {
@@ -1465,6 +1483,32 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 		mob.mu.Lock()
 		if mob.IsDead {
 			mob.mu.Unlock()
+			continue
+		}
+
+		// MobLifeTime.shn (Zone.exe ShineMob::so_mob_SetLifeTime @ 0x0055E5B0):
+		// TTL automático en segundos para mobs temporales/invocados.
+		if !mob.LifeExpireAt.IsZero() && !now.Before(mob.LifeExpireAt) {
+			mob.IsDead = true
+			mob.AIState = MobAIDead
+			mx, my := mob.X, mob.Y
+			handle := mob.Handle
+			mob.mu.Unlock()
+
+			if m.grid != nil {
+				m.grid.RemoveEntity(handle)
+			}
+			delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+			delPkt.WriteUint16(handle)
+			if m.grid != nil {
+				m.grid.BroadcastAOI(delPkt, int(mx), int(my), 0)
+			} else {
+				m.Broadcast(delPkt, 0)
+			}
+			m.mu.Lock()
+			delete(m.mobs, handle)
+			m.monstersDirty = true
+			m.mu.Unlock()
 			continue
 		}
 
@@ -1932,7 +1976,7 @@ func (m *ZoneMap) callFamilyHelp(caller *ZoneMonster, target *ZonePlayer, radius
 		ally.mu.RLock()
 		dead := ally.IsDead
 		busy := len(ally.Aggro) > 0
-		sameFamily := strings.EqualFold(ally.InxName, caller.InxName) || (ally.RaceType != 0 && ally.RaceType == caller.RaceType)
+		sameFamily := caller.IsSameSpecies(ally) || (ally.RaceType != 0 && ally.RaceType == caller.RaceType)
 		ax, ay := ally.X, ally.Y
 		ally.mu.RUnlock()
 

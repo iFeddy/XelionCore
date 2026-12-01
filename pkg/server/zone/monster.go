@@ -2,6 +2,7 @@ package zone
 
 import (
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,6 +138,10 @@ type ZoneMonster struct {
 	WeaponRateOverrides []uint16          // cMobWeaponRate (Zone.exe sm_scene_SetWeaponRate @ 0x0050E0C0)
 	WeaponCooldowns     map[int]time.Time // Cooldown por índice de MobWeapon.shn (so_mob_SelectWeapon @ 0x004AB90C)
 	CurWeaponIdx        int
+	Resist              *MobResistEntry // MobResist.shn (Zone.exe ShineMob+0x250D)
+	LifeExpireAt        time.Time       // MobLifeTime.shn (Zone.exe so_mob_SetLifeTime @ 0x0055E5B0)
+	RegenAniUntil       time.Time       // MobRegenAni.shn (Zone.exe sm_DuringRegen @ 0x0055E760)
+	RegenAniComplete    bool
 }
 
 // NewZoneMonster inicializa un monstruo con stats de combate compatibles con llamadas previas.
@@ -184,8 +189,118 @@ func NewZoneMonster(handle uint16, mobID uint16, name, mapID string, x, y int32,
 		IsKillableByUser:  true,
 		IsKillableByMob:   true,
 		IsKillableByCheat: true,
+		RegenAniComplete:  true,
 		AIState:           MobAIIdle,
 	}
+}
+
+// CheckAbStateResist replica ShineMob::so_AbnormalState_Resist (Zone.exe @ 0x00416660) y su
+// jump table en 0x004166F8 usando Abstate.SubDispelIndex (offset +0xF8) contra MobResist.shn (permille 0..1000).
+// Retorna true si el monstruo resiste el estado anormal.
+func (m *ZoneMonster) CheckAbStateResist(subDispelIndex int) bool {
+	if m == nil || m.Resist == nil || subDispelIndex <= 0 {
+		return false
+	}
+	var res uint16
+	switch subDispelIndex {
+	case 1:
+		res = m.Resist.ResStun
+	case 2:
+		res = m.Resist.ResMoveSpeed
+	case 3:
+		res = m.Resist.ResFear
+	case 4:
+		res = m.Resist.ResDot
+	case 7:
+		res = m.Resist.ResReverse
+	case 8:
+		res = m.Resist.ResBinding
+	case 9:
+		res = m.Resist.ResMesmerize
+	case 10:
+		res = m.Resist.ResSeverBone
+	case 11:
+		res = m.Resist.ResKnockBack
+	case 12:
+		res = m.Resist.ResTBMinus
+	default:
+		return false
+	}
+	if res == 0 {
+		return false
+	}
+	return rand.Intn(1000) < int(res)
+}
+
+// IsSameSpecies verifica si otro monstruo pertenece a la misma familia/especie según MobSpecies.shn
+// (Zone.exe FamilyMobManagement).
+func (m *ZoneMonster) IsSameSpecies(other *ZoneMonster) bool {
+	if m == nil || other == nil {
+		return false
+	}
+	if strings.EqualFold(m.InxName, other.InxName) {
+		return true
+	}
+	if m.Template != nil && len(m.Template.SpeciesMembers) > 0 {
+		otherInx := strings.ToLower(other.InxName)
+		for _, member := range m.Template.SpeciesMembers {
+			if member == otherInx {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EvalAbStateDropBonus replica BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck
+// (Zone.exe @ 0x005D3880): evalúa MobAbStateDropSetting.shn al morir el mob y retorna
+// la cantidad de drops extra ganados (acotada por MaxCount).
+func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
+	if m == nil || cat == nil {
+		return 0
+	}
+	rules := cat.AbStateDropSettings[strings.ToLower(m.InxName)]
+	if len(rules) == 0 {
+		return 0
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.ActiveStates) == 0 {
+		return 0
+	}
+	dropType := rules[0].DropType
+	maxCnt := int(rules[0].MaxCount)
+	if dropType == 0 {
+		matched := 0
+		for _, r := range rules {
+			for _, st := range m.ActiveStates {
+				if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
+					matched++
+					break
+				}
+			}
+		}
+		if maxCnt > 0 && matched > maxCnt {
+			matched = maxCnt
+		}
+		return matched
+	}
+	// DropType == 1: retornar fuerza/nivel del primer AbState coincidente (acotado por MaxCount)
+	for _, r := range rules {
+		for _, st := range m.ActiveStates {
+			if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
+				lvl := st.Level
+				if lvl <= 0 {
+					lvl = 1
+				}
+				if maxCnt > 0 && lvl > maxCnt {
+					lvl = maxCnt
+				}
+				return lvl
+			}
+		}
+	}
+	return 0
 }
 
 // GetUseWeaponRate replica ShineMob::sm_GetUseWeaponRate (Zone.exe @ 0x004AA060):
