@@ -1294,6 +1294,7 @@ func (m *ZoneMap) EmoticonPlayer(p *ZonePlayer, emoticonID byte) {
 	pw.WriteUint16(p.MapObjectID)
 	pw.WriteByte(emoticonID)
 	m.grid.BroadcastAOI(pw, p.Char.XPos, p.Char.YPos, 0)
+	m.TriggerNearbyMobEmoticon(p, emoticonID)
 }
 
 // EmoticonStopPlayer transmite PROTO_NC_ACT_SOMEONEEMOTICONSTOP_CMD (0x2023) de 5 bytes a la vecindad AOI.

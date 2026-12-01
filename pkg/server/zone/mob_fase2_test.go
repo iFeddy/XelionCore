@@ -611,4 +611,74 @@ end
 				slimeFam.FamilyRescueCnt, slimeFam.FamilyRescueArea)
 		}
 	})
+
+	// 12. Evaluación real de triggers data/MobSetting/*.json + data/World/NPC/NPCAction.json (ChristmasTree + DT_RadionOre)
+	t.Run("MobSettingTriggersChristmasTreeAndRadionOre", func(t *testing.T) {
+		evMap := NewZoneMap(6, "Eld", "Elderine")
+		evMap.SetDataStore(ds)
+
+		treeTmpl := cat.ByInx["christmastree"]
+		if treeTmpl == nil {
+			t.Fatal("ChristmasTree not found in MobCatalog")
+		}
+		tree := evMap.SpawnMobFromTemplate(treeTmpl, 1000, 1000, 0, "", 60, false)
+		if len(tree.Triggers) == 0 {
+			t.Fatal("expected ChristmasTree to have MobSetting triggers loaded")
+		}
+
+		player := &ZonePlayer{
+			MapObjectID: 42,
+			Char: &database.Character{
+				ID:         42,
+				Name:       "FestiveHero",
+				Level:      50,
+				XPos:       1050,
+				YPos:       1000,
+				CurHP:      200,
+				CurSP:      100,
+				TCharacter: database.TCharacter{Class: 1},
+			},
+			MaxHP: 1000,
+			MaxSP: 500,
+		}
+
+		staSpUp := ds.SkillCatalog.LookupAbState("StaEventSpUp")
+		staSpeed := ds.SkillCatalog.LookupAbState("StaEventSpeed")
+		if staSpUp == nil || staSpeed == nil {
+			t.Fatalf("expected StaEventSpUp and StaEventSpeed in SkillCatalog")
+		}
+
+		// Emote 23 (condition_id=12 -> dispell otros + AbState StaEventSpUp action_id=18)
+		evMap.EmoticonPlayer(player, 23)
+		if !player.HasAbState(staSpUp.ID) {
+			t.Fatalf("expected emote 23 near ChristmasTree to apply StaEventSpUp (id=%d)", staSpUp.ID)
+		}
+
+		// Emote 24 (condition_id=13 -> dispell StaEventSpUp action_id=23 + AbState StaEventSpeed action_id=20)
+		evMap.EmoticonPlayer(player, 24)
+		if player.HasAbState(staSpUp.ID) {
+			t.Fatalf("expected emote 24 near ChristmasTree to dispel StaEventSpUp (id=%d)", staSpUp.ID)
+		}
+		if !player.HasAbState(staSpeed.ID) {
+			t.Fatalf("expected emote 24 near ChristmasTree to apply StaEventSpeed (id=%d)", staSpeed.ID)
+		}
+
+		// DT_RadionOre (condition_id=20 AttackMob -> action_id=31 AbState, 32 RestoreRate HP, 33 RestoreRate SP)
+		oreTmpl := cat.ByInx["dt_radionore"]
+		if oreTmpl == nil {
+			t.Fatal("DT_RadionOre not found in MobCatalog")
+		}
+		ore := evMap.SpawnMobFromTemplate(oreTmpl, 2000, 2000, 0, "", 60, false)
+		fired := evMap.EvaluateMobSettingTriggers(ore, player, MobSettingEvent{
+			Type: MobSettingEventAttackMob,
+			Now:  time.Now(),
+		})
+		if fired < 2 {
+			t.Fatalf("expected AttackMob triggers on DT_RadionOre to execute (>=2), got %d", fired)
+		}
+		if player.Char.CurHP != player.MaxHP || player.Char.CurSP != player.MaxSP {
+			t.Fatalf("expected DT_RadionOre RestoreRate HP/SP to heal to max (%d/%d), got (%d/%d)",
+				player.MaxHP, player.MaxSP, player.Char.CurHP, player.Char.CurSP)
+		}
+	})
 }

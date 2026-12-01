@@ -1932,7 +1932,6 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 	helpCalled := mob.HelpCalled
 	familyCount := mob.FamilyRescueCnt
 	familyArea := mob.FamilyRescueArea
-	triggers := mob.Triggers
 	mob.mu.RUnlock()
 
 	// Zone.exe ShineMob::so_AttackRange (0x005566C0): target.so_BodySize() (30 jugador) + mob.BodySize() + MobWeapon.Range
@@ -1978,29 +1977,6 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 		mob.HelpCalled = true
 		mob.mu.Unlock()
 		m.callFamilyHelp(mob, target, familyArea, familyCount)
-	}
-
-	// Evaluar triggers de MobSetting.json
-	if len(triggers) > 0 && maxHP > 0 {
-		hpPct := hp * 100 / maxHP
-		for idx, tr := range triggers {
-			mob.mu.RLock()
-			fired := mob.FiredTriggers[idx]
-			mob.mu.RUnlock()
-			if fired {
-				continue
-			}
-			// Disparar llamada de auxilio cuando ConditionID está activo y HP cae debajo de 50%
-			if tr.ConditionID > 0 && hpPct <= 50 {
-				mob.mu.Lock()
-				if mob.FiredTriggers == nil {
-					mob.FiredTriggers = make(map[int]bool)
-				}
-				mob.FiredTriggers[idx] = true
-				mob.mu.Unlock()
-				m.callFamilyHelp(mob, target, 400, 1)
-			}
-		}
 	}
 
 	distToTarget := math.Hypot(float64(px)-float64(mx), float64(py)-float64(my))
@@ -2503,6 +2479,7 @@ func (m *ZoneMap) ApplyDamageToMonster(mob *ZoneMonster, attacker *ZonePlayer, d
 		m.NotifyMonsterDeath(mob, attacker)
 	} else {
 		m.triggerMobAutoActionOnDamaged(mob, attacker)
+		m.EvaluateMobSettingTriggers(mob, attacker, MobSettingEvent{Type: MobSettingEventAttackMob, Now: time.Now()})
 		m.checkMobCondition(mob)
 		m.BroadcastMobChat(mob, "Damaged")
 		for _, p := range m.GetPlayers() {
@@ -2621,6 +2598,7 @@ func (m *ZoneMap) NotifyMonsterDeathAt(mob *ZoneMonster, killer *ZonePlayer, now
 		m.grid.RemoveEntity(mob.Handle)
 	}
 	m.BroadcastMobChat(mob, "Dead")
+	m.EvaluateMobSettingTriggers(mob, killer, MobSettingEvent{Type: MobSettingEventDie, Now: now})
 
 	m.mu.RLock()
 	h := m.handler
