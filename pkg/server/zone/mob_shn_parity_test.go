@@ -108,7 +108,7 @@ func TestMobSHNParity_Fase1(t *testing.T) {
 			}
 		}
 
-		// MobInfo vs MobInfoServer: reportar cualquier desfase de ID o InxName.
+		// MobInfo == MobInfoServer debe ser 100% estricto 1:1 por ID e InxName.
 		var idMismatches, inxMismatches int
 		for i := range mi.Rows {
 			idA := uint32(mi.Rows[i].GetUint16("ID"))
@@ -123,7 +123,7 @@ func TestMobSHNParity_Fase1(t *testing.T) {
 			}
 		}
 		if idMismatches > 0 || inxMismatches > 0 {
-			t.Logf("WARN MobInfo vs MobInfoServer: idMismatches=%d inxMismatches=%d (join en mob.go usa InxName con fallback ID)",
+			t.Errorf("MobInfo vs MobInfoServer 1:1 mismatch: idMismatches=%d inxMismatches=%d",
 				idMismatches, inxMismatches)
 		}
 	})
