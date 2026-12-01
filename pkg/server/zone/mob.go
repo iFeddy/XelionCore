@@ -1028,7 +1028,23 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 		mob.AIState = MobAIRoam
 	}
 
+	// Auto-enlace de AIScript oficial por InxName (data/LuaScript/AIScript/<InxName>.lua)
+	dataRoot := resolveZoneDataDir()
+	if mob.AIScriptFunc == "" && tmpl.InxName != "" {
+		aiIdx := getAIScriptFuncIndex(dataRoot)
+		if _, ok := aiIdx[tmpl.InxName]; ok {
+			mob.AIScriptFunc = tmpl.InxName
+		} else if _, ok := aiIdx[strings.ToLower(tmpl.InxName)]; ok {
+			mob.AIScriptFunc = tmpl.InxName
+		}
+	}
+
 	m.AddMonster(mob)
+	if mob.AIScriptFunc != "" {
+		if eng := m.ensureMapLuaAI(); eng != nil {
+			m.loadAIScriptForFunc(eng, dataRoot, mob.AIScriptFunc)
+		}
+	}
 	if broadcast {
 		m.BroadcastMobSpawn(mob, true)
 	}

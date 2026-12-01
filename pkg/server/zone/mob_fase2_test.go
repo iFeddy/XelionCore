@@ -2,6 +2,7 @@ package zone
 
 import (
 	"encoding/binary"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -312,6 +313,81 @@ func TestMobFase2_ActiveSHNParity(t *testing.T) {
 		zMap.executeMonsterAttack(mob, nearTarget, time.Now(), ds, cat)
 		if mob.LastSkillName != "SkillFinisher" {
 			t.Fatalf("NextSkill: expected LastSkillName=SkillFinisher, got %q", mob.LastSkillName)
+		}
+	})
+
+	// 9. Auto-enlace de AIScriptFunc por InxName al spawnear + inicialización perezosa de VM Lua
+	t.Run("AutoBindAIScriptFuncOnSpawn", func(t *testing.T) {
+		// Un mob normal (Slime) NO debe inicializar la VM Lua del mapa
+		slimeMap := NewZoneMap(1, "Eld", "Elderine")
+		slimeMap.SetDataStore(ds)
+		slime := cat.ByInx["slime"]
+		if slime == nil {
+			t.Fatal("Slime not found")
+		}
+		sm := slimeMap.SpawnMobFromTemplate(slime, 100, 100, 0, "", 0, false)
+		if sm.AIScriptFunc != "" {
+			t.Fatalf("Slime should not have AIScriptFunc, got %q", sm.AIScriptFunc)
+		}
+		if slimeMap.luaEngine != nil {
+			t.Fatalf("Slime spawn should not lazily initialize map Lua VM")
+		}
+
+		// Un boss con script (BH_Albireo) debe auto-enlazar AIScriptFunc, inicializar VM Lua completa y ejecutar TickMonsters100ms
+		bossMap := NewZoneMap(2, "AdlF", "AdlF")
+		bossMap.SetDataStore(ds)
+		bossTmpl := cat.ByInx["bh_albireo"]
+		if bossTmpl == nil {
+			t.Fatal("BH_Albireo not found in MobCatalog")
+		}
+		boss := bossMap.SpawnMobFromTemplate(bossTmpl, 500, 500, 0, "", 0, false)
+		if boss.AIScriptFunc != bossTmpl.InxName {
+			t.Fatalf("expected auto-bound AIScriptFunc=%q, got %q", bossTmpl.InxName, boss.AIScriptFunc)
+		}
+		if bossMap.luaEngine == nil {
+			t.Fatal("expected map Lua VM to be initialized on demand for BH_Albireo")
+		}
+		if bossMap.worldBridge == nil {
+			t.Fatal("expected ZoneWorldBridge to be attached to map Lua VM")
+		}
+		if bossMap.luaEngine.GetGlobal("cAIScriptFunc").Type().String() != "function" {
+			t.Fatal("expected ZoneWorldBridge global cAIScriptFunc to be registered in map Lua VM")
+		}
+		if bossMap.luaEngine.GetGlobal("main").Type().String() != "function" {
+			t.Fatal("expected DefaultBehavior.lua global main to be loaded in map Lua VM")
+		}
+		if bossMap.luaEngine.GetGlobal(boss.AIScriptFunc).Type().String() != "function" {
+			t.Fatalf("expected Lua global function %q to be loaded in map VM", boss.AIScriptFunc)
+		}
+		// Instrumentar spy en Lua para comprobar que TickMonsters100ms invoca RunMobBehaviorLua -> BH_Albireo(handle, mapID)
+		spyPath := filepath.Join(t.TempDir(), "spy.lua")
+		spySrc := `
+__orig_ai = BH_Albireo
+__ai_calls = 0
+__ai_last_handle = 0
+function BH_Albireo(h, m)
+	__ai_calls = __ai_calls + 1
+	__ai_last_handle = h
+	return __orig_ai(h, m)
+end
+`
+		if err := os.WriteFile(spyPath, []byte(spySrc), 0644); err != nil {
+			t.Fatalf("failed to write Lua spy: %v", err)
+		}
+		if err := bossMap.luaEngine.DoFile(spyPath); err != nil {
+			t.Fatalf("failed to load Lua spy: %v", err)
+		}
+		bossMap.TickMonsters100ms(time.Now())
+		if bossMap.luaEngine.GetGlobal("__ai_calls").String() == "0" {
+			t.Fatal("expected TickMonsters100ms to invoke RunMobBehaviorLua -> BH_Albireo")
+		}
+		if boss.AIScriptFunc != bossTmpl.InxName {
+			t.Fatalf("AIScriptFunc should be preserved after tick, got %q", boss.AIScriptFunc)
+		}
+		// Verificar que el ciclo de respawn preserva AIScriptFunc
+		bossMap.respawnMonster(boss)
+		if boss.AIScriptFunc != bossTmpl.InxName {
+			t.Fatalf("AIScriptFunc should be preserved after respawn, got %q", boss.AIScriptFunc)
 		}
 	})
 }
