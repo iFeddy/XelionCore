@@ -1,8 +1,10 @@
 package zone
 
 import (
+	"encoding/binary"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -498,4 +500,239 @@ func TestSlimeDropInRouRealDataStore(t *testing.T) {
 	if dropPkts != totalDrops {
 		t.Fatalf("expected %d PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) packets sent to player in AOI, got %d", totalDrops, dropPkts)
 	}
+}
+
+func TestDropsFullParity_OwnerAttrPickAndAllCanLoot(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	// (a) Boss/Helga: dueño del loot por mayor daño acumulado (TopDamage), NO por último golpe (killer)
+	t.Run("TopDamageOwnerNotLastHit", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := NewHandler(repo, nil, ds.ClassStore, ds.FieldStore, ds.ChkEngine)
+		h.SetDataStore(ds)
+		zm := h.MapManager().GetOrCreateMap("Rou")
+
+		pTop := &ZonePlayer{MapObjectID: 801, Char: &database.Character{ID: 801, Name: "TopDPS", Level: 1, XPos: 6500, YPos: 6500}}
+		pLast := &ZonePlayer{MapObjectID: 802, Char: &database.Character{ID: 802, Name: "LastHit", Level: 1, XPos: 6510, YPos: 6500}}
+		zm.AddPlayer(pTop)
+		zm.AddPlayer(pLast)
+
+		dmgSnap := map[int]uint64{
+			801: 9500, // mayor daño acumulado
+			802: 500,  // último golpe
+		}
+		ownerID, looter := h.resolveTopDamageLooter(zm, dmgSnap, pLast)
+		if ownerID != 801 || looter != pTop {
+			t.Fatalf("expected TopDamage owner=801 (TopDPS), got owner=%d looter=%v", ownerID, looter)
+		}
+
+		// También con suma de daño de Party (Party A: 4000+4000=8000 > Solo B: 6000)
+		pA1 := &ZonePlayer{MapObjectID: 803, Char: &database.Character{ID: 803, Name: "PartyA1", Level: 1, XPos: 6500, YPos: 6500}}
+		pA2 := &ZonePlayer{MapObjectID: 804, Char: &database.Character{ID: 804, Name: "PartyA2", Level: 1, XPos: 6505, YPos: 6500}}
+		zm.AddPlayer(pA1)
+		zm.AddPlayer(pA2)
+		partyNo, _ := repo.CreateParty(803, PartyLootMaster)
+		_ = repo.AddPartyMember(partyNo, 804, 0)
+
+		partyDmg := map[int]uint64{
+			803: 4000,
+			804: 4000, // suma Party A = 8000
+			802: 6000, // Solo B (último golpe) = 6000
+		}
+		pOwner, pLooter := h.resolveTopDamageLooter(zm, partyDmg, pLast)
+		if pOwner != 803 && pOwner != 804 {
+			t.Fatalf("expected winning party member (803 or 804) for total party dmg 8000 > solo 6000, got %d", pOwner)
+		}
+		dropOwner, dropFFA := h.resolveDropLooter(zm, 6500, 6500, 1500, false, pOwner, pLooter)
+		if dropFFA || dropOwner != 803 {
+			t.Fatalf("expected PartyLootMaster to assign master 803, got owner=%d ffa=%v", dropOwner, dropFFA)
+		}
+	})
+
+	// (b) Penalización de nivel: Slime Lv 1 dropea para Lv 1 y tiene 0% para Lv 11+
+	t.Run("SlimeLevelPenaltyZeroAtLv11Plus", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := NewHandler(repo, nil, ds.ClassStore, ds.FieldStore, ds.ChkEngine)
+		h.SetDataStore(ds)
+		rou := h.MapManager().GetOrCreateMap("Rou")
+
+		pLv11 := &ZonePlayer{MapObjectID: 811, Char: &database.Character{ID: 811, Name: "Lv11", Level: 11, XPos: 6600, YPos: 6600}}
+		rou.AddPlayer(pLv11)
+		if mult := computeDropRateMultiplier(rou, pLv11, 1); mult != 0 {
+			t.Fatalf("Slime Lv 1 vs Player Lv 11: expected dropMult=0, got %d", mult)
+		}
+		rou.mu.Lock()
+		rou.droppedItems = make(map[uint16]*ZoneDroppedItem)
+		rou.mu.Unlock()
+		for i := 0; i < 10; i++ {
+			slime, _ := rou.SpawnMonsterByInx("Slime", 6610, 6600, false)
+			slime.CurHP = 1
+			rou.ApplyDamageToMonster(slime, pLv11, 100)
+		}
+		rou.mu.RLock()
+		gotDrops := len(rou.droppedItems)
+		rou.mu.RUnlock()
+		if gotDrops != 0 {
+			t.Fatalf("expected 0 drops for Lv 11 killing 10 Lv 1 Slimes, got %d", gotDrops)
+		}
+	})
+
+	// (c), (d) y (e): Attr por destinatario en 0x1C0A/0x1C0B, PICK_REQ con protección temporal y AllCanLoot
+	t.Run("PerViewerAttrPickProtectionAndAllCanLoot", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := NewHandler(repo, nil, ds.ClassStore, ds.FieldStore, ds.ChkEngine)
+		h.SetDataStore(ds)
+		zm := h.MapManager().GetOrCreateMap("Rou")
+
+		ccOwner := &aoiCaptureConn{}
+		cliOwner, _ := network.NewClient(ccOwner, nil)
+		pOwner := &ZonePlayer{
+			MapObjectID: 821, Client: cliOwner, CurrentMap: zm,
+			Char: &database.Character{ID: 821, Name: "DropOwner", Level: 10, XPos: 7000, YPos: 7000},
+		}
+
+		ccOther := &aoiCaptureConn{}
+		cliOther, _ := network.NewClient(ccOther, nil)
+		pOther := &ZonePlayer{
+			MapObjectID: 822, Client: cliOther, CurrentMap: zm,
+			Char: &database.Character{ID: 822, Name: "ThirdParty", Level: 10, XPos: 7020, YPos: 7000},
+		}
+		h.mu.Lock()
+		h.players[cliOwner] = pOwner
+		h.players[cliOther] = pOther
+		h.mu.Unlock()
+		zm.AddPlayer(pOwner)
+		zm.AddPlayer(pOther)
+
+		// (c) Drop con dueño 821: dueño recibe Attr=0x08 (bit 3 looting=1), tercero recibe Attr=0x00 (looting=0)
+		ccOwner.buf.Reset()
+		ccOther.buf.Reset()
+		di := zm.SpawnMonsterDrop(3001, 1, 1, 7010, 7000, 9001, 821, 30*time.Second, false, false, nil)
+
+		ownerPkts := decodeCapturedPackets(t, ccOwner.buf.Bytes())
+		otherPkts := decodeCapturedPackets(t, ccOther.buf.Bytes())
+		var ownerAttr, otherAttr byte
+		var gotOwner, gotOther bool
+		for _, pkt := range ownerPkts {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD && len(pkt.Payload) == 15 {
+				ownerAttr = pkt.Payload[0x0E]
+				gotOwner = true
+			}
+		}
+		for _, pkt := range otherPkts {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD && len(pkt.Payload) == 15 {
+				otherAttr = pkt.Payload[0x0E]
+				gotOther = true
+			}
+		}
+		if !gotOwner || ownerAttr&DropAttrLootingBit == 0 {
+			t.Fatalf("owner expected 0x1C0A with looting bit 0x08 set, got found=%v attr=0x%02X", gotOwner, ownerAttr)
+		}
+		if !gotOther || otherAttr&DropAttrLootingBit != 0 {
+			t.Fatalf("third party expected 0x1C0A with looting bit 0x08 clear, got found=%v attr=0x%02X", gotOther, otherAttr)
+		}
+
+		// Verificar también 0x1C0B (SendDroppedItems)
+		ccOwner.buf.Reset()
+		ccOther.buf.Reset()
+		zm.SendDroppedItems(pOwner)
+		zm.SendDroppedItems(pOther)
+		for _, pkt := range decodeCapturedPackets(t, ccOwner.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD && len(pkt.Payload) >= 16 {
+				if pkt.Payload[1+0x0E]&DropAttrLootingBit == 0 {
+					t.Fatalf("0x1C0B owner expected looting bit 0x08, got 0x%02X", pkt.Payload[1+0x0E])
+				}
+			}
+		}
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD && len(pkt.Payload) >= 16 {
+				if pkt.Payload[1+0x0E]&DropAttrLootingBit != 0 {
+					t.Fatalf("0x1C0B third party expected looting bit clear, got 0x%02X", pkt.Payload[1+0x0E])
+				}
+			}
+		}
+
+		// (d) Tercero intenta recoger antes de OwnerExpiresAt -> PROTO_NC_ITEM_PICK_ACK con error 0x0345
+		sendPick := func(cli *network.Client, handle uint16) *protocol.Packet {
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_REQ)
+			pw.WriteUint16(handle)
+			return protocol.NewPacket(pw.Data())
+		}
+		ccOther.buf.Reset()
+		h.handleItemPick(cliOther, sendPick(cliOther, di.Handle))
+		gotDenied := false
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_ITEM_PICK_ACK && len(pkt.Payload) >= 8 {
+				errCode := binary.LittleEndian.Uint16(pkt.Payload[6:8])
+				if errCode == 0x0345 {
+					gotDenied = true
+				}
+			}
+		}
+		if !gotDenied {
+			t.Fatalf("expected third-party PICK_REQ before OwnerExpiresAt to fail with 0x0345")
+		}
+
+		// Expirar OwnerExpiresAt -> CleanupExpiredDrops libera ownership, re-envía 0x1C0A con 0x08 y permite PICK_REQ (0x0341)
+		di.OwnerExpiresAt = time.Now().Add(-1 * time.Second)
+		ccOther.buf.Reset()
+		zm.CleanupExpiredDrops(DefaultDropDespawnAge)
+		gotUnlocked := false
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD && len(pkt.Payload) == 15 {
+				if pkt.Payload[0x0E]&DropAttrLootingBit != 0 {
+					gotUnlocked = true
+				}
+			}
+		}
+		if !gotUnlocked {
+			t.Fatalf("expected CleanupExpiredDrops to re-broadcast 0x1C0A with Attr 0x08 on ownership expiry")
+		}
+		ccOther.buf.Reset()
+		h.handleItemPick(cliOther, sendPick(cliOther, di.Handle))
+		gotSuccess := false
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_ITEM_PICK_ACK && len(pkt.Payload) >= 8 {
+				errCode := binary.LittleEndian.Uint16(pkt.Payload[6:8])
+				if errCode == 0x0341 {
+					gotSuccess = true
+				}
+			}
+		}
+		if !gotSuccess {
+			t.Fatalf("expected third-party PICK_REQ after OwnerExpiresAt to succeed with 0x0341")
+		}
+
+		// (e) Drop libre (AllCanLoot=true): Attr=0x08 y recogida libre para cualquier jugador
+		ccOther.buf.Reset()
+		freeDi := zm.SpawnMonsterDrop(3001, 1, 1, 7010, 7000, 9002, 821, 30*time.Second, true, false, nil)
+		gotFreeAttr := false
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD && len(pkt.Payload) == 15 {
+				if pkt.Payload[0x0E]&DropAttrLootingBit != 0 {
+					gotFreeAttr = true
+				}
+			}
+		}
+		if !gotFreeAttr {
+			t.Fatalf("expected AllCanLoot drop to send Attr 0x08 to third party")
+		}
+		ccOther.buf.Reset()
+		h.handleItemPick(cliOther, sendPick(cliOther, freeDi.Handle))
+		gotFreePick := false
+		for _, pkt := range decodeCapturedPackets(t, ccOther.buf.Bytes()) {
+			if pkt.OpCode == protocol.PROTO_NC_ITEM_PICK_ACK && len(pkt.Payload) >= 8 {
+				if binary.LittleEndian.Uint16(pkt.Payload[6:8]) == 0x0341 {
+					gotFreePick = true
+				}
+			}
+		}
+		if !gotFreePick {
+			t.Fatalf("expected AllCanLoot drop to allow immediate pickup (0x0341) by third party")
+		}
+	})
 }

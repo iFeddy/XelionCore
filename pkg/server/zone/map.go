@@ -87,6 +87,35 @@ func (n *ZoneNPC) WriteRegenMob(pw *protocol.PacketWriter) {
 	pw.WriteByte(0)        // 0x94: bRegenAni (1B)
 }
 
+// DropAttrLootingBit es el bit 3 (0x08) de PROTO_NC_BRIEFINFO_DROPEDITEM_CMD.attr
+// verificado en Zone.exe ShineDropItem::so_drpitm_CanLootingBitSet @ 0x0052A4A0 (al << 3; and al, 8).
+const DropAttrLootingBit byte = 0x08
+
+// CanPlayerLoot evalúa si el jugador p puede recoger este drop en el instante now
+// (Zone.exe ShineDropItem::so_drpitm_CanLooting @ 0x0052A4E0).
+func (d *ZoneDroppedItem) CanPlayerLoot(p *ZonePlayer, now time.Time) bool {
+	if d == nil {
+		return false
+	}
+	if d.AllCanLoot || d.OwnerCharID == 0 {
+		return true
+	}
+	if !d.OwnerExpiresAt.IsZero() && !now.Before(d.OwnerExpiresAt) {
+		return true
+	}
+	return p != nil && p.Char != nil && d.OwnerCharID == p.Char.ID
+}
+
+// AttrForViewer calcula el byte attr (offset 0x0E) personalizado por destinatario:
+// bits 0..2 = rareness, bit 3 (0x08) = looting (1 si p puede recogerlo, 0 si no).
+func (d *ZoneDroppedItem) AttrForViewer(p *ZonePlayer, now time.Time) byte {
+	attr := d.Attr & 0x07
+	if d.CanPlayerLoot(p, now) {
+		attr |= DropAttrLootingBit
+	}
+	return attr
+}
+
 // WriteDropEntry serializa las 15 bytes oficiales de PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) y entradas de ITEMONFIELD_CMD (0x1C0B).
 func (d *ZoneDroppedItem) WriteDropEntry(pw *protocol.PacketWriter) {
 	pw.WriteUint16(d.Handle)        // 0x00: handle (2B)
@@ -95,6 +124,33 @@ func (d *ZoneDroppedItem) WriteDropEntry(pw *protocol.PacketWriter) {
 	pw.WriteInt32(d.Y)              // 0x08: location.y (4B)
 	pw.WriteUint16(d.DropMobHandle) // 0x0C: dropmobhandle (2B)
 	pw.WriteByte(d.Attr)            // 0x0E: attr (1B)
+}
+
+// WriteDropEntryForViewer serializa los 15 bytes de 0x1C0A/0x1C0B calculando el bit looting (0x08) para el jugador p.
+func (d *ZoneDroppedItem) WriteDropEntryForViewer(pw *protocol.PacketWriter, p *ZonePlayer, now time.Time) {
+	pw.WriteUint16(d.Handle)                 // 0x00: handle (2B)
+	pw.WriteUint16(d.ItemID)                 // 0x02: itemid (2B)
+	pw.WriteInt32(d.X)                       // 0x04: location.x (4B)
+	pw.WriteInt32(d.Y)                       // 0x08: location.y (4B)
+	pw.WriteUint16(d.DropMobHandle)          // 0x0C: dropmobhandle (2B)
+	pw.WriteByte(d.AttrForViewer(p, now))    // 0x0E: attr (1B: rareness[0..2] | looting[3])
+}
+
+// BroadcastDropToAOI envía PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) personalizado por jugador en AOI
+// (replicando ShineDropItem::so_drpitm_CanLootingBitSet @ 0x0052A420).
+func (m *ZoneMap) BroadcastDropToAOI(di *ZoneDroppedItem, now time.Time) {
+	if m == nil || m.grid == nil || di == nil {
+		return
+	}
+	players := m.grid.GetSurroundingPlayers(int(di.X), int(di.Y))
+	for _, viewer := range players {
+		if viewer == nil || viewer.Client == nil || viewer.HideExceptMe {
+			continue
+		}
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
+		di.WriteDropEntryForViewer(pw, viewer, now)
+		_ = viewer.Client.SendPacket(pw)
+	}
 }
 
 // ZoneMoverBrief modela una entrada PROTO_NC_BRIEFINFO_REGENMOVER_CMD (139B) para lotes PROTO_NC_BRIEFINFO_MOVER_CMD (0x1C1B).
@@ -758,8 +814,9 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		chunk := itemsInAOI[i:end]
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD)
 		pw.WriteByte(byte(len(chunk)))
+		now := time.Now()
 		for _, di := range chunk {
-			di.WriteDropEntry(pw)
+			di.WriteDropEntryForViewer(pw, p, now)
 		}
 		_ = p.Client.SendPacket(pw)
 	}
@@ -781,6 +838,7 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 	m.mu.Lock()
 	handle := m.nextObjID
 	m.nextObjID++
+	now := time.Now()
 	di := &ZoneDroppedItem{
 		Handle:        handle,
 		ItemID:        itemID,
@@ -789,9 +847,10 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 		X:             x,
 		Y:             y,
 		DropMobHandle: dropMobHandle,
-		Attr:          0x01,
+		Attr:          0x00,
 		OwnerCharID:   ownerCharID,
-		CreatedAt:     time.Now(),
+		AllCanLoot:    ownerCharID == 0,
+		CreatedAt:     now,
 	}
 	if m.droppedItems == nil {
 		m.droppedItems = make(map[uint16]*ZoneDroppedItem)
@@ -801,10 +860,8 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 
 	m.grid.AddEntity(di)
 
-	// PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes)
-	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-	di.WriteDropEntry(pw)
-	m.grid.BroadcastAOI(pw, int(x), int(y), 0)
+	// PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes) personalizado por jugador en AOI
+	m.BroadcastDropToAOI(di, now)
 
 	return di
 }
@@ -831,23 +888,30 @@ func (m *ZoneMap) ConsumeDroppedItem(handle uint16) (*ZoneDroppedItem, bool) {
 	return di, true
 }
 
-// CleanupExpiredDrops libera la propiedad temporal vencida y elimina ítems del suelo cuya antigüedad supera maxAge.
+// CleanupExpiredDrops libera la propiedad temporal vencida (re-notificando Attr=0x08 en AOI)
+// y elimina ítems del suelo cuya antigüedad supera maxAge (enviando 0x1C0E).
 func (m *ZoneMap) CleanupExpiredDrops(maxAge time.Duration) {
 	m.mu.Lock()
 	var expired []*ZoneDroppedItem
+	var unlocked []*ZoneDroppedItem
 	now := time.Now()
 	for h, di := range m.droppedItems {
-		if di.OwnerCharID != 0 && !di.OwnerExpiresAt.IsZero() && now.After(di.OwnerExpiresAt) {
-			di.OwnerCharID = 0
-			di.AllCanLoot = true
-		}
 		if now.Sub(di.CreatedAt) >= maxAge {
 			expired = append(expired, di)
 			delete(m.droppedItems, h)
+			continue
+		}
+		if di.OwnerCharID != 0 && !di.OwnerExpiresAt.IsZero() && !now.Before(di.OwnerExpiresAt) {
+			di.OwnerCharID = 0
+			di.AllCanLoot = true
+			unlocked = append(unlocked, di)
 		}
 	}
 	m.mu.Unlock()
 
+	for _, di := range unlocked {
+		m.BroadcastDropToAOI(di, now)
+	}
 	for _, di := range expired {
 		m.grid.RemoveEntity(di.Handle)
 		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
@@ -973,8 +1037,9 @@ func (m *ZoneMap) SendDroppedItems(p *ZonePlayer) {
 		chunk := items[i:end]
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD)
 		pw.WriteByte(byte(len(chunk)))
+		now := time.Now()
 		for _, di := range chunk {
-			di.WriteDropEntry(pw)
+			di.WriteDropEntryForViewer(pw, p, now)
 		}
 		_ = p.Client.SendPacket(pw)
 	}
@@ -1158,7 +1223,7 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				enteredMobs = append(enteredMobs, mob)
 			} else if di, ok := e.(*ZoneDroppedItem); ok && p.Client != nil {
 				pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-				di.WriteDropEntry(pw)
+				di.WriteDropEntryForViewer(pw, p, time.Now())
 				_ = p.Client.SendPacket(pw)
 			}
 		}

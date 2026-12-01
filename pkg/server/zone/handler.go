@@ -3450,12 +3450,10 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
-	// Verificar propiedad temporal del drop antes de consumirlo del suelo
-	if pre.OwnerCharID != 0 && !pre.AllCanLoot && pre.OwnerCharID != player.Char.ID {
-		if pre.OwnerExpiresAt.IsZero() || time.Now().Before(pre.OwnerExpiresAt) {
-			sendPickErr(0x0345) // Ownership locked (ii_PickAll push 0x345)
-			return
-		}
+	// Verificar propiedad temporal del drop antes de consumirlo del suelo (Zone.exe so_drpitm_CanLooting @ 0x0052A4E0)
+	if !pre.CanPlayerLoot(player, time.Now()) {
+		sendPickErr(0x0345) // Ownership locked (ii_PickAll push 0x345)
+		return
 	}
 
 	var freeSlot int16

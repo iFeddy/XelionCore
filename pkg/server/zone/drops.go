@@ -26,6 +26,7 @@ const (
 	PartyLootFreeForAll = 0
 	PartyLootSequential = 1
 	PartyLootRandom     = 2
+	PartyLootMaster     = 3
 )
 
 // RandomOptRule representa una regla de opción aleatoria de RandomOption.shn.
@@ -232,10 +233,10 @@ func (m *ZoneMap) SpawnMonsterDrop(itemID uint16, lot uint32, flags int, x, y in
 		X:              x,
 		Y:              y,
 		DropMobHandle:  dropMobHandle,
-		Attr:           0x01,
+		Attr:           0x00,
 		OwnerCharID:    ownerCharID,
 		OwnerExpiresAt: expiresAt,
-		AllCanLoot:     allCanLoot,
+		AllCanLoot:     allCanLoot || ownerCharID == 0,
 		IsCenDrop:      isCen,
 		StatOptions:    statOpts,
 		CreatedAt:      time.Now(),
@@ -250,16 +251,9 @@ func (m *ZoneMap) SpawnMonsterDrop(itemID uint16, lot uint32, flags int, x, y in
 		m.grid.AddEntity(di)
 	}
 
-	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-	if di.OwnerCharID > 0 {
-		di.Attr = 0
-	} else {
-		di.Attr = 1
-	}
-	di.WriteDropEntry(pw)
-	if m.grid != nil {
-		m.grid.BroadcastAOI(pw, int(di.X), int(di.Y), 0)
-	}
+	// Zone.exe ShineDropItem::so_drpitm_CanLootingBitSet @ 0x0052A420:
+	// envía 0x1C0A personalizado por jugador en AOI (bit 3 = 0x08 solo a quienes pueden recogerlo).
+	m.BroadcastDropToAOI(di, di.CreatedAt)
 	return di
 }
 
@@ -308,19 +302,16 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 	}
 
 	// 2. Generación de Drops (Cen, Items, Cartas) + AutoPick + GameLog Tipo 6
-	ownerCharID := 0
-	if killer != nil && killer.Char != nil {
-		ownerCharID = killer.Char.ID
-	} else {
-		ownerCharID = mob.TopDamageChar()
-	}
-	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, ownerCharID, killer)
+	// Zone.exe HitMeList::EnemyList::el_FindLooter @ 0x004822F0: el dueño/party del loot
+	// se determina por el mayor daño total acumulado (individual o suma de party), no por el último golpe.
+	looterOwnerCharID, looterPlayer := h.resolveTopDamageLooter(zMap, dmgSnap, killer)
+	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
 
 	// 2b. MobAbStateDropSetting.shn (Zone.exe BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck @ 0x005D3880)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
 		if bonusDrops := mob.EvalAbStateDropBonus(h.dataStore.MobCatalog); bonusDrops > 0 {
 			for i := 0; i < bonusDrops; i++ {
-				h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, ownerCharID, killer)
+				h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
 			}
 		}
 	}
@@ -331,7 +322,7 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 			h.broadcastMobKillAnnounce(zMap, textIdx)
 		}
 		if h.dataStore.MobCatalog.KillLog[mobID] && h.gameLogDispatcher != nil {
-			h.gameLogDispatcher.EnqueueType8(7, ownerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
+			h.gameLogDispatcher.EnqueueType8(7, looterOwnerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
 		}
 	}
 	if mob.BroadAtDead {
@@ -803,18 +794,73 @@ func effectiveDropRate(baseRate, dropMult int) int {
 	return int(eff)
 }
 
+// resolveTopDamageLooter replica HitMeList::EnemyList::el_FindLooter (Zone.exe @ 0x004822F0):
+// agrupa el daño acumulado por entidad (Party o Solo) y elige al dueño/jugador representativo
+// de la entidad con mayor daño total acumulado (en lugar del último golpe).
+func (h *Handler) resolveTopDamageLooter(zMap *ZoneMap, dmgSnap map[int]uint64, killer *ZonePlayer) (int, *ZonePlayer) {
+	type dmgEntity struct {
+		totalDmg    uint64
+		topCharID   int
+		topCharDmg  uint64
+		topPlayer   *ZonePlayer
+	}
+	entities := make(map[int]*dmgEntity)
+	var best *dmgEntity
+
+	for cid, d := range dmgSnap {
+		if cid <= 0 || d == 0 {
+			continue
+		}
+		partyNo := 0
+		if h.charRepo != nil {
+			if pno, _, _, err := h.charRepo.GetPartyByChar(cid); err == nil && pno > 0 {
+				partyNo = pno
+			}
+		}
+		key := -cid
+		if partyNo > 0 {
+			key = partyNo
+		}
+		ent := entities[key]
+		if ent == nil {
+			ent = &dmgEntity{}
+			entities[key] = ent
+		}
+		ent.totalDmg += d
+		if d > ent.topCharDmg || (d == ent.topCharDmg && (ent.topCharID == 0 || cid < ent.topCharID)) {
+			ent.topCharDmg = d
+			ent.topCharID = cid
+			ent.topPlayer = h.findPlayerInMapByCharID(zMap, cid)
+		}
+	}
+
+	for _, ent := range entities {
+		if best == nil || ent.totalDmg > best.totalDmg {
+			best = ent
+		}
+	}
+	if best != nil && best.topCharID > 0 {
+		return best.topCharID, best.topPlayer
+	}
+	if killer != nil && killer.Char != nil {
+		return killer.Char.ID, killer
+	}
+	return 0, nil
+}
+
 // resolveDropLooter implementa CLooting::GetLooter (Zone.exe @ 0x0042AB10):
 //   - FFA (0): owner=0, allCanLoot=true
 //   - Sequential (1): rota entre los miembros cercanos de la party con cursor por partyNo
 //   - Random (2): miembro aleatorio entre los miembros cercanos de la party
-func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange int, allCanLoot bool, defaultOwner int, killer *ZonePlayer) (int, bool) {
+//   - Master (3): líder de la party (masterCharNo)
+func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange int, allCanLoot bool, defaultOwner int, looter *ZonePlayer) (int, bool) {
 	if allCanLoot {
 		return 0, true
 	}
-	if h.charRepo == nil || killer == nil || killer.Char == nil {
+	if h.charRepo == nil || looter == nil || looter.Char == nil {
 		return defaultOwner, false
 	}
-	partyNo, _, lootMode, err := h.charRepo.GetPartyByChar(killer.Char.ID)
+	partyNo, masterCharNo, lootMode, err := h.charRepo.GetPartyByChar(looter.Char.ID)
 	if err != nil || partyNo <= 0 {
 		return defaultOwner, false
 	}
@@ -836,12 +882,17 @@ func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange in
 	case PartyLootRandom:
 		picked := members[rand.Intn(len(members))]
 		return picked.Char.ID, false
+	case PartyLootMaster:
+		if masterCharNo > 0 {
+			return masterCharNo, false
+		}
+		return defaultOwner, false
 	default:
 		return defaultOwner, false
 	}
 }
 
-func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx string, mobHandle uint16, mobX, mobY int32, mobLevel uint8, expRange int, allCanLoot bool, ownerCharID int, killer *ZonePlayer) {
+func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx string, mobHandle uint16, mobX, mobY int32, mobLevel uint8, expRange int, allCanLoot bool, ownerCharID int, looterPlayer *ZonePlayer, killer *ZonePlayer) {
 	if h.dataStore == nil || h.itemStore == nil {
 		return
 	}
@@ -849,6 +900,11 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 	dropMult := computeDropRateMultiplier(zMap, killer, mobLevel)
 	if dropMult <= 0 {
 		return
+	}
+
+	looterRef := looterPlayer
+	if looterRef == nil {
+		looterRef = killer
 	}
 
 	spawnCount := 0
@@ -878,7 +934,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 					if cenAmt > 0 {
 						dx, dy := offsetPos()
 						moneyItemID := h.resolveMoneyItemID()
-						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, killer)
+						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
 						di := zMap.SpawnMonsterDrop(moneyItemID, uint32(cenAmt), cenAmt, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, true, nil)
 						if h.gameLogDispatcher != nil {
 							h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
@@ -897,7 +953,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 					continue
 				}
 				if rand.Intn(1_000_000) < effRate {
-					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, killer)
+					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
 					h.rollAndSpawnDropEntry(zMap, tb.Box, 1, 0, 0, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
 				}
 			}
@@ -913,7 +969,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 					if qty <= 0 {
 						qty = 1
 					}
-					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, killer)
+					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
 					h.rollAndSpawnDropEntry(zMap, de.Item, qty, de.MinUpgrade, de.MaxUpgrade, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
 				}
 			}
@@ -932,7 +988,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 			if rand.Intn(1_000_000) < effRate {
 				if info, ok := h.itemStore.GetItemInfoByName(c.ItemInx); ok && info != nil {
 					dx, dy := offsetPos()
-					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, killer)
+					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
 					di := zMap.SpawnMonsterDrop(info.ID, 1, 1, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, false, nil)
 					if h.gameLogDispatcher != nil {
 						h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(info.ID), 1)
