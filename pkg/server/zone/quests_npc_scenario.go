@@ -100,8 +100,13 @@ func (m *ZoneMap) RemoveNPC(handle uint16) {
 	npc := m.npcs[handle]
 	delete(m.npcs, handle)
 	m.mu.Unlock()
-	if npc != nil && m.grid != nil {
-		m.grid.RemoveEntity(handle)
+	if npc != nil {
+		if m.grid != nil {
+			m.grid.RemoveEntity(handle)
+		}
+		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+		delPkt.WriteUint16(handle)
+		m.Broadcast(delPkt, 0)
 	}
 }
 

@@ -1120,11 +1120,15 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 
 	if crossCell {
 		// A. Nuevas entidades que entraron al rango de visión
+		// Nota: *ZoneNPC se envía con visibilidad de mapa completo en SendNPCs() al entrar al mapa
+		// y no se borra por movimiento AOI (evitando que desaparezcan íconos del minimapa).
 		enteredEnts := m.grid.GetEntitiesInCells(entered)
 		var enteredMobs []*ZoneMonster
-		var enteredNPCs []*ZoneNPC
 		for _, e := range enteredEnts {
 			if e.GetHandle() == p.MapObjectID {
+				continue
+			}
+			if _, isNPC := e.(*ZoneNPC); isNPC {
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok && p.Client != nil {
@@ -1137,8 +1141,6 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 					p.WriteCharacterDisplay(spawnSelf)
 					_ = other.Client.SendPacket(spawnSelf)
 				}
-			} else if npc, ok := e.(*ZoneNPC); ok {
-				enteredNPCs = append(enteredNPCs, npc)
 			} else if mob, ok := e.(*ZoneMonster); ok && !mob.IsDead {
 				enteredMobs = append(enteredMobs, mob)
 			} else if di, ok := e.(*ZoneDroppedItem); ok && p.Client != nil {
@@ -1147,17 +1149,17 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				_ = p.Client.SendPacket(pw)
 			}
 		}
-		if len(enteredNPCs) > 0 {
-			m.SendNPCList(p, enteredNPCs)
-		}
 		if len(enteredMobs) > 0 {
 			m.SendMobs(p, enteredMobs)
 		}
 
-		// B. Entidades que salieron del rango de visión
+		// B. Entidades que salieron del rango de visión (excluir *ZoneNPC para mantenerlos en minimapa)
 		leftEnts := m.grid.GetEntitiesInCells(left)
 		for _, e := range leftEnts {
 			if e.GetHandle() == p.MapObjectID {
+				continue
+			}
+			if _, isNPC := e.(*ZoneNPC); isNPC {
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok {

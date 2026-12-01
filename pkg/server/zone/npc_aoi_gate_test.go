@@ -115,7 +115,7 @@ func TestRouNGateToWhereResolution(t *testing.T) {
 	}
 }
 
-func TestNPCReenterAOISendsBriefInfoMob(t *testing.T) {
+func TestNPCVisibleAcrossMapAndVanishDeletes(t *testing.T) {
 	zMap := NewZoneMap(150, "RouN", "Roumen")
 	julia := &ZoneNPC{
 		Handle: 50,
@@ -131,6 +131,9 @@ func TestNPCReenterAOISendsBriefInfoMob(t *testing.T) {
 	zMap.grid.AddEntity(julia)
 	zMap.mu.Unlock()
 
+	slime := NewZoneMonster(51, 1, "Slime", "RouN", 7305, 8999, 0, 1, 100, 10, 5, 5, 5, 10, 10, 5, 10)
+	zMap.AddMonster(slime)
+
 	cc := &aoiCaptureConn{}
 	cli, _ := network.NewClient(cc, nil)
 	player := &ZonePlayer{
@@ -139,39 +142,73 @@ func TestNPCReenterAOISendsBriefInfoMob(t *testing.T) {
 		CurrentMap:  zMap,
 		Char:        &database.Character{ID: 1, Name: "Hero", XPos: 7305, YPos: 8999},
 	}
+	zMap.mu.Lock()
+	zMap.players[player.MapObjectID] = player
 	zMap.grid.AddEntity(player)
+	zMap.mu.Unlock()
 
-	// 1. Alejarse de Julia (cruzar varias celdas AOI) -> debe recibir BRIEFINFODELETE para handle 50
+	// 1. Alejarse de Julia y del Slime -> Slime SÍ recibe BRIEFINFODELETE, Julia NO (permanece en minimapa)
 	cc.buf.Reset()
 	movePw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_MOVERUN_CMD)
 	zMap.syncMoveAOI(player, 1000, 1000, movePw)
 	pktsOut := decodeCapturedPackets(t, cc.buf.Bytes())
-	gotDelete := false
+	gotDeleteNPC := false
+	gotDeleteMob := false
 	for _, pkt := range pktsOut {
 		if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD && len(pkt.Payload) >= 2 {
-			if binary.LittleEndian.Uint16(pkt.Payload[0:2]) == julia.Handle {
-				gotDelete = true
+			hnd := binary.LittleEndian.Uint16(pkt.Payload[0:2])
+			if hnd == julia.Handle {
+				gotDeleteNPC = true
+			}
+			if hnd == slime.Handle {
+				gotDeleteMob = true
 			}
 		}
 	}
-	if !gotDelete {
-		t.Fatalf("expected BRIEFINFODELETE for Julia (handle %d) when leaving AOI", julia.Handle)
+	if gotDeleteNPC {
+		t.Fatalf("did NOT expect BRIEFINFODELETE for ZoneNPC Julia (handle %d) when leaving AOI", julia.Handle)
+	}
+	if !gotDeleteMob {
+		t.Fatalf("expected BRIEFINFODELETE for ZoneMonster Slime (handle %d) when leaving AOI", slime.Handle)
 	}
 
-	// 2. Volver cerca de Julia -> debe recibir PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09) con handle 50
+	// 2. Volver cerca -> Slime se reenvía, Julia NO se duplica
 	cc.buf.Reset()
 	zMap.syncMoveAOI(player, 7305, 8999, movePw)
 	pktsIn := decodeCapturedPackets(t, cc.buf.Bytes())
-	gotRespawn := false
+	gotMobRespawn := false
+	gotNPCDup := false
 	for _, pkt := range pktsIn {
 		if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_MOB_CMD && len(pkt.Payload) >= 3 {
-			// Payload: 1B mobnum + 149B entry (primeros 2B = handle)
-			if binary.LittleEndian.Uint16(pkt.Payload[1:3]) == julia.Handle {
-				gotRespawn = true
+			hnd := binary.LittleEndian.Uint16(pkt.Payload[1:3])
+			if hnd == slime.Handle {
+				gotMobRespawn = true
+			}
+			if hnd == julia.Handle {
+				gotNPCDup = true
 			}
 		}
 	}
-	if !gotRespawn {
-		t.Fatalf("expected PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09) re-sending Julia (handle %d) on AOI re-entry", julia.Handle)
+	if !gotMobRespawn {
+		t.Fatalf("expected ZoneMonster Slime (handle %d) to be re-sent on AOI re-entry", slime.Handle)
+	}
+	if gotNPCDup {
+		t.Fatalf("did NOT expect ZoneNPC Julia (handle %d) to be duplicated on AOI re-entry", julia.Handle)
+	}
+
+	// 3. NPCVanish (script dinámico) SÍ debe emitir BRIEFINFODELETE al mapa
+	cc.buf.Reset()
+	zMap.bridgeNPCVanish(uint32(julia.Handle))
+	pktsVanish := decodeCapturedPackets(t, cc.buf.Bytes())
+	gotVanish := false
+	for _, pkt := range pktsVanish {
+		if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD && len(pkt.Payload) >= 2 {
+			if binary.LittleEndian.Uint16(pkt.Payload[0:2]) == julia.Handle {
+				gotVanish = true
+			}
+		}
+	}
+	if !gotVanish {
+		t.Fatalf("expected bridgeNPCVanish to broadcast BRIEFINFODELETE for Julia (handle %d)", julia.Handle)
 	}
 }
