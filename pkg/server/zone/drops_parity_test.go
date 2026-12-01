@@ -209,3 +209,145 @@ func TestDropsParity_Block1_ExpPartyAndBonuses(t *testing.T) {
 		}
 	})
 }
+
+func TestDropsParity_Block2_DropRateForcedUpgradeLootModesAndCenSplit(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+
+	// 1. Penalización de DropRate por nivel (Zone.exe dilfs_ItemDrop @ 0x0048F015) + AbDropRate + FieldBonus
+	t.Run("DropRateLevelPenaltyAndBonuses", func(t *testing.T) {
+		zm := NewZoneMap(20, "Eld", "Elderine")
+		killer := &ZonePlayer{Char: &database.Character{ID: 401, Level: 10}}
+
+		// diff < 0 -> 1000 (100%)
+		if got := computeDropRateMultiplier(zm, killer, 20); got != 1000 {
+			t.Fatalf("diff=-10: expected 1000, got %d", got)
+		}
+		// diff = 0 -> 1000 (100%)
+		if got := computeDropRateMultiplier(zm, killer, 10); got != 1000 {
+			t.Fatalf("diff=0: expected 1000, got %d", got)
+		}
+		// diff = +5 -> (10 - 5) * 100 = 500 (50%)
+		killer.Char.Level = 15
+		if got := computeDropRateMultiplier(zm, killer, 10); got != 500 {
+			t.Fatalf("diff=+5: expected 500, got %d", got)
+		}
+		if eff := effectiveDropRate(400_000, 500); eff != 200_000 {
+			t.Fatalf("effectiveDropRate(400000, 500) = %d, want 200000", eff)
+		}
+		// diff = +10 -> 0%
+		killer.Char.Level = 20
+		if got := computeDropRateMultiplier(zm, killer, 10); got != 0 {
+			t.Fatalf("diff=+10: expected 0, got %d", got)
+		}
+		// AbDropRate (+200) + FieldDropRateBonus (+150) se suman
+		killer.Char.Level = 15 // base 500
+		killer.AbDropRate = 200
+		zm.FieldDropRateBonus = 150
+		if got := computeDropRateMultiplier(zm, killer, 10); got != 850 {
+			t.Fatalf("diff=+5 + AbDropRate(200) + FieldBonus(150): expected 850, got %d", got)
+		}
+	})
+
+	// 2. Item_ForcedUpgrade [minUp, maxUp] en rollAndSpawnDropEntry
+	t.Run("ForcedUpgradeMinMaxRange", func(t *testing.T) {
+		h := &Handler{dataStore: ds, itemStore: ds.ItemStore}
+		zm := NewZoneMap(21, "Eld", "Elderine")
+		zm.SetDataStore(ds)
+
+		// Elegir un ítem existente en ItemStore
+		var sampleInx string
+		for _, cand := range []string{"ShortSword", "LongSword", "HP_Potion01"} {
+			if info, ok := ds.ItemStore.GetItemInfoByName(cand); ok && info != nil {
+				sampleInx = info.InxName
+				break
+			}
+		}
+		if sampleInx == "" {
+			t.Fatal("no sample item found in ItemStore")
+		}
+
+		offsetPos := func() (int32, int32) { return 500, 500 }
+		for i := 0; i < 10; i++ {
+			h.rollAndSpawnDropEntry(zm, sampleInx, 1, 3, 5, map[string]bool{}, offsetPos, 9001, 401, false, nil)
+		}
+		zm.mu.RLock()
+		count := len(zm.droppedItems)
+		for _, di := range zm.droppedItems {
+			if di.UpgradeLevel < 3 || di.UpgradeLevel > 5 {
+				zm.mu.RUnlock()
+				t.Fatalf("expected UpgradeLevel in [3,5], got %d", di.UpgradeLevel)
+			}
+		}
+		zm.mu.RUnlock()
+		if count != 10 {
+			t.Fatalf("expected 10 dropped items spawned, got %d", count)
+		}
+	})
+
+	// 3. CLooting::GetLooter (FFA / Sequential / Random) y reparto de Cen en Party
+	t.Run("PartyLootModesAndCenSplit", func(t *testing.T) {
+		repo := database.NewMemoryCharacterRepository()
+		h := &Handler{dataStore: ds, itemStore: ds.ItemStore, charRepo: repo}
+		zm := NewZoneMap(22, "Eld", "Elderine")
+		zm.SetDataStore(ds)
+
+		p1 := &ZonePlayer{MapObjectID: 501, Char: &database.Character{ID: 501, Name: "M1", Level: 20, XPos: 700, YPos: 700}}
+		p2 := &ZonePlayer{MapObjectID: 502, Char: &database.Character{ID: 502, Name: "M2", Level: 20, XPos: 720, YPos: 700}}
+		zm.AddPlayer(p1)
+		zm.AddPlayer(p2)
+
+		// A) FFA (flags=0) -> owner=0, allCanLoot=true
+		pFFA, err := repo.CreateParty(501, PartyLootFreeForAll)
+		if err != nil {
+			t.Fatalf("CreateParty FFA: %v", err)
+		}
+		_ = repo.AddPartyMember(pFFA, 502, 0)
+		owner, ffa := h.resolveDropLooter(zm, 710, 700, 1500, false, 501, p1)
+		if owner != 0 || !ffa {
+			t.Fatalf("FFA: expected owner=0 ffa=true, got owner=%d ffa=%v", owner, ffa)
+		}
+
+		// Reparto de Cen en party (101 Cen -> picker 51, partner 50)
+		h.distributePickedCen(zm, p1, 101)
+		if p1.Char.TCharacterState.Money != 51 || p2.Char.TCharacterState.Money != 50 {
+			t.Fatalf("Cen split (101): expected p1=51 p2=50, got p1=%d p2=%d",
+				p1.Char.TCharacterState.Money, p2.Char.TCharacterState.Money)
+		}
+
+		// B) Sequential (flags=1) -> rota 501 -> 502 -> 501
+		repo2 := database.NewMemoryCharacterRepository()
+		h2 := &Handler{dataStore: ds, itemStore: ds.ItemStore, charRepo: repo2}
+		pSeq, err := repo2.CreateParty(501, PartyLootSequential)
+		if err != nil {
+			t.Fatalf("CreateParty Seq: %v", err)
+		}
+		_ = repo2.AddPartyMember(pSeq, 502, 0)
+		partyLootCursor.Delete(pSeq)
+		o1, f1 := h2.resolveDropLooter(zm, 710, 700, 1500, false, 501, p1)
+		o2, f2 := h2.resolveDropLooter(zm, 710, 700, 1500, false, 501, p1)
+		o3, f3 := h2.resolveDropLooter(zm, 710, 700, 1500, false, 501, p1)
+		if f1 || f2 || f3 || o1 == o2 || o1 != o3 {
+			t.Fatalf("Sequential: expected alternating owners (o1!=o2, o1==o3, ffa=false), got (%d,%v) (%d,%v) (%d,%v)",
+				o1, f1, o2, f2, o3, f3)
+		}
+
+		// C) Random (flags=2) -> siempre miembro válido (501 o 502) y ffa=false
+		repo3 := database.NewMemoryCharacterRepository()
+		h3 := &Handler{dataStore: ds, itemStore: ds.ItemStore, charRepo: repo3}
+		pRnd, err := repo3.CreateParty(501, PartyLootRandom)
+		if err != nil {
+			t.Fatalf("CreateParty Random: %v", err)
+		}
+		_ = repo3.AddPartyMember(pRnd, 502, 0)
+		for i := 0; i < 10; i++ {
+			o, f := h3.resolveDropLooter(zm, 710, 700, 1500, false, 501, p1)
+			if f || (o != 501 && o != 502) {
+				t.Fatalf("Random: expected owner in {501,502} and ffa=false, got (%d,%v)", o, f)
+			}
+		}
+	})
+}

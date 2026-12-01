@@ -506,10 +506,13 @@ func TestFase13_DeathExpPartyRaidDropsAutoPickAndAnnounce(t *testing.T) {
 	}
 
 	moneyBefore := killer.Char.TCharacterState.Money
+	partnerMoneyBefore := partner.Char.TCharacterState.Money
 	cenDrop := zMap.SpawnMonsterDrop(h.resolveMoneyItemID(), 250, 250, 3000, 3000, mob.Handle, killer.Char.ID, DefaultDropOwnershipDuration, false, true, nil)
 	h.autoPickDroppedItem(zMap, killer, cenDrop)
-	if killer.Char.TCharacterState.Money != moneyBefore+250 {
-		t.Errorf("AutoPick de Cen esperado %d, obtenido %d", moneyBefore+250, killer.Char.TCharacterState.Money)
+	// En Party de 2 miembros cercanos (killer + partner), 250 Cen se reparte 125 / 125
+	if killer.Char.TCharacterState.Money != moneyBefore+125 || partner.Char.TCharacterState.Money != partnerMoneyBefore+125 {
+		t.Errorf("AutoPick de Cen en Party esperado +125/+125, obtenido killer=%d partner=%d",
+			killer.Char.TCharacterState.Money-moneyBefore, partner.Char.TCharacterState.Money-partnerMoneyBefore)
 	}
 	itemDropAuto := zMap.SpawnMonsterDrop(optInfoID, 1, 1, 3000, 3000, mob.Handle, killer.Char.ID, DefaultDropOwnershipDuration, false, false, opts)
 	h.autoPickDroppedItem(zMap, killer, itemDropAuto)

@@ -3486,14 +3486,7 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	if dropped.IsCenDrop {
-		beforeMoney := player.Char.TCharacterState.Money
-		_ = h.charRepo.AddCharMoney(player.Char.ID, int64(lot))
-		if player.Char.TCharacterState.Money == beforeMoney {
-			player.Char.TCharacterState.Money += int64(lot)
-		}
-		cenCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CENCHANGE_CMD)
-		cenCmd.WriteUint64(uint64(player.Char.TCharacterState.Money))
-		_ = client.SendPacket(cenCmd)
+		h.distributePickedCen(player.CurrentMap, player, int64(lot))
 
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_ACK)
 		ack.WriteUint16(dropped.ItemID)
@@ -3513,7 +3506,7 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
 	}
 
-	h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, 0xFFFF)
+	h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, dropped.UpgradeLevel, 0xFFFF)
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICK_ACK)
 	ack.WriteUint16(dropped.ItemID) // itemid (2B)

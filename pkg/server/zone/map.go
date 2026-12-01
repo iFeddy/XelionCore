@@ -176,6 +176,7 @@ type ZoneDroppedItem struct {
 	OwnerExpiresAt time.Time
 	AllCanLoot     bool
 	IsCenDrop      bool
+	UpgradeLevel   byte
 	StatOptions    []item.ItemStatOption
 	CreatedAt      time.Time
 }
@@ -244,8 +245,9 @@ type ZoneMap struct {
 	regenGroups      map[string]*MobRegenGroup
 	luaEngine        *lua.Engine
 	loadedAIScripts  map[string]bool
-	worldBridge      *ZoneWorldBridge
-	aiTimersSec      map[int]int64
+	worldBridge        *ZoneWorldBridge
+	aiTimersSec        map[int]int64
+	FieldDropRateBonus int // FieldMap::fm_GetFieldBonus (escala /1000, ej. +200 = +20%)
 
 	// Campos de subsistemas de la Fase 15 (Instancias Lua, KQ, Guild Tournament y Bodas)
 	IsInstance         bool

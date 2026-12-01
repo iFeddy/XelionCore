@@ -175,6 +175,7 @@ type ZonePlayer struct {
 	AbSpeedRate     int
 	AbAtkSpeedRate  int
 	AbExpRate       int
+	AbDropRate      int
 	AbResistPoison  int
 	AbResistDisease int
 	AbResistCurse   int
