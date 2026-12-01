@@ -1656,6 +1656,9 @@ func (m *ZoneMap) respawnMonster(mob *ZoneMonster) {
 	mob.LastSkillName = ""
 	mob.HelpCalled = false
 	mob.IsMoving = false
+	mob.RoamIndex = 0
+	mob.RoamReverse = false
+	mob.RoamWaitUntil = time.Time{}
 	if mob.Route != nil || mob.IsRoaming {
 		mob.AIState = MobAIRoam
 	} else {

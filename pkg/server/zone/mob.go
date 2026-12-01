@@ -10,6 +10,7 @@ import (
 
 	"github.com/iFeddy/XelionCore/pkg/data/blockinfo"
 	"github.com/iFeddy/XelionCore/pkg/data/mobregen"
+	"github.com/iFeddy/XelionCore/pkg/data/mobroam"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
@@ -1018,7 +1019,18 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 			}
 		}
 		if ds.MobRoam != nil {
-			if rt, ok := ds.MobRoam.GetRoute(tmpl.InxName); ok && len(rt.Points) > 0 {
+			var rt *mobroam.Route
+			if groupID != "" {
+				if r, ok := ds.MobRoam.GetRoute(groupID); ok && len(r.Points) > 0 {
+					rt = r
+				}
+			}
+			if rt == nil {
+				if r, ok := ds.MobRoam.GetRoute(tmpl.InxName); ok && len(r.Points) > 0 {
+					rt = r
+				}
+			}
+			if rt != nil {
 				mob.Route = rt
 				mob.AIState = MobAIRoam
 			}

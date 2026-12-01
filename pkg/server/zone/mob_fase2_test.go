@@ -390,4 +390,64 @@ end
 			t.Fatalf("AIScriptFunc should be preserved after respawn, got %q", boss.AIScriptFunc)
 		}
 	})
+
+	// 10. Enlace de MobRoam por groupID (MobRegen) + avance por waypoints + reset limpio en respawn
+	t.Run("MobRoamGroupIDBindingAndWaypoints", func(t *testing.T) {
+		roamMap := NewZoneMap(3, "AdlThorn01", "AdlThorn01")
+		roamMap.SetDataStore(ds)
+		tmpl := cat.ByInx["fognepilim"]
+		if tmpl == nil {
+			t.Fatal("FogNepilim not found in MobCatalog")
+		}
+		rt, ok := ds.MobRoam.GetRoute("AdlThornR01")
+		if !ok || len(rt.Points) < 2 {
+			t.Fatalf("expected AdlThornR01 route with >=2 waypoints in MobRoam")
+		}
+		// Spawnear en el primer waypoint con groupID="AdlThornR01"
+		wp0 := rt.Points[0]
+		wp1 := rt.Points[1]
+		mob := roamMap.SpawnMobFromTemplate(tmpl, int32(wp0.X), int32(wp0.Y), 0, "AdlThornR01", 60, false)
+		if mob.Route == nil || mob.Route.Route != "AdlThornR01" {
+			t.Fatalf("expected mob.Route bound to AdlThornR01 via groupID, got %+v", mob.Route)
+		}
+		if mob.AIState != MobAIRoam {
+			t.Fatalf("expected MobAIRoam state, got %v", mob.AIState)
+		}
+
+		// Avanzar TickMonsters100ms simulando tiempo real: primero llega a wp0 (pasa a RoamIndex=1),
+		// luego pasa RoamRestTimeMs y camina hacia wp1.
+		base := time.Now()
+		roamMap.TickMonsters100ms(base)
+		if mob.RoamIndex != 1 {
+			t.Fatalf("expected RoamIndex=1 after reaching wp0, got %d", mob.RoamIndex)
+		}
+		startX, startY := mob.X, mob.Y
+		// Avanzar más allá del tiempo de descanso y simular varios ticks de movimiento
+		cur := base.Add(10 * time.Second)
+		for i := 0; i < 6; i++ {
+			roamMap.TickMonsters100ms(cur)
+			cur = cur.Add(500 * time.Millisecond)
+		}
+		if mob.X == startX && mob.Y == startY {
+			t.Fatalf("expected mob to move from wp0(%d,%d) toward wp1(%d,%d), stayed at (%d,%d)",
+				startX, startY, wp1.X, wp1.Y, mob.X, mob.Y)
+		}
+		if mob.DestX != int32(wp1.X) || mob.DestY != int32(wp1.Y) {
+			t.Fatalf("expected mob destination=(%d,%d) [wp1], got (%d,%d)", wp1.X, wp1.Y, mob.DestX, mob.DestY)
+		}
+
+		// Verificar que respawnMonster preserva Route y resetea RoamIndex=0 y RoamReverse=false
+		mob.RoamIndex = 2
+		mob.RoamReverse = true
+		roamMap.respawnMonster(mob)
+		if mob.Route == nil || mob.Route.Route != "AdlThornR01" {
+			t.Fatalf("expected Route preserved after respawn, got %+v", mob.Route)
+		}
+		if mob.RoamIndex != 0 || mob.RoamReverse {
+			t.Fatalf("expected RoamIndex=0 and RoamReverse=false after respawn, got idx=%d rev=%v", mob.RoamIndex, mob.RoamReverse)
+		}
+		if mob.AIState != MobAIRoam {
+			t.Fatalf("expected AIState=MobAIRoam after respawn, got %v", mob.AIState)
+		}
+	})
 }
