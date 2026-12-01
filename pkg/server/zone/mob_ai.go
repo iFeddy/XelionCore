@@ -1999,6 +1999,31 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	maxWC := mob.MaxWC
 	th := mob.TH
 	atkSpd := mob.AttackSpeed
+	// Paridad Zone.exe ShineMob::so_mob_SelectWeapon (0x004AB8AA): si MobAttackSequence
+	// no eligió una skill específica, seleccionar arma/skill de MobWeapon.shn por BlastRate.
+	if skillName == "" && mob.Template != nil && len(mob.Template.Weapons) > 0 {
+		if wIdx, we := mob.SelectWeapon(now); we != nil {
+			if we.Skill != "" {
+				skillName = we.Skill
+			}
+			if we.MinWC > 0 || we.MaxWC > 0 {
+				minWC = we.MinWC
+				maxWC = we.MaxWC
+			}
+			if we.TH > 0 {
+				th = uint32(we.TH)
+			}
+			if we.AtkSpd > 0 {
+				atkSpd = we.AtkSpd
+			}
+			if we.AtkDly > 0 {
+				if mob.WeaponCooldowns == nil {
+					mob.WeaponCooldowns = make(map[int]time.Time)
+				}
+				mob.WeaponCooldowns[wIdx] = now.Add(time.Duration(we.AtkDly) * time.Millisecond)
+			}
+		}
+	}
 	if atkSpd == 0 {
 		atkSpd = 1000
 	}
@@ -2208,6 +2233,8 @@ func (m *ZoneMap) ApplyDamageToMonster(mob *ZoneMonster, attacker *ZonePlayer, d
 	if isDead {
 		m.NotifyMonsterDeath(mob, attacker)
 	} else {
+		m.triggerMobAutoActionOnDamaged(mob, attacker)
+		m.checkMobCondition(mob)
 		m.BroadcastMobChat(mob, "Damaged")
 		for _, p := range m.GetPlayers() {
 			if p != nil && p.Client != nil && p.TargetHandle == mob.Handle {
@@ -2216,6 +2243,99 @@ func (m *ZoneMap) ApplyDamageToMonster(mob *ZoneMonster, attacker *ZonePlayer, d
 		}
 	}
 	return restHP, isDead
+}
+
+// triggerMobAutoActionOnDamaged replica BossFieldContent::MobAutomaticActionList::maal_MobDamaged
+// (Zone.exe @ 0x005D4C40, invocada desde ShineMob::so_DamagedBy+0x19B):
+// para reglas de MobAutoAction.shn con ActionType == 1 (ApplyAbState), evalúa
+// rand(1000) < EffectRate y dist^2 < Range^2, aplicando StateInx (con Strength) al atacante.
+func (m *ZoneMap) triggerMobAutoActionOnDamaged(mob *ZoneMonster, attacker *ZonePlayer) {
+	if m == nil || mob == nil || attacker == nil {
+		return
+	}
+	m.mu.RLock()
+	h := m.handler
+	m.mu.RUnlock()
+	if h == nil || h.dataStore == nil || h.dataStore.MobCatalog == nil {
+		return
+	}
+	rules := h.dataStore.MobCatalog.AutoActions[strings.ToLower(mob.InxName)]
+	if len(rules) == 0 {
+		return
+	}
+	mx, my := mob.GetPosition()
+	px, py := attacker.GetPosition()
+	dx := int64(px - mx)
+	dy := int64(py - my)
+	distSq := dx*dx + dy*dy
+
+	for _, r := range rules {
+		if r.ActionType != 1 || r.StateInx == "" {
+			continue
+		}
+		if r.EffectRate <= 0 || rand.Intn(1000) >= r.EffectRate {
+			continue
+		}
+		if r.Range > 0 && distSq >= int64(r.Range)*int64(r.Range) {
+			continue
+		}
+		if abID, dur, def, sub, ok := h.resolveAbStateInfo(r.StateInx, r.Strength); ok {
+			isBuff := def == nil || def.DispelIndex != 2
+			h.applyOneAbStateToPlayer(attacker, abID, r.StateInx, r.Strength, dur, isBuff, sub)
+		}
+	}
+}
+
+// checkMobCondition replica ShineMob::so_mob_CheckCondition (Zone.exe @ 0x00554420) y
+// ShineMob::so_mob_SetAnimationLevel (Zone.exe @ 0x00553460):
+// evalúa las condiciones de MobConditionServer.shn en orden secuencial según AnimationLevel
+// y difunde PROTO_NC_ACT_ANIMATION_LEVEL_CHANGE_CMD (0x2076, 3B: handle uint16 + aniLv uint8).
+func (m *ZoneMap) checkMobCondition(mob *ZoneMonster) {
+	if m == nil || mob == nil {
+		return
+	}
+	m.mu.RLock()
+	h := m.handler
+	m.mu.RUnlock()
+	if h == nil || h.dataStore == nil || h.dataStore.MobCatalog == nil {
+		return
+	}
+	conds := h.dataStore.MobCatalog.Conditions[strings.ToLower(mob.InxName)]
+	if len(conds) == 0 {
+		return
+	}
+	mob.mu.Lock()
+	curLv := int(mob.AnimationLevel)
+	if curLv >= len(conds) || mob.MaxHP <= 0 {
+		mob.mu.Unlock()
+		return
+	}
+	cond := conds[curLv]
+	matched := false
+	if cond.MCType == 0 { // HP percentage
+		hpPct := (mob.CurHP * 100) / mob.MaxHP
+		if hpPct >= cond.MCValueMin && hpPct <= cond.MCValueMax {
+			matched = true
+		}
+	}
+	if !matched {
+		mob.mu.Unlock()
+		return
+	}
+	mob.AnimationLevel++
+	newLv := mob.AnimationLevel
+	mx, my := int(mob.X), int(mob.Y)
+	handle := mob.Handle
+	mob.mu.Unlock()
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_ANIMATION_LEVEL_CHANGE_CMD)
+	pw.WriteUint16(handle)
+	pw.WriteByte(newLv)
+	if m.grid != nil {
+		m.grid.BroadcastAOI(pw, mx, my, 0)
+	} else {
+		m.Broadcast(pw, 0)
+	}
 }
 
 // NotifyMonsterDeath delega la muerte del monstruo al pipeline completo de EXP, drops, anuncios y títulos.

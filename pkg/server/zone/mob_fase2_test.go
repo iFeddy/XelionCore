@@ -1,0 +1,137 @@
+package zone
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/iFeddy/XelionCore/pkg/database"
+)
+
+func TestMobFase2_ActiveSHNParity(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "..", "data")
+	ds, err := LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+	cat := ds.MobCatalog
+	if cat == nil {
+		t.Fatal("MobCatalog is nil")
+	}
+
+	// 1. MobInfo + MobInfoServer + MobKillAble (3 flags) + ResIndex + Str..Men
+	t.Run("MobInfoAndServerFields", func(t *testing.T) {
+		slime := cat.ByInx["slime"]
+		if slime == nil {
+			t.Fatal("Slime not found in MobCatalog")
+		}
+		if slime.ResIndex == "" {
+			t.Errorf("Slime.ResIndex should be loaded from MobInfoServer.shn")
+		}
+		if !slime.IsKillable || !slime.IsKillableByMob || !slime.IsKillableByCheat {
+			t.Errorf("Slime MobKillInx=0 should have User/Mob/Cheat all true: got (%v,%v,%v)",
+				slime.IsKillable, slime.IsKillableByMob, slime.IsKillableByCheat)
+		}
+		foundUnkillable := false
+		for _, tmpl := range cat.ByID {
+			if tmpl.MobKillInx == 1 {
+				foundUnkillable = true
+				if tmpl.IsKillable || tmpl.IsKillableByMob || tmpl.IsKillableByCheat {
+					t.Errorf("Mob %s (MobKillInx=1) expected all killable flags false, got (%v,%v,%v)",
+						tmpl.InxName, tmpl.IsKillable, tmpl.IsKillableByMob, tmpl.IsKillableByCheat)
+				}
+				break
+			}
+		}
+		if !foundUnkillable {
+			t.Error("expected at least one mob with MobKillInx=1")
+		}
+	})
+
+	// 2. MobWeapon.shn: multi-weapon + BlastRate + cMobWeaponRate override + cooldown
+	t.Run("MobWeaponMultiAndSelect", func(t *testing.T) {
+		var multi *MobTemplate
+		for _, tmpl := range cat.ByID {
+			if len(tmpl.Weapons) >= 2 {
+				multi = tmpl
+				break
+			}
+		}
+		if multi == nil {
+			t.Fatal("expected at least one mob with >= 2 MobWeapon entries")
+		}
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		mob := zMap.SpawnMobFromTemplate(multi, 0, 0, 0, "", 0, false)
+		overrides := make([]uint16, len(multi.Weapons))
+		overrides[len(multi.Weapons)-1] = 1000
+		mob.WeaponRateOverrides = overrides
+
+		now := time.Now()
+		idx, we := mob.SelectWeapon(now)
+		if idx != len(multi.Weapons)-1 || we == nil {
+			t.Fatalf("expected weapon %d selected with rate=1000, got idx=%d", len(multi.Weapons)-1, idx)
+		}
+		mob.WeaponCooldowns = map[int]time.Time{idx: now.Add(10 * time.Second)}
+		overrides[0] = 1000
+		idx2, we2 := mob.SelectWeapon(now)
+		if idx2 == idx || we2 == nil {
+			t.Fatalf("expected cooldown to skip weapon %d, got idx2=%d", idx, idx2)
+		}
+	})
+
+	// 3. MobConditionServer.shn: WarL_Pore AniLv 0 -> 1 (31..60% HP) -> 2 (0..30% HP)
+	t.Run("MobConditionServerAniLv", func(t *testing.T) {
+		pore := cat.ByInx["warl_pore"]
+		if pore == nil {
+			t.Fatal("WarL_Pore not found")
+		}
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		zMap.SetHandler(&Handler{dataStore: ds})
+		mob := zMap.SpawnMobFromTemplate(pore, 100, 100, 0, "", 0, false)
+		mob.MaxHP = 1000
+		mob.CurHP = 1000
+
+		zMap.ApplyDamageToMonster(mob, nil, 200)
+		if mob.AnimationLevel != 0 {
+			t.Fatalf("at 80%% HP expected AniLv=0, got %d", mob.AnimationLevel)
+		}
+		zMap.ApplyDamageToMonster(mob, nil, 300)
+		if mob.AnimationLevel != 1 {
+			t.Fatalf("at 50%% HP expected AniLv=1, got %d", mob.AnimationLevel)
+		}
+		zMap.ApplyDamageToMonster(mob, nil, 300)
+		if mob.AnimationLevel != 2 {
+			t.Fatalf("at 20%% HP expected AniLv=2, got %d", mob.AnimationLevel)
+		}
+	})
+
+	// 4. MobAutoAction.shn: B_CrackerGuardian aplica StaCrackerWCDownRate al atacante en rango
+	t.Run("MobAutoActionOnDamaged", func(t *testing.T) {
+		guard := cat.ByInx["b_crackerguardian"]
+		if guard == nil {
+			t.Fatal("B_CrackerGuardian not found")
+		}
+		zMap := NewZoneMap(1, "Eld", "Elderine")
+		zMap.SetDataStore(ds)
+		h := &Handler{dataStore: ds}
+		zMap.SetHandler(h)
+
+		mob := zMap.SpawnMobFromTemplate(guard, 500, 500, 0, "", 0, false)
+		mob.MaxHP = 10000
+		mob.CurHP = 10000
+
+		farPlayer := &ZonePlayer{MapObjectID: 10, CurrentMap: zMap, MaxHP: 1000, Char: &database.Character{XPos: 3000, YPos: 500}}
+		zMap.ApplyDamageToMonster(mob, farPlayer, 10)
+		if len(farPlayer.ActiveStates) != 0 {
+			t.Fatalf("out-of-range attacker should not receive MobAutoAction AbState, got %d states", len(farPlayer.ActiveStates))
+		}
+
+		nearPlayer := &ZonePlayer{MapObjectID: 11, CurrentMap: zMap, MaxHP: 1000, Char: &database.Character{XPos: 600, YPos: 500}}
+		zMap.ApplyDamageToMonster(mob, nearPlayer, 10)
+		if len(nearPlayer.ActiveStates) == 0 {
+			t.Fatalf("in-range attacker should receive StaCrackerWCDownRate from MobAutoAction.shn")
+		}
+	})
+}

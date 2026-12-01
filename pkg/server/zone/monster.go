@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"math/rand"
 	"sync"
 	"time"
 
@@ -76,9 +77,24 @@ type ZoneMonster struct {
 	EnemyDetectType  int // > 0 => agresivo (auto-detecta jugadores)
 	ReturnToRegen    bool
 	AllCanLoot       bool
-	Visible          bool
-	IsKillableByUser bool
-	Rank             uint8
+	Visible           bool
+	IsKillableByUser  bool
+	IsKillableByMob   bool
+	IsKillableByCheat bool
+	IsPlayerSide      bool
+	AbsoluteSize      int
+	Str               uint16
+	Dex               uint16
+	Con               uint16
+	Int               uint16
+	Men               uint16
+	KQKillPoint       uint16
+	BroadAtDead       bool
+	AtkHPRcvDly       uint16
+	AtkHPRcv          uint16
+	DmgByHealMin      uint16
+	DmgByHealMax      uint16
+	Rank              uint8
 	GradeType        int
 	MobType          int
 	RaceType         int
@@ -116,8 +132,11 @@ type ZoneMonster struct {
 	Animation      string
 	AnimationLevel uint8
 	KQTeamType     uint8
-	AIScriptFunc   string
-	BehaviorFunc   string
+	AIScriptFunc        string
+	BehaviorFunc        string
+	WeaponRateOverrides []uint16          // cMobWeaponRate (Zone.exe sm_scene_SetWeaponRate @ 0x0050E0C0)
+	WeaponCooldowns     map[int]time.Time // Cooldown por índice de MobWeapon.shn (so_mob_SelectWeapon @ 0x004AB90C)
+	CurWeaponIdx        int
 }
 
 // NewZoneMonster inicializa un monstruo con stats de combate compatibles con llamadas previas.
@@ -161,10 +180,51 @@ func NewZoneMonster(handle uint16, mobID uint16, name, mapID string, x, y int32,
 		EXPRange:         1500,
 		RegenIntervalSec: 25,
 		ReturnToRegen:    true,
-		Visible:          true,
-		IsKillableByUser: true,
-		AIState:          MobAIIdle,
+		Visible:           true,
+		IsKillableByUser:  true,
+		IsKillableByMob:   true,
+		IsKillableByCheat: true,
+		AIState:           MobAIIdle,
 	}
+}
+
+// GetUseWeaponRate replica ShineMob::sm_GetUseWeaponRate (Zone.exe @ 0x004AA060):
+// retorna el override de cMobWeaponRate si existe para el índice, o MobWeapon.BlastRate.
+func (m *ZoneMonster) GetUseWeaponRate(idx int) uint16 {
+	if idx < 0 {
+		return 0
+	}
+	if idx < len(m.WeaponRateOverrides) {
+		return m.WeaponRateOverrides[idx]
+	}
+	if m.Template != nil && idx < len(m.Template.Weapons) {
+		return m.Template.Weapons[idx].BlastRate
+	}
+	return 0
+}
+
+// SelectWeapon replica ShineMob::so_mob_SelectWeapon (Zone.exe @ 0x004AB8AA..0x004AB9A0):
+// recorre MobDataBoxIndex.weapon[] en orden inverso (N-1 -> 0), verifica cooldown por arma
+// y evalúa rand(1000) <= GetUseWeaponRate(i). Retorna (-1, nil) si ninguna arma aplica.
+// Requiere que el caller mantenga m.mu.Lock() o se invoque sin contención.
+func (m *ZoneMonster) SelectWeapon(now time.Time) (int, *MobWeaponEntry) {
+	if m == nil || m.Template == nil || len(m.Template.Weapons) == 0 {
+		return -1, nil
+	}
+	for i := len(m.Template.Weapons) - 1; i >= 0; i-- {
+		if m.WeaponCooldowns != nil {
+			if cd, ok := m.WeaponCooldowns[i]; ok && now.Before(cd) {
+				continue
+			}
+		}
+		rate := int(m.GetUseWeaponRate(i))
+		if rand.Intn(1000) <= rate {
+			m.CurWeaponIdx = i
+			return i, &m.Template.Weapons[i]
+		}
+	}
+	m.CurWeaponIdx = -1
+	return -1, nil
 }
 
 // GetHandle implementa GridEntity para ZoneMonster.

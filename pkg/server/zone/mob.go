@@ -12,62 +12,121 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
+// MobWeaponEntry representa una fila oficial completa de MobWeapon.shn (sizeof=152 en Zone.pdb).
+type MobWeaponEntry struct {
+	ID              uint32
+	InxName         string
+	Skill           string
+	AtkSpd          uint16
+	BlastRate       uint16
+	AtkDly          uint16
+	SwingTime       uint16
+	HitTime         uint16
+	AtkType         int
+	MinWC           uint32
+	MaxWC           uint32
+	TH              uint16
+	MinMA           uint32
+	MaxMA           uint32
+	MH              uint16
+	Range           uint16
+	MopAttackTarget int
+	HitType         int
+	StaName         string
+	StaStrength     uint16
+	StaRate         uint16
+	AggroInitialize uint16
+}
+
+// MobKillAbleEntry representa una fila oficial de MobKillAble.shn (sizeof=7 en Zone.pdb).
+type MobKillAbleEntry struct {
+	MobKillInx int
+	Cheat      bool
+	Mob        bool
+	User       bool
+}
+
 // MobTemplate unifica la definición oficial de un monstruo desde MobInfo.shn,
 // MobInfoServer.shn, MobSpecies.shn y MobWeapon.shn.
 type MobTemplate struct {
-	ID               uint16
-	InxName          string
-	Name             string
-	Level            uint8
-	MaxHP            int
-	MaxSP            int
-	WalkSpeed        uint16
-	RunSpeed         uint16
-	IsNPC            bool
-	Size             int
-	GradeType        int
-	MobType          int
-	Visible          bool
-	AC               uint32
-	TB               uint32
-	MR               uint32
-	MB               uint32
-	EnemyDetectType  int
-	MobKillInx       int
-	MonEXP           uint32
-	EXPRange         int
-	DetectRange      int
-	FollowRange      int
-	PeaceHPRecovDly  int
-	PeaceHPRecov     int
-	MobRaceType      int
-	Rank             uint8
-	FamilyArea       int
-	FamilyRescueArea int
-	FamilyRescueCnt  int
-	ReturnToRegen    bool
-	IsRoaming        bool
-	RoamDistance     int
-	RoamRestTimeMs   int
-	AllCanLoot       bool
-	RegenIntervalSec int
-	// Arma básica (MobWeapon.shn)
-	MinWC         uint32
-	MaxWC         uint32
-	TH            uint32
-	MinMA         uint32
-	MaxMA         uint32
-	MH            uint32
-	AttackRange   int
-	AttackDelayMs int
-	AttackSpeed   uint16
-	SwingTimeMs   int
-	HitTimeMs     int
-	StaName       string
-	StaStrength   int
-	StaRate       int
-	SpeciesParent string
-	IsKillable    bool
+	ID                uint16
+	InxName           string
+	Name              string
+	Level             uint8
+	MaxHP             int
+	MaxSP             int
+	WalkSpeed         uint16
+	RunSpeed          uint16
+	IsNPC             bool
+	Size              int
+	WeaponType        int
+	ArmorType         int
+	GradeType         int
+	MobType           int
+	IsPlayerSide      bool
+	AbsoluteSize      int
+	Visible           bool
+	AC                uint32
+	TB                uint32
+	MR                uint32
+	MB                uint32
+	EnemyDetectType   int
+	MobKillInx        int
+	MonEXP            uint32
+	EXPRange          int
+	DetectRange       int
+	FollowRange       int
+	ResetInterval     uint8
+	CutInterval       uint16
+	CutNonAT          uint32
+	PeaceHPRecovDly   int
+	PeaceHPRecov      int
+	AtkHPRcvDly       uint16
+	AtkHPRcv          uint16
+	Str               uint16
+	Dex               uint16
+	Con               uint16
+	Int               uint16
+	Men               uint16
+	MobRaceType       int
+	Rank              uint8
+	FamilyArea        int
+	FamilyRescueArea  int
+	FamilyRescueCnt   int
+	ResIndex          string
+	KQKillPoint       uint16
+	ReturnToRegen     bool
+	IsRoaming         bool
+	RoamingNumber     uint8
+	RoamDistance      int
+	RoamRestTimeMs    int
+	BroadAtDead       bool
+	TurnSpeed         uint16
+	WalkChase         uint16
+	AllCanLoot        bool
+	DmgByHealMin      uint16
+	DmgByHealMax      uint16
+	RegenIntervalSec  int
+	// Arma básica (MobWeapon.shn) + lista completa de armas/skills
+	MinWC             uint32
+	MaxWC             uint32
+	TH                uint32
+	MinMA             uint32
+	MaxMA             uint32
+	MH                uint32
+	AttackRange       int
+	AttackDelayMs     int
+	AttackSpeed       uint16
+	SwingTimeMs       int
+	HitTimeMs         int
+	StaName           string
+	StaStrength       int
+	StaRate           int
+	Weapons           []MobWeaponEntry
+	SpeciesParent     string
+	IsKillable        bool
+	IsKillableByMob   bool
+	IsKillableByCheat bool
 }
 
 // MobSkillDef almacena los atributos de una skill activa usable por monstruos desde ActiveSkill.shn + ActiveSkillInfoServer.shn.
@@ -148,40 +207,50 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 				continue
 			}
 			t := &MobTemplate{
-				ID:               id,
-				InxName:          inx,
-				Name:             strings.TrimSpace(row.GetString("Name")),
-				Level:            uint8(row.GetInt("Level")),
-				MaxHP:            row.GetInt("MaxHP"),
-				WalkSpeed:        uint16(row.GetInt("WalkSpeed")),
-				RunSpeed:         uint16(row.GetInt("RunSpeed")),
-				IsNPC:            row.GetByte("IsNPC") != 0,
-				Size:             row.GetInt("Size"),
-				GradeType:        row.GetInt("GradeType"),
-				MobType:          row.GetInt("Type"),
-				MaxSP:            100,
-				AttackRange:      120,
-				AttackDelayMs:    1300,
-				DetectRange:      264,
-				FollowRange:      1500,
-				EXPRange:         1500,
-				RegenIntervalSec: 25,
-				ReturnToRegen:    true,
-				Visible:          true,
-				IsKillable:       true,
+				ID:                id,
+				InxName:           inx,
+				Name:              strings.TrimSpace(row.GetString("Name")),
+				Level:             uint8(row.GetInt("Level")),
+				MaxHP:             row.GetInt("MaxHP"),
+				WalkSpeed:         uint16(row.GetInt("WalkSpeed")),
+				RunSpeed:          uint16(row.GetInt("RunSpeed")),
+				IsNPC:             row.GetByte("IsNPC") != 0,
+				Size:              row.GetInt("Size"),
+				WeaponType:        row.GetInt("WeaponType"),
+				ArmorType:         row.GetInt("ArmorType"),
+				GradeType:         row.GetInt("GradeType"),
+				MobType:           row.GetInt("Type"),
+				IsPlayerSide:      row.GetByte("IsPlayerSide") != 0,
+				AbsoluteSize:      row.GetInt("AbsoluteSize"),
+				MaxSP:             100,
+				AttackRange:       120,
+				AttackDelayMs:     1300,
+				DetectRange:       264,
+				FollowRange:       1500,
+				EXPRange:          1500,
+				RegenIntervalSec:  25,
+				ReturnToRegen:     true,
+				Visible:           true,
+				IsKillable:        true,
+				IsKillableByMob:   true,
+				IsKillableByCheat: true,
 			}
 			cat.ByID[id] = t
 			cat.ByInx[strings.ToLower(inx)] = t
 		}
 	}
 
-	// 2. MobKillAble.shn
-	killAbleMap := make(map[int]bool)
+	// 2. MobKillAble.shn (3 flags oficiales: Cheat, Mob, User)
+	killAbleMap := make(map[int]MobKillAbleEntry)
 	if f := ds.GetSHN("MobKillAble"); f != nil {
 		for _, row := range f.Rows {
 			killInx := row.GetInt("MobKillInx")
-			userKill := row.GetByte("User") != 0
-			killAbleMap[killInx] = userKill
+			killAbleMap[killInx] = MobKillAbleEntry{
+				MobKillInx: killInx,
+				Cheat:      row.GetByte("Cheat") != 0,
+				Mob:        row.GetByte("Mob") != 0,
+				User:       row.GetByte("User") != 0,
+			}
 		}
 	}
 
@@ -204,8 +273,10 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 			t.MB = uint32(row.GetUint16("MB"))
 			t.EnemyDetectType = row.GetInt("EnemyDetectType")
 			t.MobKillInx = row.GetInt("MobKillInx")
-			if uk, ok := killAbleMap[t.MobKillInx]; ok {
-				t.IsKillable = uk
+			if ka, ok := killAbleMap[t.MobKillInx]; ok {
+				t.IsKillable = ka.User
+				t.IsKillableByMob = ka.Mob
+				t.IsKillableByCheat = ka.Cheat
 			}
 			t.MonEXP = uint32(row.GetInt("MonEXP"))
 			if r := int(row.GetUint16("EXPRange")); r > 0 {
@@ -214,31 +285,49 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 			if d := int(row.GetUint16("DetectCha")); d > 0 {
 				t.DetectRange = d
 			}
+			t.ResetInterval = row.GetByte("ResetInterval")
+			t.CutInterval = row.GetUint16("CutInterval")
+			t.CutNonAT = row.GetUint32("CutNonAT")
 			if fCha := row.GetInt("FollowCha"); fCha > 0 {
 				t.FollowRange = fCha
 			}
 			t.PeaceHPRecovDly = int(row.GetUint16("PceHPRcvDly"))
 			t.PeaceHPRecov = int(row.GetUint16("PceHPRcv"))
+			t.AtkHPRcvDly = row.GetUint16("AtkHPRcvDly")
+			t.AtkHPRcv = row.GetUint16("AtkHPRcv")
+			t.Str = row.GetUint16("Str")
+			t.Dex = row.GetUint16("Dex")
+			t.Con = row.GetUint16("Con")
+			t.Int = row.GetUint16("Int")
+			t.Men = row.GetUint16("Men")
 			t.MobRaceType = row.GetInt("MobRaceType")
 			t.Rank = row.GetByte("Rank")
 			t.FamilyArea = row.GetInt("FamilyArea")
 			t.FamilyRescueArea = row.GetInt("FamilyRescArea")
 			t.FamilyRescueCnt = int(row.GetByte("FamilyRescCount"))
+			t.ResIndex = strings.TrimSpace(row.GetString("ResIndex"))
+			t.KQKillPoint = row.GetUint16("KQKillPoint")
 			t.ReturnToRegen = row.GetByte("Return2Regen") != 0
 			t.IsRoaming = row.GetByte("IsRoaming") != 0
+			t.RoamingNumber = row.GetByte("RoamingNumber")
 			t.RoamDistance = int(row.GetUint16("RoamingDistance"))
 			t.RoamRestTimeMs = int(row.GetUint16("RoamingRestTime"))
 			if sp := int(row.GetUint16("MaxSP")); sp > 0 {
 				t.MaxSP = sp
 			}
+			t.BroadAtDead = row.GetByte("BroadAtDead") != 0
+			t.TurnSpeed = row.GetUint16("TurnSpeed")
+			t.WalkChase = row.GetUint16("WalkChase")
 			t.AllCanLoot = row.GetByte("AllCanLoot") != 0
+			t.DmgByHealMin = row.GetUint16("DmgByHealMin")
+			t.DmgByHealMax = row.GetUint16("DmgByHealMax")
 			if ri := int(row.GetUint16("RegenInterval")); ri > 0 {
 				t.RegenIntervalSec = ri
 			}
 		}
 	}
 
-	// 4. MobWeapon.shn (arma básica por mob InxName)
+	// 4. MobWeapon.shn (todas las armas y skills por mob InxName, paridad MobDataBoxIndex.weapon[])
 	if f := ds.GetSHN("MobWeapon"); f != nil {
 		for _, row := range f.Rows {
 			inx := strings.ToLower(strings.TrimSpace(row.GetString("InxName")))
@@ -247,38 +336,67 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 				continue
 			}
 			skill := strings.TrimSpace(row.GetString("Skill"))
-			if skill != "" && skill != "-" {
+			if skill == "-" {
+				skill = ""
+			}
+			sta := strings.TrimSpace(row.GetString("StaName"))
+			if sta == "-" {
+				sta = ""
+			}
+			we := MobWeaponEntry{
+				ID:              row.GetUint32("ID"),
+				InxName:         strings.TrimSpace(row.GetString("InxName")),
+				Skill:           skill,
+				AtkSpd:          row.GetUint16("AtkSpd"),
+				BlastRate:       row.GetUint16("BlastRate"),
+				AtkDly:          row.GetUint16("AtkDly"),
+				SwingTime:       row.GetUint16("SwingTime"),
+				HitTime:         row.GetUint16("HitTime"),
+				AtkType:         row.GetInt("AtkType"),
+				MinWC:           row.GetUint32("MinWC"),
+				MaxWC:           row.GetUint32("MaxWC"),
+				TH:              row.GetUint16("TH"),
+				MinMA:           row.GetUint32("MinMA"),
+				MaxMA:           row.GetUint32("MaxMA"),
+				MH:              row.GetUint16("MH"),
+				Range:           row.GetUint16("Range"),
+				MopAttackTarget: row.GetInt("MopAttackTarget"),
+				HitType:         row.GetInt("HitType"),
+				StaName:         sta,
+				StaStrength:     row.GetUint16("StaStrength"),
+				StaRate:         row.GetUint16("StaRate"),
+				AggroInitialize: row.GetUint16("AggroInitialize"),
+			}
+			t.Weapons = append(t.Weapons, we)
+
+			// Mantener campos del arma básica primaria para compatibilidad directa
+			if skill != "" {
 				continue
 			}
-			minWC := uint32(row.GetInt("MinWC"))
-			maxWC := uint32(row.GetInt("MaxWC"))
-			minMA := uint32(row.GetInt("MinMA"))
-			maxMA := uint32(row.GetInt("MaxMA"))
-			if minWC > 0 || maxWC > 0 || (t.MinWC == 0 && t.MaxWC == 0) {
-				t.MinWC = minWC
-				t.MaxWC = maxWC
-				t.TH = uint32(row.GetUint16("TH"))
-				t.MinMA = minMA
-				t.MaxMA = maxMA
-				t.MH = uint32(row.GetUint16("MH"))
-				t.AttackSpeed = row.GetUint16("AtkSpd")
-				t.SwingTimeMs = int(row.GetUint16("SwingTime"))
-				t.HitTimeMs = int(row.GetUint16("HitTime"))
-				if atkDly := int(row.GetUint16("AtkDly")); atkDly > 0 {
+			if we.MinWC > 0 || we.MaxWC > 0 || (t.MinWC == 0 && t.MaxWC == 0) {
+				t.MinWC = we.MinWC
+				t.MaxWC = we.MaxWC
+				t.TH = uint32(we.TH)
+				t.MinMA = we.MinMA
+				t.MaxMA = we.MaxMA
+				t.MH = uint32(we.MH)
+				t.AttackSpeed = we.AtkSpd
+				t.SwingTimeMs = int(we.SwingTime)
+				t.HitTimeMs = int(we.HitTime)
+				if atkDly := int(we.AtkDly); atkDly > 0 {
 					t.AttackDelayMs = atkDly
 				}
-				if rng := int(row.GetUint16("Range")); rng > 0 {
+				if rng := int(we.Range); rng > 0 {
 					if rng < 50 {
 						t.AttackRange = rng * 12
 					} else {
 						t.AttackRange = rng
 					}
 				}
-				sta := strings.TrimSpace(row.GetString("StaName"))
-				if sta != "" && sta != "-" {
+				if sta != "" {
 					t.StaName = sta
-					t.StaStrength = int(row.GetUint16("StaStrength"))
-					t.StaRate = int(row.GetUint16("StaRate"))
+					t.StaStrength = int(we.StaStrength)
+					t.StaRate = int(we.StaRate)
 				}
 			}
 		}
@@ -680,6 +798,21 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.AllCanLoot = tmpl.AllCanLoot
 	mob.Visible = tmpl.Visible
 	mob.IsKillableByUser = tmpl.IsKillable
+	mob.IsKillableByMob = tmpl.IsKillableByMob
+	mob.IsKillableByCheat = tmpl.IsKillableByCheat
+	mob.IsPlayerSide = tmpl.IsPlayerSide
+	mob.AbsoluteSize = tmpl.AbsoluteSize
+	mob.Str = tmpl.Str
+	mob.Dex = tmpl.Dex
+	mob.Con = tmpl.Con
+	mob.Int = tmpl.Int
+	mob.Men = tmpl.Men
+	mob.KQKillPoint = tmpl.KQKillPoint
+	mob.BroadAtDead = tmpl.BroadAtDead
+	mob.AtkHPRcvDly = tmpl.AtkHPRcvDly
+	mob.AtkHPRcv = tmpl.AtkHPRcv
+	mob.DmgByHealMin = tmpl.DmgByHealMin
+	mob.DmgByHealMax = tmpl.DmgByHealMax
 	mob.Rank = tmpl.Rank
 	mob.GradeType = tmpl.GradeType
 	mob.MobType = tmpl.MobType
