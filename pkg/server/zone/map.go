@@ -540,7 +540,16 @@ func (mm *MapManager) loadMapNPCs(zMap *ZoneMap) {
 		isGate := n.Role == "Gate" || n.Role == "IDGate" || n.Role == "ModeIDGate" || n.Role == "RandomGate"
 		gateToWhere := ""
 		if isGate {
-			gateToWhere = n.RoleArg
+			if link, ok := mm.npcStore.GetLinkByArg(n.RoleArg); ok {
+				if mc := strings.TrimSpace(link.MapClient); mc != "" {
+					gateToWhere = mc
+				} else if ms := strings.TrimSpace(link.MapServer); ms != "" {
+					gateToWhere = ms
+				}
+			}
+			if gateToWhere == "" {
+				gateToWhere = n.RoleArg
+			}
 		}
 
 		zNPC := &ZoneNPC{
@@ -966,7 +975,11 @@ func (m *ZoneMap) SendNPCs(p *ZonePlayer) {
 		npcList = append(npcList, npc)
 	}
 	m.mu.RUnlock()
+	m.SendNPCList(p, npcList)
+}
 
+// SendNPCList transmite una lista específica de NPCs/Gates usando PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 por paquete.
+func (m *ZoneMap) SendNPCList(p *ZonePlayer, npcList []*ZoneNPC) {
 	if len(npcList) == 0 || p == nil || p.Client == nil {
 		return
 	}
@@ -1109,6 +1122,7 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 		// A. Nuevas entidades que entraron al rango de visión
 		enteredEnts := m.grid.GetEntitiesInCells(entered)
 		var enteredMobs []*ZoneMonster
+		var enteredNPCs []*ZoneNPC
 		for _, e := range enteredEnts {
 			if e.GetHandle() == p.MapObjectID {
 				continue
@@ -1123,6 +1137,8 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 					p.WriteCharacterDisplay(spawnSelf)
 					_ = other.Client.SendPacket(spawnSelf)
 				}
+			} else if npc, ok := e.(*ZoneNPC); ok {
+				enteredNPCs = append(enteredNPCs, npc)
 			} else if mob, ok := e.(*ZoneMonster); ok && !mob.IsDead {
 				enteredMobs = append(enteredMobs, mob)
 			} else if di, ok := e.(*ZoneDroppedItem); ok && p.Client != nil {
@@ -1130,6 +1146,9 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				di.WriteDropEntry(pw)
 				_ = p.Client.SendPacket(pw)
 			}
+		}
+		if len(enteredNPCs) > 0 {
+			m.SendNPCList(p, enteredNPCs)
 		}
 		if len(enteredMobs) > 0 {
 			m.SendMobs(p, enteredMobs)
