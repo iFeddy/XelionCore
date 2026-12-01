@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/mobattack"
+	"github.com/iFeddy/XelionCore/pkg/data/mobregen"
 	"github.com/iFeddy/XelionCore/pkg/data/mobroam"
 	"github.com/iFeddy/XelionCore/pkg/data/mobsetting"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -66,6 +67,9 @@ type ZoneMonster struct {
 	SpawnDirect      int16
 	RegenGroupID     string
 	RegenIntervalSec int
+	RegenEntry       *mobregen.MobSpawnEntry // Parámetros de respawn dinámico (Zone.exe MobBreeder)
+	SpawnedAt        time.Time               // Timestamp de spawn/respawn actual (mb_Routine [esi+0x4c])
+	KillCount        int                     // Muertes acumuladas de este slot (para KillNum > 0)
 	EXPRange         int
 	WalkSpeed        uint16
 	RunSpeed         uint16
@@ -577,4 +581,86 @@ func (m *ZoneMonster) WriteRegenMob(pw *protocol.PacketWriter, regenAni byte) {
 	pw.WriteByte(animLv)              // 0x92: nAnimationLevel (1B)
 	pw.WriteByte(kqTeam)              // 0x93: nKQTeamType (1B)
 	pw.WriteByte(regenAni)            // 0x94: bRegenAni (1B)
+}
+
+// AttachRegenEntry vincula los parámetros oficiales de MobRegen (RegStandard, RegMin, RegMax, Deltas, DeltaSecs, KillNum)
+// e inicializa el intervalo dinámico actual según Zone.exe MobRegenClass::MobBreeder::mb_Set @ 0x004B3110.
+func (m *ZoneMonster) AttachRegenEntry(entry mobregen.MobSpawnEntry) {
+	if m == nil {
+		return
+	}
+	cp := entry
+	m.mu.Lock()
+	m.RegenEntry = &cp
+	sec := cp.RegStandard
+	if sec <= 0 && m.Template != nil {
+		sec = m.Template.RegenIntervalSec
+	}
+	if sec <= 0 {
+		sec = 25
+	}
+	if cp.RegMin > 0 && sec < cp.RegMin {
+		sec = cp.RegMin
+	}
+	if cp.RegMax > 0 && cp.RegMax >= cp.RegMin && sec > cp.RegMax {
+		sec = cp.RegMax
+	}
+	m.RegenIntervalSec = sec
+	if m.SpawnedAt.IsZero() {
+		m.SpawnedAt = time.Now()
+	}
+	m.mu.Unlock()
+}
+
+// computeDynamicRespawnSecLocked evalúa KillNum y el ajuste dinámico de respawn en Zone.exe
+// (MobRegenClass::MobBreeder::mb_Routine @ 0x004B54FA - 0x004B5560).
+// Debe invocarse con m.mu.Lock() adquirido.
+func (m *ZoneMonster) computeDynamicRespawnSecLocked(now time.Time) int {
+	m.KillCount++
+
+	if m.RegenEntry != nil && m.RegenEntry.KillNum > 0 && m.KillCount >= m.RegenEntry.KillNum {
+		m.RegenIntervalSec = -1
+		return -1
+	}
+	if m.RegenIntervalSec < 0 {
+		return -1
+	}
+
+	if m.RegenEntry != nil && len(m.RegenEntry.Deltas) >= 5 && len(m.RegenEntry.DeltaSecs) >= 4 {
+		aliveSec := 0
+		if !m.SpawnedAt.IsZero() {
+			aliveSec = int(now.Sub(m.SpawnedAt).Seconds())
+			if aliveSec < 0 {
+				aliveSec = 0
+			}
+		}
+		ds := m.RegenEntry.DeltaSecs
+		dl := m.RegenEntry.Deltas
+		delta := 0
+		if aliveSec < ds[0] {
+			delta = dl[0]
+		} else if aliveSec < ds[1] {
+			delta = dl[1]
+		} else if aliveSec > ds[3] {
+			delta = dl[4]
+		} else if aliveSec > ds[2] {
+			delta = dl[3]
+		}
+		next := m.RegenIntervalSec + delta
+		if m.RegenEntry.RegMin > 0 && next < m.RegenEntry.RegMin {
+			next = m.RegenEntry.RegMin
+		}
+		if m.RegenEntry.RegMax > 0 && m.RegenEntry.RegMax >= m.RegenEntry.RegMin && next > m.RegenEntry.RegMax {
+			next = m.RegenEntry.RegMax
+		}
+		if next < 1 {
+			next = 1
+		}
+		m.RegenIntervalSec = next
+	}
+
+	if m.RegenIntervalSec == 0 {
+		m.RegenIntervalSec = 25
+	}
+	return m.RegenIntervalSec
 }

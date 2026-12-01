@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/mobattack"
+	"github.com/iFeddy/XelionCore/pkg/data/mobregen"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -448,6 +449,166 @@ end
 		}
 		if mob.AIState != MobAIRoam {
 			t.Fatalf("expected AIState=MobAIRoam after respawn, got %v", mob.AIState)
+		}
+	})
+
+	// 11. Respawn dinámico oficial de MobRegen (Zone.exe 0x004B54FA): DeltaSecs/Deltas/RegMin/RegMax + KillNum + bridgeGroupRegenByName
+	t.Run("MobRegenDynamicRespawnKillNumAndLuaGroup", func(t *testing.T) {
+		// A) Aceleración y desaceleración con Rcos01_01 (KingCrab: std=5, min=1, max=7, deltas=[-3,-2,0,1,2], secs=[15,25,60,120])
+		rcos, ok := ds.MobRegen["RouCos01"]
+		if !ok {
+			t.Fatal("RouCos01 MobRegen not found")
+		}
+		grp, ok := rcos.Groups["Rcos01_01"]
+		if !ok || len(grp.Mobs) == 0 {
+			t.Fatal("Rcos01_01 group not found in RouCos01")
+		}
+		entry := grp.Mobs[0]
+		zm := NewZoneMap(4, "Eld", "Elderine")
+		zm.SetDataStore(ds)
+		kcTmpl := cat.LookupTemplate(entry.Mob)
+		if kcTmpl == nil {
+			t.Fatalf("template %q not found", entry.Mob)
+		}
+		mob := zm.SpawnMobFromTemplate(kcTmpl, 500, 500, 0, "Rcos01_01", entry.RegStandard, false)
+		mob.AttachRegenEntry(entry)
+		if mob.RegenIntervalSec != 5 {
+			t.Fatalf("expected initial RegenIntervalSec=5, got %d", mob.RegenIntervalSec)
+		}
+
+		// Muerte rápida (alive=10s < 15s -> delta=-3 => 5-3 = 2s)
+		t0 := time.Now()
+		mob.SpawnedAt = t0
+		zm.NotifyMonsterDeathAt(mob, nil, t0.Add(10*time.Second))
+		if mob.RegenIntervalSec != 2 {
+			t.Fatalf("fast kill (<15s): expected RegenIntervalSec=2, got %d", mob.RegenIntervalSec)
+		}
+
+		// Segunda muerte rápida (alive=20s < 25s -> delta=-2 => 2-2=0 clamped a RegMin=1)
+		mob.SpawnedAt = t0
+		zm.NotifyMonsterDeathAt(mob, nil, t0.Add(20*time.Second))
+		if mob.RegenIntervalSec != 1 {
+			t.Fatalf("second fast kill (<25s): expected clamped RegMin=1, got %d", mob.RegenIntervalSec)
+		}
+
+		// Banda neutra (alive=60s: no <25 y no >60 -> delta=0 => se mantiene en 1)
+		mob.SpawnedAt = t0
+		zm.NotifyMonsterDeathAt(mob, nil, t0.Add(60*time.Second))
+		if mob.RegenIntervalSec != 1 {
+			t.Fatalf("neutral band (==60s): expected RegenIntervalSec=1, got %d", mob.RegenIntervalSec)
+		}
+
+		// Muerte lenta (alive=90s > 60s y <=120s -> delta=+1 => 1+1 = 2)
+		mob.SpawnedAt = t0
+		zm.NotifyMonsterDeathAt(mob, nil, t0.Add(90*time.Second))
+		if mob.RegenIntervalSec != 2 {
+			t.Fatalf("slow kill (>60s): expected RegenIntervalSec=2, got %d", mob.RegenIntervalSec)
+		}
+
+		// Varias muertes muy lentas (alive=200s > 120s -> delta=+2 cada vez, clamped a RegMax=7)
+		for i := 0; i < 4; i++ {
+			mob.SpawnedAt = t0
+			zm.NotifyMonsterDeathAt(mob, nil, t0.Add(200*time.Second))
+		}
+		if mob.RegenIntervalSec != 7 {
+			t.Fatalf("very slow kills (>120s): expected clamped RegMax=7, got %d", mob.RegenIntervalSec)
+		}
+
+		// B) Corte por KillNum=1 usando el grupo real "boss" de data/MobRegen/R_Helga01.json
+		rhelga, ok := ds.MobRegen["R_Helga01"]
+		if !ok {
+			t.Fatal("R_Helga01 MobRegen not found")
+		}
+		bossGrp, ok := rhelga.Groups["boss"]
+		if !ok || len(bossGrp.Mobs) == 0 {
+			t.Fatal("boss group not found in R_Helga01")
+		}
+		helgaEntry := bossGrp.Mobs[0]
+		if helgaEntry.KillNum != 1 {
+			t.Fatalf("expected R_Helga01 boss KillNum=1, got %d", helgaEntry.KillNum)
+		}
+		helgaTmpl := cat.LookupTemplate(helgaEntry.Mob)
+		if helgaTmpl == nil {
+			t.Fatalf("Helga template %q not found", helgaEntry.Mob)
+		}
+		helga := zm.SpawnMobFromTemplate(helgaTmpl, 600, 600, 0, "boss", helgaEntry.RegStandard, false)
+		helga.AttachRegenEntry(helgaEntry)
+		zm.NotifyMonsterDeathAt(helga, nil, t0.Add(30*time.Second))
+		if helga.RegenIntervalSec != -1 || !helga.RespawnTime.IsZero() {
+			t.Fatalf("KillNum=1 reached: expected no respawn (RegenIntervalSec=-1, RespawnTime=zero), got sec=%d respawn=%v",
+				helga.RegenIntervalSec, helga.RespawnTime)
+		}
+
+		// C) bridgeGroupRegenByName respeta Enabled, IsFamily y RegStandard (grupo AdlThornR01: is_family=true, reg_standard=597)
+		luaMap := NewZoneMap(5, "Eld", "Elderine")
+		luaMap.SetDataStore(ds)
+		before := len(luaMap.GetAllMonsters())
+		spawned := luaMap.bridgeGroupRegenByName("", "AdlThornR01", 0, 0, 0, 0)
+		if spawned != 1 {
+			t.Fatalf("bridgeGroupRegenByName(AdlThornR01): expected 1 mob spawned, got %d", spawned)
+		}
+		mobs := luaMap.GetAllMonsters()
+		if len(mobs) != before+1 {
+			t.Fatalf("expected %d mobs on map, got %d", before+1, len(mobs))
+		}
+		var spawnedMob *ZoneMonster
+		for _, mm := range mobs {
+			if mm.RegenGroupID == "AdlThornR01" {
+				spawnedMob = mm
+				break
+			}
+		}
+		if spawnedMob == nil {
+			t.Fatal("spawned mob from AdlThornR01 not found")
+		}
+		if spawnedMob.RegenIntervalSec != 602 && spawnedMob.RegenIntervalSec != 597 {
+			// AdlThornR01 tiene reg_standard=597, reg_min=602, reg_max=0 -> clamped a RegMin=602
+			t.Fatalf("expected RegenIntervalSec=602 (clamped from RegStandard=597/RegMin=602), got %d", spawnedMob.RegenIntervalSec)
+		}
+		if spawnedMob.FamilyRescueCnt <= 0 || spawnedMob.FamilyRescueArea <= 0 {
+			t.Fatalf("expected IsFamily active (FamilyRescueCnt>0, Area>0), got cnt=%d area=%d",
+				spawnedMob.FamilyRescueCnt, spawnedMob.FamilyRescueArea)
+		}
+		if spawnedMob.Route == nil || spawnedMob.Route.Route != "AdlThornR01" {
+			t.Fatalf("expected Route AdlThornR01 auto-bound via bridgeGroupRegenByName, got %+v", spawnedMob.Route)
+		}
+
+		// D) Verificar que bridgeGroupRegenByName omite entries con Enabled=false y aplica fallback IsFamily (2/500) + RegStandard
+		luaMap.mu.Lock()
+		luaMap.regenGroups["TestLuaFamilyGrp"] = &MobRegenGroup{
+			GroupID: "TestLuaFamilyGrp",
+			Def: mobregen.Group{
+				Enabled:  true,
+				IsFamily: true,
+				CenterX:  800,
+				CenterY:  800,
+				Mobs: []mobregen.MobSpawnEntry{
+					{Mob: "Slime", Count: 2, Enabled: false, RegStandard: 30},
+					{Mob: "Slime", Count: 1, Enabled: true, RegStandard: 42},
+				},
+			},
+		}
+		luaMap.mu.Unlock()
+		n2 := luaMap.bridgeGroupRegenByName("", "TestLuaFamilyGrp", 0, 0, 0, 0)
+		if n2 != 1 {
+			t.Fatalf("expected only 1 enabled entry spawned from TestLuaFamilyGrp, got %d", n2)
+		}
+		var slimeFam *ZoneMonster
+		for _, mm := range luaMap.GetAllMonsters() {
+			if mm.RegenGroupID == "TestLuaFamilyGrp" {
+				slimeFam = mm
+				break
+			}
+		}
+		if slimeFam == nil {
+			t.Fatal("TestLuaFamilyGrp mob not found")
+		}
+		if slimeFam.RegenIntervalSec != 42 {
+			t.Fatalf("expected RegenIntervalSec=42 from entry.RegStandard, got %d", slimeFam.RegenIntervalSec)
+		}
+		if slimeFam.FamilyRescueCnt != 2 || slimeFam.FamilyRescueArea != 500 {
+			t.Fatalf("expected IsFamily fallback (2/500), got cnt=%d area=%d",
+				slimeFam.FamilyRescueCnt, slimeFam.FamilyRescueArea)
 		}
 	})
 }

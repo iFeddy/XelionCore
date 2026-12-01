@@ -1430,6 +1430,7 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 				if noRegen {
 					m.mu.Lock()
 					delete(m.mobs, mob.Handle)
+					m.monstersDirty = true
 					m.mu.Unlock()
 					continue
 				}
@@ -1644,6 +1645,7 @@ func (m *ZoneMap) respawnMonster(mob *ZoneMonster) {
 	mob.X = sx
 	mob.Y = sy
 	mob.Direct = mob.SpawnDirect
+	mob.SpawnedAt = time.Now()
 	mob.RespawnTime = time.Time{}
 	mob.Aggro = nil
 	mob.DamageContrib = nil
@@ -2607,6 +2609,11 @@ func (m *ZoneMap) checkMobCondition(mob *ZoneMonster) {
 
 // NotifyMonsterDeath delega la muerte del monstruo al pipeline completo de EXP, drops, anuncios y títulos.
 func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
+	m.NotifyMonsterDeathAt(mob, killer, time.Now())
+}
+
+// NotifyMonsterDeathAt ejecuta NotifyMonsterDeath con timestamp explícito para cálculo determinista de respawn dinámico.
+func (m *ZoneMap) NotifyMonsterDeathAt(mob *ZoneMonster, killer *ZonePlayer, now time.Time) {
 	if m == nil || mob == nil {
 		return
 	}
@@ -2620,8 +2627,7 @@ func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
 	m.mu.RUnlock()
 
 	// Zone.exe @ 0x0056BDEC: (DeadDelayTime*10 + 100) ticks de 100ms = 10s antes de som_FreeObject (0x1C0E BRIEFINFODELETE)
-	regenSec := mob.RegenIntervalSec
-	now := time.Now()
+	// Zone.exe @ 0x004B54FA: MobBreeder::mb_Routine ajusta el intervalo dinámico con DeltaSecs/Deltas y KillNum.
 	mob.mu.Lock()
 	mob.AIState = MobAIDead
 	mob.IsMoving = false
@@ -2630,12 +2636,10 @@ func (m *ZoneMap) NotifyMonsterDeath(mob *ZoneMonster, killer *ZonePlayer) {
 		delaySec = 0
 	}
 	mob.CorpseDeleteAt = now.Add(time.Duration(delaySec) * time.Second)
+	regenSec := mob.computeDynamicRespawnSecLocked(now)
 	if regenSec < 0 {
 		mob.RespawnTime = time.Time{}
 	} else {
-		if regenSec == 0 {
-			regenSec = 25
-		}
 		mob.RespawnTime = now.Add(time.Duration(regenSec) * time.Second)
 	}
 	mob.mu.Unlock()

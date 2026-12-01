@@ -802,6 +802,7 @@ func (m *ZoneMap) LoadMobsFromRegen(ds *DataStore) int {
 				dir := int16(rand.Intn(256))
 				mob := m.SpawnMobFromTemplate(tmpl, sx, sy, dir, groupID, regenSec, false)
 				if mob != nil {
+					mob.AttachRegenEntry(entry)
 					if grp.IsFamily && mob.FamilyRescueCnt == 0 {
 						mob.FamilyRescueCnt = 2
 						if mob.FamilyRescueArea == 0 {
@@ -947,6 +948,7 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.CutInterval = tmpl.CutInterval
 	mob.CutNonAT = tmpl.CutNonAT
 	mob.RegenGroupID = groupID
+	mob.SpawnedAt = time.Now()
 	if regenSec < 0 {
 		mob.RegenIntervalSec = -1
 	} else if regenSec > 0 {
