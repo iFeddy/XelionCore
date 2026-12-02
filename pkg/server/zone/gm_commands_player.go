@@ -334,41 +334,45 @@ func init() {
 			ctx.TargetID = itemID
 			ctx.Int1 = count
 
-			ip := "127.0.0.1"
-			if ctx.Player.Client != nil {
-				ip = ctx.Player.Client.RemoteIP()
+			if ctx.Handler.charRepo == nil {
+				return errors.New("CharacterRepository unavailable.")
 			}
-			if ctx.Handler.charRepo != nil {
-				groupNo, grpErr := ctx.Handler.charRepo.CreateGMItemRewardGroup(
-					ctx.Player.Char.Name,
-					ip,
-					fmt.Sprintf("GM makeitem %d x%d", itemID, count),
-				)
-				if grpErr != nil {
-					return fmt.Errorf("GM reward group failed: %v", grpErr)
+
+			maxLot := uint32(1)
+			if ctx.Handler.itemStore != nil {
+				if info, ok := ctx.Handler.itemStore.GetItemInfo(uint16(itemID)); ok && info != nil && info.MaxLot > 0 {
+					maxLot = info.MaxLot
 				}
-				ctx.BigInt1 = groupNo
-				ctx.ItemKey = gmItemKeySeq.Add(1)
-				if _, grantErr := ctx.Handler.charRepo.GrantGMItemReward(groupNo, ctx.Player.Char.ID, 9, itemID, ctx.ItemKey); grantErr != nil {
-					return fmt.Errorf("GM reward grant failed: %v", grantErr)
+			}
+
+			remaining := uint32(count)
+			createdCount := uint32(0)
+			var lastItem *database.Item
+			for remaining > 0 {
+				chunk := remaining
+				if chunk > maxLot {
+					chunk = maxLot
 				}
-				if count > 1 {
-					_ = ctx.Handler.charRepo.UpdateItemFlags(ctx.ItemKey, count)
-				}
-				if invItems, invErr := ctx.Handler.charRepo.GetItemsByStorage(ctx.Player.Char.ID, 9); invErr == nil && len(invItems) > 0 {
-					for _, it := range invItems {
-						if it != nil {
-							ctx.Handler.sendCellChangeFull(ctx.Player.Client, 9, it.Storage, it, 0xFFFF)
-						}
+				newIt, ok := ctx.Handler.addItemToInventory(ctx.Player, uint16(itemID), chunk, nil)
+				if !ok || newIt == nil {
+					if createdCount == 0 {
+						return errors.New("Inventory is full (no empty slot available).")
 					}
-				} else {
-					ctx.Handler.sendCellChangeFull(ctx.Player.Client, 9, 0, ctx.Handler.findItemAt(ctx.Player.Char.ID, 9, 0), 0xFFFF)
+					break
 				}
+				lastItem = newIt
+				createdCount += chunk
+				remaining -= chunk
 			}
+
+			if lastItem != nil {
+				ctx.ItemKey = lastItem.ItemKey
+			}
+			ctx.Int1 = int(createdCount)
 			if itemInx != "" {
-				ctx.Reply = fmt.Sprintf("[GM] Granted item %s (%d) x%d (group=%d, key=%d)", itemInx, itemID, count, ctx.BigInt1, ctx.ItemKey)
+				ctx.Reply = fmt.Sprintf("[GM] Created item %s (%d) x%d (slot=%d, key=%d)", itemInx, itemID, createdCount, lastItem.Storage, ctx.ItemKey)
 			} else {
-				ctx.Reply = fmt.Sprintf("[GM] Granted item %d x%d (group=%d, key=%d)", itemID, count, ctx.BigInt1, ctx.ItemKey)
+				ctx.Reply = fmt.Sprintf("[GM] Created item %d x%d (slot=%d, key=%d)", itemID, createdCount, lastItem.Storage, ctx.ItemKey)
 			}
 			return nil
 		},
@@ -520,32 +524,62 @@ func init() {
 
 	registerGMCommand([]string{"sethp"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&sethp <amount>",
+		Usage:   "&sethp <amount|0=reset>",
 		Exec: func(ctx *gmContext) error {
 			hpVal, err := strconv.Atoi(ctx.Args[0])
 			if err != nil || hpVal < 0 {
-				return errors.New("Invalid HP amount.")
+				return errors.New("Invalid MaxHP amount.")
 			}
-			ctx.Player.Char.CurHP = hpVal
-			ctx.Int1 = hpVal
+			oldSnap := snapshotPlayerParams(ctx.Player)
+			ctx.Player.GMMaxHP = hpVal
+			if hpVal > 0 {
+				ctx.Player.MaxHP = hpVal
+			} else {
+				ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+			}
+			effMaxHP := int(ctx.Player.EffectiveMaxHP())
+			if ctx.Player.Char.CurHP > effMaxHP {
+				ctx.Player.Char.CurHP = effMaxHP
+			}
+			ctx.Int1 = effMaxHP
+			sendPlayerParamDiffs(ctx.Player, oldSnap)
 			ctx.Handler.sendPlayerHPUpdate(ctx.Player)
-			ctx.Reply = fmt.Sprintf("[GM] HP set to %d", hpVal)
+			if hpVal == 0 {
+				ctx.Reply = fmt.Sprintf("[GM] MaxHP reset to %d", effMaxHP)
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] MaxHP set to %d", effMaxHP)
+			}
 			return nil
 		},
 	})
 
 	registerGMCommand([]string{"setsp"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&setsp <amount>",
+		Usage:   "&setsp <amount|0=reset>",
 		Exec: func(ctx *gmContext) error {
 			spVal, err := strconv.Atoi(ctx.Args[0])
 			if err != nil || spVal < 0 {
-				return errors.New("Invalid SP amount.")
+				return errors.New("Invalid MaxSP amount.")
 			}
-			ctx.Player.Char.CurSP = spVal
-			ctx.Int1 = spVal
+			oldSnap := snapshotPlayerParams(ctx.Player)
+			ctx.Player.GMMaxSP = spVal
+			if spVal > 0 {
+				ctx.Player.MaxSP = spVal
+			} else {
+				ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+			}
+			effMaxSP := int(ctx.Player.EffectiveMaxSP())
+			if ctx.Player.Char.CurSP > effMaxSP {
+				ctx.Player.Char.CurSP = effMaxSP
+			}
+			ctx.Int1 = effMaxSP
+			sendPlayerParamDiffs(ctx.Player, oldSnap)
 			ctx.Handler.sendPlayerSPUpdate(ctx.Player)
-			ctx.Reply = fmt.Sprintf("[GM] SP set to %d", spVal)
+			if spVal == 0 {
+				ctx.Reply = fmt.Sprintf("[GM] MaxSP reset to %d", effMaxSP)
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] MaxSP set to %d", effMaxSP)
+			}
 			return nil
 		},
 	})
@@ -553,10 +587,8 @@ func init() {
 	registerGMCommand([]string{"fullpoint"}, gmCommandSpec{
 		Usage: "&fullpoint",
 		Exec: func(ctx *gmContext) error {
-			ctx.Player.Char.CurHP = ctx.Player.MaxHP
-			ctx.Player.Char.CurSP = ctx.Player.MaxSP
-			ctx.Handler.sendPlayerHPUpdate(ctx.Player)
-			ctx.Handler.sendPlayerSPUpdate(ctx.Player)
+			ctx.Player.Char.CurHP = int(ctx.Player.EffectiveMaxHP())
+			ctx.Player.Char.CurSP = int(ctx.Player.EffectiveMaxSP())
 			ctx.Handler.syncPlayerVitals(ctx.Player)
 			ctx.Reply = "[GM] Full HP/SP restored."
 			return nil
@@ -662,7 +694,10 @@ func init() {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
 			}
-			ctx.Reply = fmt.Sprintf("[GM] Map=%s X=%d Y=%d AdminLv=%d", ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, ctx.Player.Char.AdminLevel)
+			deg := (int(ctx.Player.Rotation) * 2) % 360
+			cardinals := [8]string{"E", "NE", "N", "NW", "W", "SW", "S", "SE"}
+			card := cardinals[((deg+22)/45)%8]
+			ctx.Reply = fmt.Sprintf("[GM] Map=%s X=%d Y=%d Dir=%d° (%s)", ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, deg, card)
 			return nil
 		},
 	})

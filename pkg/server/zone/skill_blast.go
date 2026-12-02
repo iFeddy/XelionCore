@@ -298,16 +298,23 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		dmg = 1
 	}
 
-	// Crítico (Zone.exe 0x00505D7C..0x00505E07)
+	// Crítico (Zone.exe 0x00505D7C..0x00505E07) + override GM &critical <true|false>
+	forceCrit := caster != nil && caster.Char != nil && getGMForceCritical(caster.Char.ID)
 	isCrit := false
-	if skill != nil && !isOneDmgShield {
-		if CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)) {
-			isCrit = true
-			dmg = (dmg * 1500) / 1000
-		}
+	if !isOneDmgShield && (forceCrit || (skill != nil && CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)))) {
+		isCrit = true
+		dmg = (dmg * 1500) / 1000
 	}
 	if isOneDmgShield {
 		dmg = 1
+	}
+
+	// Override GM &staticdamage (Zone.exe ac_staticdamage @ 0x0041DFD0)
+	if caster != nil && caster.Char != nil {
+		if staticDmg := getGMStaticDamage(caster.Char.ID); staticDmg > 0 {
+			dmg = staticDmg
+			isCrit = forceCrit
+		}
 	}
 
 	// Absorción daño->heal por AbState 0xC9 (phys) / 0xCA (mag) (Zone.exe 0x00581F26..0x00581FB0)
@@ -353,7 +360,12 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}, isDead
 	case *ZonePlayer:
 		if te.Char != nil {
-			dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
+			if te.IsGMImmortal {
+				dmg = 0
+				isCrit = false
+			} else {
+				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
+			}
 			if dmg > 0 {
 				if te.Char.CurHP <= dmg {
 					te.Char.CurHP = 0

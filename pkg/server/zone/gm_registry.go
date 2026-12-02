@@ -20,20 +20,68 @@ type gmRuntimeState struct {
 	fieldBonus   map[string]int
 	oxBlocked    bool
 	scriptPaused bool
-	staticDamage map[int]bool
-	deathAura    map[int]bool
-	showID       map[int]bool
-	horseSpeed   map[int]uint16
+	staticDamage  map[int]int
+	forceCritical map[int]bool
+	deathAura     map[int]bool
+	showID        map[int]bool
+	horseSpeed    map[int]uint16
 }
 
 var globalGMState = &gmRuntimeState{
-	expBonus:     100,
-	itemBonus:    100,
-	fieldBonus:   make(map[string]int),
-	staticDamage: make(map[int]bool),
-	deathAura:    make(map[int]bool),
-	showID:       make(map[int]bool),
-	horseSpeed:   make(map[int]uint16),
+	expBonus:      100,
+	itemBonus:     100,
+	fieldBonus:    make(map[string]int),
+	staticDamage:  make(map[int]int),
+	forceCritical: make(map[int]bool),
+	deathAura:     make(map[int]bool),
+	showID:        make(map[int]bool),
+	horseSpeed:    make(map[int]uint16),
+}
+
+func getGMForceCritical(charID int) bool {
+	if charID <= 0 {
+		return false
+	}
+	globalGMState.mu.RLock()
+	v := globalGMState.forceCritical[charID]
+	globalGMState.mu.RUnlock()
+	return v
+}
+
+func setGMForceCritical(charID int, enabled bool) {
+	if charID <= 0 {
+		return
+	}
+	globalGMState.mu.Lock()
+	if !enabled {
+		delete(globalGMState.forceCritical, charID)
+	} else {
+		globalGMState.forceCritical[charID] = true
+	}
+	globalGMState.mu.Unlock()
+}
+
+func getGMStaticDamage(charID int) int {
+	if charID <= 0 {
+		return 0
+	}
+	globalGMState.mu.RLock()
+	v := globalGMState.staticDamage[charID]
+	globalGMState.mu.RUnlock()
+	return v
+}
+
+func setGMStaticDamage(charID int, dmg int) {
+	if charID <= 0 {
+		return
+	}
+	globalGMState.mu.Lock()
+	if dmg <= 0 {
+		delete(globalGMState.staticDamage, charID)
+	} else {
+		globalGMState.staticDamage[charID] = dmg
+	}
+	globalGMState.mu.Unlock()
 }
 
 var gmItemKeySeq atomic.Int64

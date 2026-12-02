@@ -910,6 +910,17 @@ func (h *Handler) handleTransferKey(client *network.Client, pkt *protocol.Packet
 // 16. 0x3801/0x3802/0x3803 (Card Regist)                 - Solo si tiene cartas registradas
 // 17. 0x1802 (PROTO_NC_MAP_LOGIN_ACK)                    - Siempre (último paquete del bloque)
 func (h *Handler) sendInGameChunk(p *ZonePlayer) {
+	// Recalcular equipo/opciones y acotar CurHP/CurSP a MaxHP/MaxSP reales antes de emitir 0x1038 y 0x1802
+	h.recalcPlayerEquipStatsFromDB(p)
+	if p.Char != nil {
+		if maxHP := int(p.EffectiveMaxHP()); maxHP > 0 && p.Char.CurHP > maxHP {
+			p.Char.CurHP = maxHP
+		}
+		if maxSP := int(p.EffectiveMaxSP()); maxSP > 0 && p.Char.CurSP > maxSP {
+			p.Char.CurSP = maxSP
+		}
+	}
+
 	// 1. 0x1038 - PROTO_NC_CHAR_CLIENT_BASE_CMD (Siempre, wire len = 107, payload = 105)
 	infoPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_BASE_CMD)
 	p.WriteDetailedInfo(infoPkt)
@@ -1152,7 +1163,6 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	h.sendPlayerCollectionOnLogin(p)
 
 	// 17. 0x1802 - PROTO_NC_MAP_LOGIN_ACK (CRÍTICO: Absolutamente el último paquete del bloque)
-	h.recalcPlayerEquipStatsFromDB(p)
 	extraPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGIN_ACK)
 	p.WriteDetailedInfoExtra(extraPkt, false)
 	_ = p.Client.SendPacket(extraPkt)

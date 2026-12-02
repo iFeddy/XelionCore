@@ -1321,6 +1321,11 @@ func (m *ZoneMap) MovePlayer(p *ZonePlayer, oldX, oldY, newX, newY int, walk boo
 	}
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	if dx, dy := newX-srvFromX, newY-srvFromY; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
+		p.Char.TCharacterState.Rotation = p.Rotation
+	}
 	p.Char.XPos = newX
 	p.Char.YPos = newY
 
@@ -1346,6 +1351,11 @@ func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk 
 	}
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	if dx, dy := toX-srvFromX, toY-srvFromY; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
+		p.Char.TCharacterState.Rotation = p.Rotation
+	}
 	p.Char.XPos = toX
 	p.Char.YPos = toY
 

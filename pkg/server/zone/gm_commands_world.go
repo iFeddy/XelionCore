@@ -11,28 +11,40 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
 func init() {
 	registerGMCommand([]string{"killallmob"}, gmCommandSpec{
 		Usage: "&killallmob",
 		Exec: func(ctx *gmContext) error {
-			if ctx.Player.CurrentMap == nil {
+			zm := ctx.Player.CurrentMap
+			if zm == nil {
 				return errors.New("[GM] No active map.")
 			}
-			killed := 0
-			ctx.Player.CurrentMap.mu.Lock()
-			for hnd, mob := range ctx.Player.CurrentMap.mobs {
-				if mob != nil && !mob.IsDead {
-					mob.CurHP = 0
-					mob.IsDead = true
-					killed++
-					delete(ctx.Player.CurrentMap.mobs, hnd)
+			// Paridad con Zone.exe AmpersandCommand::ac_killallmob @ 0x0041D3C0 ->
+			// ShinePlayer::sp_KillAllMob @ 0x0055E460 (functor @ 0x0055E190):
+			// Mata cada mob vivo normalmente (emitiendo PROTO_NC_BAT_REALLYKILL_CMD 0x244A
+			// para la animación de muerte y NotifyMonsterDeath para limpieza de cadáver + respawn).
+			// No borrar de zm.mobs para que el game loop pueda hacer respawn.
+			zm.mu.RLock()
+			alive := make([]*ZoneMonster, 0, len(zm.mobs))
+			for _, mob := range zm.mobs {
+				if mob != nil {
+					alive = append(alive, mob)
 				}
 			}
-			ctx.Player.CurrentMap.mu.Unlock()
+			zm.mu.RUnlock()
+
+			killed := 0
+			for _, mob := range alive {
+				if killMonsterByGM(zm, mob, ctx.Player) {
+					killed++
+				}
+			}
 			ctx.Int1 = killed
-			ctx.Reply = fmt.Sprintf("[GM] Cleared %d monsters from map", killed)
+			ctx.Reply = fmt.Sprintf("[GM] Killed %d monsters on %s", killed, zm.Name)
 			return nil
 		},
 	})
@@ -191,9 +203,50 @@ func init() {
 	})
 
 	registerGMCommand([]string{"staticdamage"}, gmCommandSpec{
-		Usage: "&staticdamage",
+		Usage: "&staticdamage <amount|0=off>",
 		Exec: func(ctx *gmContext) error {
-			ctx.Int1, ctx.Reply = toggleGMPlayerFlag(ctx.Player.Char.ID, globalGMState.staticDamage, "StaticDamage")
+			// Paridad con Zone.exe AmpersandCommand::ac_staticdamage @ 0x0041DFD0:
+			// Sin argumento o <= 0 desactiva el daño fijo (m_StaticDamage = 0).
+			// Con argumento > 0 fija el daño exacto de todos los ataques y skills del GM.
+			dmg := 0
+			if len(ctx.Args) >= 1 {
+				v, err := strconv.Atoi(ctx.Args[0])
+				if err != nil {
+					return errors.New("Usage: &staticdamage <amount|0>")
+				}
+				if v > 0 {
+					dmg = v
+				}
+			}
+			setGMStaticDamage(ctx.Player.Char.ID, dmg)
+			ctx.Int1 = dmg
+			if dmg == 0 {
+				ctx.Reply = "[GM] StaticDamage disabled"
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] StaticDamage set to %d", dmg)
+			}
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"critical"}, gmCommandSpec{
+		Usage: "&critical <true|false>",
+		Exec: func(ctx *gmContext) error {
+			if len(ctx.Args) < 1 {
+				return errors.New("Usage: &critical <true|false>")
+			}
+			var enabled bool
+			switch strings.ToLower(strings.TrimSpace(ctx.Args[0])) {
+			case "true", "1", "on":
+				enabled = true
+			case "false", "0", "off":
+				enabled = false
+			default:
+				return errors.New("Usage: &critical <true|false>")
+			}
+			setGMForceCritical(ctx.Player.Char.ID, enabled)
+			ctx.Int1 = boolToInt(enabled)
+			ctx.Reply = fmt.Sprintf("[GM] ForceCritical: %v", enabled)
 			return nil
 		},
 	})
@@ -203,24 +256,27 @@ func init() {
 		Exec: func(ctx *gmContext) error {
 			ctx.Int1, ctx.Reply = toggleGMPlayerFlag(ctx.Player.Char.ID, globalGMState.deathAura, "DeathAura")
 			if ctx.Int1 == 1 && ctx.Player.CurrentMap != nil {
-				killed := 0
-				ctx.Player.CurrentMap.mu.Lock()
-				for hnd, m := range ctx.Player.CurrentMap.mobs {
-					if m != nil && !m.IsDead {
-						mx, my := m.GetPosition()
-						dx := float64(mx) - float64(ctx.Player.Char.XPos)
-						dy := float64(my) - float64(ctx.Player.Char.YPos)
-						if math.Hypot(dx, dy) <= 500 {
-							m.CurHP = 0
-							m.IsDead = true
-							delete(ctx.Player.CurrentMap.mobs, hnd)
-							killed++
-						}
+				zm := ctx.Player.CurrentMap
+				zm.mu.RLock()
+				candidates := make([]*ZoneMonster, 0, len(zm.mobs))
+				for _, m := range zm.mobs {
+					if m != nil {
+						candidates = append(candidates, m)
 					}
 				}
-				ctx.Player.CurrentMap.mu.Unlock()
+				zm.mu.RUnlock()
+
+				killed := 0
+				for _, m := range candidates {
+					mx, my := m.GetPosition()
+					dx := float64(mx) - float64(ctx.Player.Char.XPos)
+					dy := float64(my) - float64(ctx.Player.Char.YPos)
+					if math.Hypot(dx, dy) <= 500 && killMonsterByGM(zm, m, ctx.Player) {
+						killed++
+					}
+				}
 				ctx.Int1 = killed
-				ctx.Reply = fmt.Sprintf("[GM] DeathAura enabled (cleared %d nearby mobs)", killed)
+				ctx.Reply = fmt.Sprintf("[GM] DeathAura enabled (killed %d nearby mobs)", killed)
 			}
 			return nil
 		},
@@ -332,7 +388,11 @@ func (h *Handler) gmMapDistribution(player *ZonePlayer) (string, int) {
 		}
 	}
 	players := len(player.CurrentMap.GetPlayers())
-	return fmt.Sprintf("[GM] Dist[%s]: players=%d mobs_alive=%d mobs_total=%d", player.CurrentMap.MapID, players, alive, len(mobs)), alive
+	mapName := player.CurrentMap.Name
+	if mapName == "" {
+		mapName = player.CurrentMap.MapID
+	}
+	return fmt.Sprintf("Distribute: %s - Players [%d] - Mobs Alive [%d] - Mobs [%d]", mapName, players, alive, len(mobs)), alive
 }
 
 func formatRAMBytes(b uint64) string {
@@ -552,11 +612,62 @@ func (h *Handler) gmScriptOrTimer(cmd string, player *ZonePlayer, args []string)
 		globalGMState.mu.Unlock()
 		return fmt.Sprintf("[GM] ScriptInterrupt paused=%v", st), boolToInt(st)
 	}
-	secs := 0
-	if len(args) >= 1 {
-		if v, err := strconv.Atoi(args[0]); err == nil && v >= 0 {
-			secs = v
+	// Paridad 1:1 con Zone.exe AmpersandCommand::ac_Timer @ 0x0041AD10:
+	// Construye PROTO_NC_MISC_RESTMINUTE_CMD (0x0810, 3 bytes: flag=1, second=uint16)
+	// y lo difunde a todo el mapa mediante so_AllInMap1 @ 0x0054B9E0.
+	// En Fiesta.bin (LinkFrameWork::vfunc_13 @ 0x00626490), flag==1 asigna
+	// dat_a8315c = second, que controla KQuestTimeWin (el mismo timer de KQ).
+	// Pasar 0 limpia/oculta el timer en todos los clientes del mapa.
+	if len(args) < 1 {
+		return "sec needed (Usage: &timer <seconds>)", 0
+	}
+	secs, err := strconv.Atoi(args[0])
+	if err != nil || secs < 0 || secs > 65535 {
+		return "sec needed (Usage: &timer <0-65535>)", 0
+	}
+	if player == nil || player.CurrentMap == nil {
+		return "[GM] No active map.", 0
+	}
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_RESTMINUTE_CMD)
+	pw.WriteByte(1)
+	pw.WriteUint16(uint16(secs))
+
+	sent := 0
+	for _, p := range player.CurrentMap.GetPlayers() {
+		if p != nil && p.Client != nil {
+			_ = p.Client.SendPacket(pw)
+			sent++
 		}
 	}
-	return fmt.Sprintf("[GM] Timer configured=%ds", secs), secs
+	if secs == 0 {
+		return fmt.Sprintf("[GM] Timer cleared (%d players on %s)", sent, player.CurrentMap.Name), 0
+	}
+	return fmt.Sprintf("[GM] Timer set=%ds (%d players on %s)", secs, sent, player.CurrentMap.Name), secs
+}
+
+// killMonsterByGM mata un monstruo con el flujo oficial completo:
+// marca CurHP=0 / IsDead=true, emite PROTO_NC_BAT_REALLYKILL_CMD (0x244A) para la animación
+// de muerte en los clientes, y dispara NotifyMonsterDeath para agendar borrado de cadáver y respawn.
+func killMonsterByGM(zm *ZoneMap, mob *ZoneMonster, killer *ZonePlayer) bool {
+	if zm == nil || mob == nil {
+		return false
+	}
+	mob.mu.Lock()
+	if mob.IsDead {
+		mob.mu.Unlock()
+		return false
+	}
+	mob.CurHP = 0
+	mob.IsDead = true
+	mobHandle := mob.Handle
+	mob.mu.Unlock()
+
+	var killerHandle uint16
+	if killer != nil {
+		killerHandle = killer.MapObjectID
+	}
+	emitReallyKill(zm, mobHandle, killerHandle)
+	zm.NotifyMonsterDeath(mob, killer)
+	return true
 }

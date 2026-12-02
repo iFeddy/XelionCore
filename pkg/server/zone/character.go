@@ -205,6 +205,8 @@ type ZonePlayer struct {
 	LevelParam      classparam.LevelParam
 	FreeBonus       combat.FreeStatBonusResult // Bonos de FreeStatTable.json por puntos repartidos (vtable[+0x468..+0x478] en Zone.exe)
 	BonusStatPoints int                        // Puntos de atributo extra otorgados vía &statpoints <num>
+	GMMaxHP         int                        // Override temporal de MaxHP vía &sethp (0 = fórmula oficial)
+	GMMaxSP         int                        // Override temporal de MaxSP vía &setsp (0 = fórmula oficial)
 	EquipMinWC    uint32
 	EquipMaxWC    uint32
 	EquipAC       uint32
@@ -737,6 +739,9 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 	if p == nil {
 		return 1
 	}
+	if p.GMMaxHP > 0 {
+		return uint32(p.GMMaxHP)
+	}
 	if p.LevelParam.MaxHP <= 0 {
 		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
 		if v < 1 {
@@ -764,6 +769,9 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 	if p == nil {
 		return 1
+	}
+	if p.GMMaxSP > 0 {
+		return uint32(p.GMMaxSP)
 	}
 	if p.LevelParam.MaxSP <= 0 {
 		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)

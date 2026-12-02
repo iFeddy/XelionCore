@@ -2352,10 +2352,15 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 		}
 		return
 	}
-	if target.AbDmgDownRate > 0 && target.AbDmgDownRate < 1000 {
-		dmg -= (dmg * target.AbDmgDownRate) / 1000
+	if target.IsGMImmortal {
+		dmg = 0
+		isCrit = false
+	} else {
+		if target.AbDmgDownRate > 0 && target.AbDmgDownRate < 1000 {
+			dmg -= (dmg * target.AbDmgDownRate) / 1000
+		}
+		dmg = target.AbsorbDamageWithShield(m, dmg)
 	}
-	dmg = target.AbsorbDamageWithShield(m, dmg)
 	if dmg > 0 {
 		if target.Char.CurHP <= dmg {
 			if target.AbMinHPFloor > 0 {
