@@ -25,8 +25,8 @@ func calcOfficialSkillAttackPower(player *ZonePlayer, skill *SkillDef, empDmg ui
 
 	if skill.IsMagical() {
 		if player != nil {
-			minBase = float64(applyStatWithRate(player.EquipMinMA, player.AbMA, player.AbMARate)) + float64(player.Int)
-			maxBase = float64(applyStatWithRate(player.EquipMaxMA, player.AbMA, player.AbMARate)) + float64(player.Int)
+			minBase = float64(player.EffectiveMinMA())
+			maxBase = float64(player.EffectiveMaxMA())
 		}
 		minRate = float64(skill.MinMARate)
 		maxRate = float64(skill.MaxMARate)
@@ -34,8 +34,8 @@ func calcOfficialSkillAttackPower(player *ZonePlayer, skill *SkillDef, empDmg ui
 		maxAdd = float64(skill.MaxMA)
 	} else {
 		if player != nil {
-			minBase = float64(applyStatWithRate(player.EquipMinWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
-			maxBase = float64(applyStatWithRate(player.EquipMaxWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
+			minBase = float64(player.EffectiveMinWC())
+			maxBase = float64(player.EffectiveMaxWC())
 		}
 		minRate = float64(skill.MinWCRate)
 		maxRate = float64(skill.MaxWCRate)
@@ -268,9 +268,9 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}
 	case *ZonePlayer:
 		if isMag {
-			def = int(applyStatWithRate(te.EquipMR, te.AbMR, te.AbMRRate)) + int(te.Spr)
+			def = int(te.EffectiveMR())
 		} else {
-			def = int(applyStatWithRate(te.EquipAC, te.AbAC, te.AbACRate)) + int(te.End)
+			def = int(te.EffectiveAC())
 		}
 		if te.HasAbState(0x16D) {
 			isOneDmgShield = true

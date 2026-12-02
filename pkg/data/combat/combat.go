@@ -241,6 +241,30 @@ func (s *Store) GetExpProgression(level int) (prevExp, nextExp int64) {
 	return int64(s.expTable[level-2].NextExp), int64(s.expTable[level-1].NextExp)
 }
 
+// GetTotalStatPoints devuelve los puntos de atributos acumulados oficiales de ExpTable.json
+// para el nivel y clave de clase indicados (Zone.exe @ 0x0058BD95: ExpTable[level].classStatPoints[classIdx]).
+func (s *Store) GetTotalStatPoints(level int, classKey string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(s.expTable) == 0 || level <= 0 {
+		return 0
+	}
+	idx := level - 1
+	if idx >= len(s.expTable) {
+		idx = len(s.expTable) - 1
+	}
+	entry := s.expTable[idx]
+	if pts, ok := entry.ClassStatPoints[classKey]; ok && pts > 0 {
+		return pts
+	}
+	// Fallback al nivel base si classKey no está presente en el nivel (ej. clase promocionada con nivel bajo en test)
+	if pts, ok := entry.ClassStatPoints["fig"]; ok && pts > 0 {
+		return pts
+	}
+	return level
+}
+
 // GetFreeStatBonus returns the calculated bonuses from the FreeStatTable for given point allocations.
 func (s *Store) GetFreeStatBonus(strPoints, intPoints, dexPoints, conPoints, menPoints int) FreeStatBonusResult {
 	s.mu.RLock()

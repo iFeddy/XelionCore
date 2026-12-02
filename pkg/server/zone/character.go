@@ -98,6 +98,69 @@ func JobToClassName(job byte) string {
 	}
 }
 
+// JobToExpTableKey mapea el ID oficial de clase (1..27) a la clave de classStatPoints en ExpTable.json
+// (paridad con CharClass::vtable[+0x38] en Zone.exe @ 0x0058BD76).
+func JobToExpTableKey(job byte) string {
+	switch job {
+	case 1:
+		return "fig"
+	case 2:
+		return "cfig"
+	case 3:
+		return "war"
+	case 4:
+		return "gla"
+	case 5:
+		return "kni"
+	case 6:
+		return "cle"
+	case 7:
+		return "hcle"
+	case 8:
+		return "pal"
+	case 9:
+		return "hol"
+	case 10:
+		return "gua"
+	case 11:
+		return "arc"
+	case 12:
+		return "harc"
+	case 13:
+		return "sco"
+	case 14:
+		return "sha"
+	case 15:
+		return "ran"
+	case 16:
+		return "mag"
+	case 17:
+		return "wmag"
+	case 18:
+		return "enc"
+	case 19:
+		return "warl"
+	case 20:
+		return "wiz"
+	case 21:
+		return "jok"
+	case 22:
+		return "chs"
+	case 23:
+		return "cru"
+	case 24:
+		return "cls"
+	case 25:
+		return "ass"
+	case 26:
+		return "sen"
+	case 27:
+		return "sav"
+	default:
+		return "fig"
+	}
+}
+
 // PendingSkillCast representa una habilidad con CastTime > 0 en proceso de canalización en el tick de 100ms.
 type PendingSkillCast struct {
 	SkillID   uint16
@@ -139,7 +202,9 @@ type ZonePlayer struct {
 	Dex           byte
 	Int           byte
 	Spr           byte
-	LevelParam    classparam.LevelParam
+	LevelParam      classparam.LevelParam
+	FreeBonus       combat.FreeStatBonusResult // Bonos de FreeStatTable.json por puntos repartidos (vtable[+0x468..+0x478] en Zone.exe)
+	BonusStatPoints int                        // Puntos de atributo extra otorgados vía &statpoints <num>
 	EquipMinWC    uint32
 	EquipMaxWC    uint32
 	EquipAC       uint32
@@ -395,13 +460,13 @@ func NewZonePlayer(client *network.Client, ch *database.Character, classStore *c
 		)
 	}
 
-	// Calcular el MaxHP real: Vida base de la clase + bonus por Constitución distribuida de FreeStatTable
+	// Calcular el MaxHP real: Vida base de la clase + FreeStatTable (AllocatedCon ya incluido en freeBonus.MaxHP)
 	maxHP := lp.MaxHP + freeBonus.MaxHP
 	if maxHP <= 0 {
 		maxHP = 52
 	}
 
-	// Calcular el MaxSP real: Maná base de la clase + bonus por MentalPower distribuido de FreeStatTable
+	// Calcular el MaxSP real: Maná base de la clase + FreeStatTable (AllocatedMen ya incluido en freeBonus.MaxSP)
 	maxSP := lp.MaxSP + freeBonus.MaxSP
 	if maxSP <= 0 {
 		maxSP = 10
@@ -481,6 +546,7 @@ func NewZonePlayer(client *network.Client, ch *database.Character, classStore *c
 		Int:          byte(ch.TCharacter.Intelligence),
 		Spr:          byte(ch.TCharacter.MentalPower),
 		LevelParam:   lp,
+		FreeBonus:    freeBonus,
 		ActiveStates: make(map[uint16]*ActiveAbState),
 	}
 }
@@ -561,60 +627,92 @@ func (p *ZonePlayer) EffectiveMen() uint32 {
 	return v
 }
 
+// EffectiveMinWC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E2E -> ROE::CalcWClow @ 0x004FDBE0 + FreeStatTable[Str].
 func (p *ZonePlayer) EffectiveMinWC() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipMinWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.PhysicalAttack)
 }
 
+// EffectiveMaxWC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E59 -> ROE::CalcWChigh @ 0x004FEA10 + FreeStatTable[Str].
 func (p *ZonePlayer) EffectiveMaxWC() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipMaxWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.PhysicalAttack)
 }
 
+// EffectiveAC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503EE6 -> ROE::CalcAC @ 0x004FCBC0 + FreeStatTable[Con].
 func (p *ZonePlayer) EffectiveAC() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipAC, p.AbAC, p.AbACRate)
+	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.PhysicalDef)
 }
 
+// EffectiveTH replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F3C -> ROE::CalcTH @ 0x004FC700 + FreeStatTable[Dex].
 func (p *ZonePlayer) EffectiveTH() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipTH, p.AbTH, p.AbTHRate)
+	return p.EffectiveDex() + applyStatWithRate(p.EquipTH, p.AbTH, p.AbTHRate) + uint32(p.FreeBonus.AimRate)
 }
 
+// EffectiveTB replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F67 -> ROE::CalcTB @ 0x004FC950 + FreeStatTable[Dex].
 func (p *ZonePlayer) EffectiveTB() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipTB, p.AbTB, p.AbTBRate)
+	return p.EffectiveDex() + applyStatWithRate(p.EquipTB, p.AbTB, p.AbTBRate) + uint32(p.FreeBonus.EvasionRate)
 }
 
+// EffectiveMinMA replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E8A -> ROE::CalcMAlow @ 0x004FD640 + FreeStatTable[Int].
 func (p *ZonePlayer) EffectiveMinMA() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipMinMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.MagicAttack)
 }
 
+// EffectiveMaxMA replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503EBB -> ROE::CalcMAhigh @ 0x004FD910 + FreeStatTable[Int].
 func (p *ZonePlayer) EffectiveMaxMA() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipMaxMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.MagicAttack)
 }
 
+// EffectiveMR replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F11 -> ROE::CalcMR @ 0x004FD3B0 + FreeStatTable[Men].
 func (p *ZonePlayer) EffectiveMR() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(p.EquipMR, p.AbMR, p.AbMRRate)
+	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate)
+	if v < 1 {
+		v = 1
+	}
+	return v + uint32(p.FreeBonus.MagicDef)
 }
 
 func (p *ZonePlayer) EffectiveMH() uint32 {
@@ -631,43 +729,92 @@ func (p *ZonePlayer) EffectiveMB() uint32 {
 	return applyStatWithRate(p.EquipMB, p.AbMB, p.AbMBRate)
 }
 
+// EffectiveMaxHP replica Zone.exe CharClass::CalcMaxHP (0x00449610) + CalcMaxHP (0x0054A670) + GetMaxHP (0x0055AC10):
+//
+//	FreeStatTable[AllocCon].MaxHP ya cubre AllocCon*5; el delta (EffectiveCon - LevelParam.Con - AllocCon)*5
+//	cubre el END aportado por equipo, opciones y AbStates (ej. arma con END +2 => +10 MaxHP).
 func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
+	if p.LevelParam.MaxHP <= 0 {
+		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
+		if v < 1 {
+			return 1
+		}
+		return v
+	}
+	extraCon := int(p.EffectiveCon()) - int(p.LevelParam.Constitution) - int(p.End)
+	baseHP := p.LevelParam.MaxHP + extraCon*5 + p.FreeBonus.MaxHP + int(p.EquipMaxHP)
+	if baseHP < 1 {
+		baseHP = 1
+	}
+	scaled := (baseHP * (1000 + p.AbMaxHPRate)) / 1000
+	total := scaled + p.AbMaxHP
+	if total < 1 {
+		return 1
+	}
+	return uint32(total)
 }
 
+// EffectiveMaxSP replica Zone.exe CharClass::CalcMaxSP (0x00449660) + CalcMaxSP (0x0055A8B0) + GetMaxSP (0x0055AC50):
+//
+//	FreeStatTable[AllocMen].MaxSP ya cubre AllocMen*5; el delta (EffectiveMen - LevelParam.Men - AllocMen)*5
+//	cubre el SPR aportado por equipo, opciones y AbStates (ej. arma con SPR +2 => +10 MaxSP).
 func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 	if p == nil {
-		return 0
+		return 1
 	}
-	return applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)
+	if p.LevelParam.MaxSP <= 0 {
+		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)
+		if v < 1 {
+			return 1
+		}
+		return v
+	}
+	extraMen := int(p.EffectiveMen()) - int(p.LevelParam.MentalPower) - int(p.Spr)
+	baseSP := p.LevelParam.MaxSP + extraMen*5 + p.FreeBonus.MaxSP
+	if baseSP < 1 {
+		baseSP = 1
+	}
+	scaled := (baseSP * (1000 + p.AbMaxSPRate)) / 1000
+	total := scaled + int(p.EquipMaxSP) + p.AbMaxSP
+	if total < 1 {
+		return 1
+	}
+	return uint32(total)
 }
 
-// RecalculateBaseVitals recalcula MaxHP y MaxSP base combinando ClassParam, FreeStatTable y bonos de equipo/opciones.
+// RecalculateBaseVitals recalcula FreeBonus (FreeStatTable.json) y sincroniza MaxHP/MaxSP base
+// según Zone.exe CharClass::CalcMaxHP (0x00449610) y CalcMaxSP (0x00449660).
 func (p *ZonePlayer) RecalculateBaseVitals(ds *DataStore) {
 	if p == nil {
 		return
 	}
-	baseHP := p.LevelParam.MaxHP
-	baseSP := p.LevelParam.MaxSP
 	if p.Char != nil && ds != nil && ds.CombatStore != nil {
-		freeBonus := ds.CombatStore.GetFreeStatBonus(
+		p.FreeBonus = ds.CombatStore.GetFreeStatBonus(
 			p.Char.TCharacter.Strength,
 			p.Char.TCharacter.Intelligence,
 			p.Char.TCharacter.Dexterity,
 			p.Char.TCharacter.Constitute,
 			p.Char.TCharacter.MentalPower,
 		)
-		baseHP += freeBonus.MaxHP
-		baseSP += freeBonus.MaxSP
 	}
-	if baseHP > 0 || p.EquipMaxHP > 0 {
-		p.MaxHP = baseHP + int(p.EquipMaxHP)
+	if p.LevelParam.MaxHP > 0 {
+		extraCon := int(p.EffectiveCon()) - int(p.LevelParam.Constitution) - int(p.End)
+		hp := p.LevelParam.MaxHP + extraCon*5 + p.FreeBonus.MaxHP + int(p.EquipMaxHP)
+		if hp < 1 {
+			hp = 1
+		}
+		p.MaxHP = hp
 	}
-	if baseSP > 0 || p.EquipMaxSP > 0 {
-		p.MaxSP = baseSP + int(p.EquipMaxSP)
+	if p.LevelParam.MaxSP > 0 {
+		extraMen := int(p.EffectiveMen()) - int(p.LevelParam.MentalPower) - int(p.Spr)
+		sp := p.LevelParam.MaxSP + extraMen*5 + p.FreeBonus.MaxSP + int(p.EquipMaxSP)
+		if sp < 1 {
+			sp = 1
+		}
+		p.MaxSP = sp
 	}
 }
 
@@ -965,21 +1112,23 @@ func (p *ZonePlayer) WriteDetailedInfoExtra(pw *protocol.PacketWriter, levelUp b
 		pw.WriteUint16(p.MapObjectID) // charhandle (2 bytes)
 	}
 
-	// CHAR_PARAMETER_DATA (232 bytes) — Zone.exe so_fill_CHAR_PARAMETER_DATA @ 0x005A2E00
-	pw.WriteUint64(p.PrevExp)                     // PrevExp real
-	pw.WriteUint64(p.NextExp)                     // NextExp real
-	pw.WriteUint32(uint32(p.LevelParam.Strength)) // Strength.base
-	pw.WriteUint32(p.EffectiveStr())              // Strength.change (Base + Free + Equip + AbState)
-	pw.WriteUint32(uint32(p.LevelParam.Constitution))
-	pw.WriteUint32(p.EffectiveCon()) // Constitute.change
-	pw.WriteUint32(uint32(p.LevelParam.Dexterity))
-	pw.WriteUint32(p.EffectiveDex()) // Dexterity.change
-	pw.WriteUint32(uint32(p.LevelParam.Intelligence))
-	pw.WriteUint32(p.EffectiveInt()) // Intelligence.change
-	pw.WriteUint32(0)                // Wizdom.base (no usado en so_fill_CHAR_PARAMETER_DATA)
-	pw.WriteUint32(0)                // Wizdom.change
-	pw.WriteUint32(uint32(p.LevelParam.MentalPower))
-	pw.WriteUint32(p.EffectiveMen()) // MentalPower.change
+	// CHAR_PARAMETER_DATA (232 bytes) — Zone.exe so_fill_CHAR_PARAMETER_DATA @ 0x005A2E00 + c_Storepure @ 0x00517BB9:
+	// .base de Str..Men = LevelParam + PuntosRepartidos (así desnudo sin buffs .base == .change => blanco;
+	// con equipo/buffs .change > .base => verde).
+	pw.WriteUint64(p.PrevExp)                                       // PrevExp real
+	pw.WriteUint64(p.NextExp)                                       // NextExp real
+	pw.WriteUint32(uint32(p.LevelParam.Strength) + uint32(p.Str))   // Strength.base
+	pw.WriteUint32(p.EffectiveStr())                                // Strength.change (Base + Equip + AbState)
+	pw.WriteUint32(uint32(p.LevelParam.Constitution) + uint32(p.End)) // Constitute.base
+	pw.WriteUint32(p.EffectiveCon())                                // Constitute.change
+	pw.WriteUint32(uint32(p.LevelParam.Dexterity) + uint32(p.Dex))  // Dexterity.base
+	pw.WriteUint32(p.EffectiveDex())                                // Dexterity.change
+	pw.WriteUint32(uint32(p.LevelParam.Intelligence) + uint32(p.Int)) // Intelligence.base
+	pw.WriteUint32(p.EffectiveInt())                                // Intelligence.change
+	pw.WriteUint32(0)                                               // Wizdom.base (no usado en so_fill_CHAR_PARAMETER_DATA)
+	pw.WriteUint32(0)                                               // Wizdom.change
+	pw.WriteUint32(uint32(p.LevelParam.MentalPower) + uint32(p.Spr)) // MentalPower.base
+	pw.WriteUint32(p.EffectiveMen())                                // MentalPower.change
 
 	// WClow..MB: c_Storepure escribe 0 en todos los base (slots vtable CharClass +0x00..+0x1C = 0x449600);
 	// total refleja so_RecalcEquipParam/Abstate/Passive/Last (so_fill_CHAR_PARAMETER_DATA @ 0x005A2E00).

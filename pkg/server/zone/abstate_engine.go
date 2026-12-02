@@ -494,13 +494,19 @@ func applyStatWithRate(base uint32, flatMod, ratePermille int) uint32 {
 	return uint32(v)
 }
 
-// playerParamSnapshot captura todos los parámetros efectivos visibles al cliente (0x1034 BASEPARAMCHANGE_CMD)
-// combinando Base + Equip + Upgrades + ItemOptions + AbStates (Zone.exe Parameter::Cluster::c_compare @ 0x004C96F0).
+// playerParamSnapshot captura todos los parámetros efectivos visibles al cliente (0x1035 CHANGEPARAMCHANGE_CMD)
+// combinando Base + Equip + Upgrades + ItemOptions + AbStates + FreeStat (Zone.exe @ 0x00503F8C..0x00504146).
 type playerParamSnapshot struct {
-	Str, Con, Dex, Int, Men             uint32
-	MinWC, MaxWC, AC, TH, TB            uint32
-	MinMA, MaxMA, MR, MH, MB            uint32
-	MaxHP, MaxSP                        uint32
+	Str, Con, Dex, Int, Men  uint32
+	MinWC, MaxWC, AC, TH, TB uint32
+	MinMA, MaxMA, MR, MH, MB uint32
+	MaxHP, MaxSP             uint32
+	// Bonos de la Ventana de Estado Libre (0x12..0x1B en Zone.exe @ 0x00504029..0x00504146)
+	FreePhysAtk, FreePhysDef uint32
+	FreeMagAtk, FreeMagDef   uint32
+	FreeAim, FreeEva         uint32
+	FreeCrit, FreeBlock      uint32
+	FreeMaxHP, FreeMaxSP     uint32
 }
 
 func snapshotPlayerParams(p *ZonePlayer) playerParamSnapshot {
@@ -508,32 +514,40 @@ func snapshotPlayerParams(p *ZonePlayer) playerParamSnapshot {
 		return playerParamSnapshot{}
 	}
 	return playerParamSnapshot{
-		Str:   p.EffectiveStr(),
-		Con:   p.EffectiveCon(),
-		Dex:   p.EffectiveDex(),
-		Int:   p.EffectiveInt(),
-		Men:   p.EffectiveMen(),
-		MinWC: p.EffectiveMinWC(),
-		MaxWC: p.EffectiveMaxWC(),
-		AC:    p.EffectiveAC(),
-		TH:    p.EffectiveTH(),
-		TB:    p.EffectiveTB(),
-		MinMA: p.EffectiveMinMA(),
-		MaxMA: p.EffectiveMaxMA(),
-		MR:    p.EffectiveMR(),
-		MH:    p.EffectiveMH(),
-		MB:    p.EffectiveMB(),
-		MaxHP: p.EffectiveMaxHP(),
-		MaxSP: p.EffectiveMaxSP(),
+		Str:         p.EffectiveStr(),
+		Con:         p.EffectiveCon(),
+		Dex:         p.EffectiveDex(),
+		Int:         p.EffectiveInt(),
+		Men:         p.EffectiveMen(),
+		MinWC:       p.EffectiveMinWC(),
+		MaxWC:       p.EffectiveMaxWC(),
+		AC:          p.EffectiveAC(),
+		TH:          p.EffectiveTH(),
+		TB:          p.EffectiveTB(),
+		MinMA:       p.EffectiveMinMA(),
+		MaxMA:       p.EffectiveMaxMA(),
+		MR:          p.EffectiveMR(),
+		MH:          p.EffectiveMH(),
+		MB:          p.EffectiveMB(),
+		MaxHP:       p.EffectiveMaxHP(),
+		MaxSP:       p.EffectiveMaxSP(),
+		FreePhysAtk: uint32(p.FreeBonus.PhysicalAttack),
+		FreePhysDef: uint32(p.FreeBonus.PhysicalDef),
+		FreeMagAtk:  uint32(p.FreeBonus.MagicAttack),
+		FreeMagDef:  uint32(p.FreeBonus.MagicDef),
+		FreeAim:     uint32(p.FreeBonus.AimRate),
+		FreeEva:     uint32(p.FreeBonus.EvasionRate),
+		FreeCrit:    uint32(p.FreeBonus.CritRate),
+		FreeBlock:   uint32(p.FreeBonus.BlockRate),
+		FreeMaxHP:   uint32(p.FreeBonus.MaxHP),
+		FreeMaxSP:   uint32(p.FreeBonus.MaxSP),
 	}
 }
 
 // sendPlayerParamDiffs compara oldSnap contra los parámetros efectivos actuales del jugador
 // y emite PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) únicamente con los campos modificados.
-// Paridad oficial: Zone.exe ShinePlayer::smo_NotifyParameterChange @ 0x00503F8C (c_compare @ 0x004C96F0)
-// y Fiesta.bin @ 0x00499810 -> sub_662de0 (actualiza .change en [EDI+0x4E8+what*8] y refresca la UI en 0x00597490).
-// NOTA: 0x1034 (PROTO_NC_CHAR_BASEPARAMCHANGE_CMD -> sub_662b90) sobreescribe .base en [EDI+0x4E4+what*8]
-// y NO refresca la UI, provocando que .change < .base se muestre como "0" en rojo al equipar/desequipar.
+// Paridad oficial: Zone.exe ShinePlayer::smo_NotifyParameterChange @ 0x00503F8C (c_compare @ 0x004C96F0,
+// incluyendo FreeStat 0x12..0x1B @ 0x00504029..0x00504146) y Fiesta.bin @ 0x00499810 -> sub_662de0.
 func sendPlayerParamDiffs(p *ZonePlayer, oldSnap playerParamSnapshot) {
 	if p == nil || p.Client == nil {
 		return
@@ -548,23 +562,33 @@ func sendPlayerParamDiffs(p *ZonePlayer, oldSnap playerParamSnapshot) {
 		oldV uint32
 		newV uint32
 	}{
-		{0x00, oldSnap.Str, newSnap.Str},     // Strength
-		{0x01, oldSnap.Con, newSnap.Con},     // Constitute
-		{0x02, oldSnap.Dex, newSnap.Dex},     // Dexterity
-		{0x03, oldSnap.Int, newSnap.Int},     // Intelligence
-		{0x05, oldSnap.Men, newSnap.Men},     // MentalPower (0x04 = Wizdom)
-		{0x06, oldSnap.MinWC, newSnap.MinWC}, // WClow
-		{0x07, oldSnap.MaxWC, newSnap.MaxWC}, // WChigh
-		{0x08, oldSnap.AC, newSnap.AC},       // AC
-		{0x09, oldSnap.TH, newSnap.TH},       // TH
-		{0x0A, oldSnap.TB, newSnap.TB},       // TB
-		{0x0B, oldSnap.MinMA, newSnap.MinMA}, // MAlow
-		{0x0C, oldSnap.MaxMA, newSnap.MaxMA}, // MAhigh
-		{0x0D, oldSnap.MR, newSnap.MR},       // MR
-		{0x0E, oldSnap.MH, newSnap.MH},       // MH
-		{0x0F, oldSnap.MB, newSnap.MB},       // MB
-		{0x10, oldSnap.MaxHP, newSnap.MaxHP}, // MaxHP
-		{0x11, oldSnap.MaxSP, newSnap.MaxSP}, // MaxSP
+		{0x00, oldSnap.Str, newSnap.Str},                 // Strength
+		{0x01, oldSnap.Con, newSnap.Con},                 // Constitute
+		{0x02, oldSnap.Dex, newSnap.Dex},                 // Dexterity
+		{0x03, oldSnap.Int, newSnap.Int},                 // Intelligence
+		{0x05, oldSnap.Men, newSnap.Men},                 // MentalPower (0x04 = Wizdom)
+		{0x06, oldSnap.MinWC, newSnap.MinWC},             // WClow
+		{0x07, oldSnap.MaxWC, newSnap.MaxWC},             // WChigh
+		{0x08, oldSnap.AC, newSnap.AC},                   // AC
+		{0x09, oldSnap.TH, newSnap.TH},                   // TH
+		{0x0A, oldSnap.TB, newSnap.TB},                   // TB
+		{0x0B, oldSnap.MinMA, newSnap.MinMA},             // MAlow
+		{0x0C, oldSnap.MaxMA, newSnap.MaxMA},             // MAhigh
+		{0x0D, oldSnap.MR, newSnap.MR},                   // MR
+		{0x0E, oldSnap.MH, newSnap.MH},                   // MH
+		{0x0F, oldSnap.MB, newSnap.MB},                   // MB
+		{0x10, oldSnap.MaxHP, newSnap.MaxHP},             // MaxHP
+		{0x11, oldSnap.MaxSP, newSnap.MaxSP},             // MaxSP
+		{0x12, oldSnap.FreePhysAtk, newSnap.FreePhysAtk}, // FreeStat Str -> PhysicalAttack
+		{0x13, oldSnap.FreePhysDef, newSnap.FreePhysDef}, // FreeStat Con -> PhysicalDef
+		{0x14, oldSnap.FreeMagAtk, newSnap.FreeMagAtk},   // FreeStat Int -> MagicAttack
+		{0x15, oldSnap.FreeMagDef, newSnap.FreeMagDef},   // FreeStat Men -> MagicDef
+		{0x16, oldSnap.FreeAim, newSnap.FreeAim},         // FreeStat Dex -> AimRate
+		{0x17, oldSnap.FreeEva, newSnap.FreeEva},         // FreeStat Dex -> EvasionRate
+		{0x18, oldSnap.FreeCrit, newSnap.FreeCrit},       // FreeStat Men -> CritRate
+		{0x19, oldSnap.FreeBlock, newSnap.FreeBlock},     // FreeStat Con -> BlockRate
+		{0x1A, oldSnap.FreeMaxHP, newSnap.FreeMaxHP},     // FreeStat Con -> MaxHP
+		{0x1B, oldSnap.FreeMaxSP, newSnap.FreeMaxSP},     // FreeStat Men -> MaxSP
 	}
 	var diffs []paramDelta
 	for _, c := range candidates {
@@ -581,6 +605,36 @@ func sendPlayerParamDiffs(p *ZonePlayer, oldSnap playerParamSnapshot) {
 		}
 		_ = p.Client.SendPacket(pw)
 	}
+}
+
+// sendPlayerFreeStatParams envía los 10 bonos de la Ventana de Estado Libre (0x12..0x1B) vía 0x1035
+// al entrar al mapa (Zone.exe @ 0x00504029..0x00504146; Fiesta.bin FreeStatView @ 0x00A8CD38).
+func sendPlayerFreeStatParams(p *ZonePlayer) {
+	if p == nil || p.Client == nil {
+		return
+	}
+	entries := [10]struct {
+		what uint8
+		val  uint32
+	}{
+		{0x12, uint32(p.FreeBonus.PhysicalAttack)},
+		{0x13, uint32(p.FreeBonus.PhysicalDef)},
+		{0x14, uint32(p.FreeBonus.MagicAttack)},
+		{0x15, uint32(p.FreeBonus.MagicDef)},
+		{0x16, uint32(p.FreeBonus.AimRate)},
+		{0x17, uint32(p.FreeBonus.EvasionRate)},
+		{0x18, uint32(p.FreeBonus.CritRate)},
+		{0x19, uint32(p.FreeBonus.BlockRate)},
+		{0x1A, uint32(p.FreeBonus.MaxHP)},
+		{0x1B, uint32(p.FreeBonus.MaxSP)},
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD)
+	pw.WriteByte(byte(len(entries)))
+	for _, e := range entries {
+		pw.WriteByte(e.what)
+		pw.WriteUint32(e.val)
+	}
+	_ = p.Client.SendPacket(pw)
 }
 
 // syncPlayerAbStateParams recalcula los bonos de AbState y notifica al cliente vía PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035)

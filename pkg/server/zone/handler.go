@@ -1173,6 +1173,11 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
 
+	// Zone.exe sp_NC_MAP_LOGINCOMPLETE_CMD @ 0x00443DC3 -> 0x0058BD10: enviar PROTO_NC_CHAR_STAT_REMAINPOINT_CMD (0x105B)
+	h.sendRemainStatPoints(player)
+	// Zone.exe @ 0x00504029..0x00504146: poblar Ventana de Estado Libre (0x12..0x1B vía 0x1035)
+	sendPlayerFreeStatParams(player)
+
 	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
 	h.onPlayerMapLoginCompleteKQ(player)
 

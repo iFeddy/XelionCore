@@ -1659,10 +1659,10 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		targetTB = e.EffectiveTB()
 		targetAC = e.EffectiveAC()
 	case *ZonePlayer:
-		targetTB = int(e.EffectiveTB()) + int(e.EffectiveDex())
-		targetAC = int(e.EffectiveAC()) + int(e.EffectiveCon())
+		targetTB = int(e.EffectiveTB())
+		targetAC = int(e.EffectiveAC())
 	}
-	attackerTH := int(player.EffectiveTH()) + int(player.EffectiveDex()) + 30
+	attackerTH := int(player.EffectiveTH()) + 30
 	hit := CheckHit(attackerTH, targetTB)
 	if !hit {
 		var curHP uint32
@@ -1681,7 +1681,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	// 3. Evaluar crítico y daño — Zone.exe roe_MaxWC (0x004FEA10) y roe_AC (0x004FCBC0) con applyStatWithRate
 	isCrit := CheckCrit(15, 5)
 	angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
-	attackerAtk := int(player.EffectiveMaxWC()) + int(player.EffectiveStr()) + 15
+	attackerAtk := int(player.EffectiveMaxWC()) + 15
 	dmg := CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, h.dataStore.CombatStore)
 
 	var restHP uint32

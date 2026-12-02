@@ -43,10 +43,11 @@ type RandomOptCountRule struct {
 	DropRate   uint16
 }
 
-// RandomOptionCatalog indexa RandomOption.shn y RandomOptionCount.shn.
+// RandomOptionCatalog indexa RandomOption.shn, RandomOptionCount.shn y ItemInfoServer.shn (RandomOptionDropGroup).
 type RandomOptionCatalog struct {
-	RulesByItem  map[string][]RandomOptRule
-	CountsByItem map[string][]RandomOptCountRule
+	RulesByItem     map[string][]RandomOptRule
+	CountsByItem    map[string][]RandomOptCountRule
+	DropGroupByItem map[string]string // lower(ItemInfoServer.InxName) -> lower(RandomOptionDropGroup)
 }
 
 // PartyBonusTables indexa PartyBonusByMember.shn, PartyBonusByLvDiff.shn y PartyBonusLimit.shn.
@@ -125,8 +126,18 @@ func getRandomOptCatalog(ds *DataStore) *RandomOptionCatalog {
 		return v.(*RandomOptionCatalog)
 	}
 	cat := &RandomOptionCatalog{
-		RulesByItem:  make(map[string][]RandomOptRule),
-		CountsByItem: make(map[string][]RandomOptCountRule),
+		RulesByItem:     make(map[string][]RandomOptRule),
+		CountsByItem:    make(map[string][]RandomOptCountRule),
+		DropGroupByItem: make(map[string]string),
+	}
+	if f := ds.GetSHN("ItemInfoServer"); f != nil {
+		for _, row := range f.Rows {
+			inx := strings.ToLower(strings.TrimSpace(row.GetString("InxName")))
+			grp := strings.ToLower(strings.TrimSpace(row.GetString("RandomOptionDropGroup")))
+			if inx != "" && grp != "" && grp != "-" {
+				cat.DropGroupByItem[inx] = grp
+			}
+		}
 	}
 	if f := ds.GetSHN("RandomOption"); f != nil {
 		for _, row := range f.Rows {
@@ -684,28 +695,16 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 		p.Char.TCharacter.Level = p.Char.Level
 		leveledUp = true
 
-		// Actualizar ClassParam + recarga total de HP/SP al subir nivel (antes de serializar CHAR_PARAMETER_DATA)
+		// Actualizar ClassParam + equipo/opciones + recarga total de HP/SP al subir nivel (antes de serializar CHAR_PARAMETER_DATA)
 		if h.classStore != nil {
 			if lp, ok := h.classStore.GetParam(JobToClassName(p.Char.Job), int(p.Char.Level)); ok && lp != nil {
 				p.LevelParam = *lp
-				free := cs.GetFreeStatBonus(
-					p.Char.TCharacter.Strength,
-					p.Char.TCharacter.Intelligence,
-					p.Char.TCharacter.Dexterity,
-					p.Char.TCharacter.Constitute,
-					p.Char.TCharacter.MentalPower,
-				)
-				if lp.MaxHP+free.MaxHP > 0 {
-					p.MaxHP = lp.MaxHP + free.MaxHP
-				}
-				if lp.MaxSP+free.MaxSP > 0 {
-					p.MaxSP = lp.MaxSP + free.MaxSP
-				}
 			}
 		}
-		p.RecalculateEquipmentStats(h.itemStore)
-		p.Char.CurHP = p.MaxHP
-		p.Char.CurSP = p.MaxSP
+		h.recalcPlayerEquipStatsFromDB(p)
+		p.RecalculateBaseVitals(h.dataStore)
+		p.Char.CurHP = int(p.EffectiveMaxHP())
+		p.Char.CurSP = int(p.EffectiveMaxSP())
 
 		prevExp, newNext := cs.GetExpProgression(int(p.Char.Level))
 		p.PrevExp = uint64(prevExp)
@@ -720,6 +719,8 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 			_ = p.Client.SendPacket(lvCmd)
 
 			h.syncPlayerVitals(p) //actualiza hp, sp max hp, max sp
+			// Zone.exe @ 0x0058BD10: notificar puntos de atributo disponibles tras subir nivel (0x105B)
+			h.sendRemainStatPoints(p)
 		}
 
 		if p.CurrentMap != nil {
@@ -1096,6 +1097,11 @@ func (h *Handler) RollItemRandomOptions(itemInx string) []item.ItemStatOption {
 	}
 	key := strings.ToLower(strings.TrimSpace(itemInx))
 	roc := getRandomOptCatalog(h.dataStore)
+	if roc != nil {
+		if grp, ok := roc.DropGroupByItem[key]; ok && grp != "" {
+			key = grp
+		}
+	}
 
 	numOpts := 0
 	if roc != nil {

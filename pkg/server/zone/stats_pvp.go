@@ -1,6 +1,8 @@
 package zone
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/iFeddy/XelionCore/pkg/data/field"
@@ -8,6 +10,85 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
+
+// calcRemainStatPoints replica Zone.exe @ 0x0058BD10 + 0x0044A980:
+//
+//	remain = ExpTable[level].classStatPoints[job] - (Str + Con + Dex + Int + Men)
+//
+// Si CombatStore no está disponible (tests sintéticos), usa TCharacter.RedistributePoint como respaldo.
+func (h *Handler) calcRemainStatPoints(player *ZonePlayer) uint8 {
+	if player == nil || player.Char == nil {
+		return 0
+	}
+	if h != nil && h.dataStore != nil && h.dataStore.CombatStore != nil {
+		total := h.dataStore.CombatStore.GetTotalStatPoints(int(player.Char.Level), JobToExpTableKey(player.Char.Job)) + player.BonusStatPoints
+		spent := player.Char.TCharacter.Strength +
+			player.Char.TCharacter.Constitute +
+			player.Char.TCharacter.Dexterity +
+			player.Char.TCharacter.Intelligence +
+			player.Char.TCharacter.MentalPower
+		if total > spent {
+			rem := total - spent
+			if rem > 255 {
+				return 255
+			}
+			return uint8(rem)
+		}
+	}
+	if player.Char.TCharacter.RedistributePoint <= 0 {
+		return 0
+	}
+	if player.Char.TCharacter.RedistributePoint > 255 {
+		return 255
+	}
+	return uint8(player.Char.TCharacter.RedistributePoint)
+}
+
+// sendPlayerPrimaryBaseParam envía PROTO_NC_CHAR_BASEPARAMCHANGE_CMD (0x1034) solo para el stat primario
+// modificado (0x00=Str, 0x01=Con, 0x02=Dex, 0x03=Int, 0x05=Men) con LevelParam + Alloc,
+// replicando Zone.exe c_Storepure @ 0x0058B219 para mantener .base == .change (color blanco) sin equipo/buffs.
+func sendPlayerPrimaryBaseParam(player *ZonePlayer, stat uint8) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	var what uint8
+	var baseVal uint32
+	switch stat {
+	case 0:
+		what = 0x00
+		baseVal = uint32(player.LevelParam.Strength) + uint32(player.Str)
+	case 1:
+		what = 0x01
+		baseVal = uint32(player.LevelParam.Constitution) + uint32(player.End)
+	case 2:
+		what = 0x02
+		baseVal = uint32(player.LevelParam.Dexterity) + uint32(player.Dex)
+	case 3:
+		what = 0x03
+		baseVal = uint32(player.LevelParam.Intelligence) + uint32(player.Int)
+	case 4:
+		what = 0x05
+		baseVal = uint32(player.LevelParam.MentalPower) + uint32(player.Spr)
+	default:
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_BASEPARAMCHANGE_CMD)
+	pw.WriteByte(1)
+	pw.WriteByte(what)
+	pw.WriteUint32(baseVal)
+	_ = player.Client.SendPacket(pw)
+}
+
+// sendRemainStatPoints emite PROTO_NC_CHAR_STAT_REMAINPOINT_CMD (0x105B, 1 byte) con los puntos disponibles
+// (Zone.exe @ 0x0058BD10; Fiesta.bin.c L27051: dat_a8cd24 = *v3).
+func (h *Handler) sendRemainStatPoints(player *ZonePlayer) {
+	if player == nil || player.Client == nil || player.Char == nil {
+		return
+	}
+	remainCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_REMAINPOINT_CMD)
+	remainCmd.WriteUint8(h.calcRemainStatPoints(player))
+	_ = player.Client.SendPacket(remainCmd)
+}
 
 // handleCharStatIncPointReq implementa PROTO_NC_CHAR_STAT_INCPOINT_REQ (0x105C).
 // Incrementa el atributo solicitado (0=Str, 1=Con, 2=Dex, 3=Int, 4=Men), persiste mediante CALL p_Char_StatPoint_Inc y audita en GameLog Tipo 2.
@@ -22,14 +103,18 @@ func (h *Handler) handleCharStatIncPointReq(client *network.Client, pkt *protoco
 		return
 	}
 
-	if player.Char.TCharacter.RedistributePoint <= 0 {
+	if h.calcRemainStatPoints(player) == 0 {
 		failAck := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_INCPOINTFAIL_ACK)
 		failAck.WriteUint8(stat)
 		_ = client.SendPacket(failAck)
 		return
 	}
 
-	player.Char.TCharacter.RedistributePoint--
+	oldSnap := snapshotPlayerParams(player)
+
+	if player.Char.TCharacter.RedistributePoint > 0 {
+		player.Char.TCharacter.RedistributePoint--
+	}
 	switch stat {
 	case 0:
 		player.Char.TCharacter.Strength++
@@ -50,11 +135,12 @@ func (h *Handler) handleCharStatIncPointReq(client *network.Client, pkt *protoco
 
 	_ = h.charRepo.IncStatPoint(player.Char.ID, stat)
 
-	// Recalcular HP/SP máximos con FreeStatTable, ClassParam y bonos de equipo
+	// Recalcular FreeStatTable, MaxHP/MaxSP y notificar .base (0x1034) + todos los derivados y Estado Libre (0x1035)
 	player.RecalculateBaseVitals(h.dataStore)
-
-	//Arreglo HP/SP en cliente
-	h.syncPlayerVitals(player)
+	sendPlayerPrimaryBaseParam(player, stat)
+	sendPlayerParamDiffs(player, oldSnap)
+	h.sendPlayerHPUpdate(player)
+	h.sendPlayerSPUpdate(player)
 
 	// Auditoría oficial en GameLog Tipo 2
 	if h.gameLogDispatcher != nil {
@@ -70,9 +156,7 @@ func (h *Handler) handleCharStatIncPointReq(client *network.Client, pkt *protoco
 	sucAck.WriteUint8(stat)
 	_ = client.SendPacket(sucAck)
 
-	remainCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_REMAINPOINT_CMD)
-	remainCmd.WriteUint8(uint8(player.Char.TCharacter.RedistributePoint))
-	_ = client.SendPacket(remainCmd)
+	h.sendRemainStatPoints(player)
 }
 
 // handleCharStatDecPointReq implementa PROTO_NC_CHAR_STAT_DECPOINT_REQ (0x1062).
@@ -87,6 +171,8 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 	if err != nil {
 		return
 	}
+
+	oldSnap := snapshotPlayerParams(player)
 
 	switch stat {
 	case 0:
@@ -125,6 +211,10 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 	_ = h.charRepo.DecStatPoint(player.Char.ID, stat)
 
 	player.RecalculateBaseVitals(h.dataStore)
+	sendPlayerPrimaryBaseParam(player, stat)
+	sendPlayerParamDiffs(player, oldSnap)
+	h.sendPlayerHPUpdate(player)
+	h.sendPlayerSPUpdate(player)
 
 	if h.gameLogDispatcher != nil {
 		mapName := ""
@@ -139,9 +229,156 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 	sucAck.WriteUint8(stat)
 	_ = client.SendPacket(sucAck)
 
-	remainCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_REMAINPOINT_CMD)
-	remainCmd.WriteUint8(uint8(player.Char.TCharacter.RedistributePoint))
-	_ = client.SendPacket(remainCmd)
+	h.sendRemainStatPoints(player)
+}
+
+// CanPromoteToClass valida la transición estricta del árbol oficial de clases de Fiesta Online (27 clases):
+// no permite mezclar ramas ni saltear tiers (solo permite avanzar al siguiente tier directo de la misma rama).
+func CanPromoteToClass(currentJob, targetJob byte) bool {
+	switch currentJob {
+	// Rama Fighter: 1(fig) -> 2(cfig) -> 3(war) -> 4(gla) | 5(kni)
+	case 1:
+		return targetJob == 2
+	case 2:
+		return targetJob == 3
+	case 3:
+		return targetJob == 4 || targetJob == 5
+
+	// Rama Cleric: 6(cle) -> 7(hcle) -> 8(pal) -> 9(hol) | 10(gua)
+	case 6:
+		return targetJob == 7
+	case 7:
+		return targetJob == 8
+	case 8:
+		return targetJob == 9 || targetJob == 10
+
+	// Rama Archer: 11(arc) -> 12(harc) -> 13(sco) -> 14(sha) | 15(ran)
+	case 11:
+		return targetJob == 12
+	case 12:
+		return targetJob == 13
+	case 13:
+		return targetJob == 14 || targetJob == 15
+
+	// Rama Mage: 16(mag) -> 17(wmag) -> 18(enc) -> 19(warl) | 20(wiz)
+	case 16:
+		return targetJob == 17
+	case 17:
+		return targetJob == 18
+	case 18:
+		return targetJob == 19 || targetJob == 20
+
+	// Rama Trickster/Joker: 21(jok) -> 22(chs) -> 23(cru) -> 24(cls) | 25(ass)
+	case 21:
+		return targetJob == 22
+	case 22:
+		return targetJob == 23
+	case 23:
+		return targetJob == 24 || targetJob == 25
+
+	// Rama Crusader/Sentinel: 26(sen) -> 27(sav)
+	case 26:
+		return targetJob == 27
+	default:
+		return false
+	}
+}
+
+// ParseClassArg resuelve un ID numérico (1..27), acPrefix oficial (fig..sav) o nombre de clase a su Job ID oficial.
+func ParseClassArg(raw string) (byte, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	if id, err := strconv.Atoi(s); err == nil {
+		if id >= 1 && id <= 27 {
+			return byte(id), true
+		}
+		return 0, false
+	}
+	low := strings.ToLower(s)
+	aliases := map[string]byte{
+		"warlock":   19,
+		"trickster": 21,
+		"crusader":  26,
+	}
+	if id, ok := aliases[low]; ok {
+		return id, true
+	}
+	for id := byte(1); id <= 27; id++ {
+		if strings.EqualFold(JobToExpTableKey(id), low) || strings.EqualFold(JobToClassName(id), low) {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// promotePlayerClass ejecuta la promoción oficial de clase replicando Zone.exe @ 0x00452220..0x00452360:
+//   - Valida árbol estricto con CanPromoteToClass
+//   - Persiste vía p_Char_ChangeClass (ChangeCharacterClass)
+//   - Recalcula ClassParam, equipo/opciones y FreeBonus
+//   - Emite PROTO_NC_CHAR_PROMOTE_ACK (0x1059, 1B), broadcast PROTO_NC_CHAR_SOMEONEPROMOTE_CMD (0x105A, 3B),
+//     PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) y PROTO_NC_CHAR_STAT_REMAINPOINT_CMD (0x105B).
+func (h *Handler) promotePlayerClass(player *ZonePlayer, newClass byte) error {
+	if player == nil || player.Char == nil {
+		return fmt.Errorf("player unavailable")
+	}
+	oldClass := player.Char.Job
+	if !CanPromoteToClass(oldClass, newClass) {
+		return fmt.Errorf("invalid class promotion: %s(%d) -> %s(%d) (must advance strictly 1 tier within the same branch)",
+			JobToClassName(oldClass), oldClass, JobToClassName(newClass), newClass)
+	}
+
+	oldSnap := snapshotPlayerParams(player)
+
+	player.Char.Job = newClass
+	player.Char.TCharacter.Class = newClass
+	if h.charRepo != nil {
+		if err := h.charRepo.ChangeCharacterClass(player.Char.ID, newClass); err != nil {
+			player.Char.Job = oldClass
+			player.Char.TCharacter.Class = oldClass
+			return fmt.Errorf("ChangeCharacterClass failed: %w", err)
+		}
+	}
+
+	if h.classStore != nil {
+		if lp, ok := h.classStore.GetParam(JobToClassName(newClass), int(player.Char.Level)); ok && lp != nil {
+			player.LevelParam = *lp
+		}
+	}
+	h.recalcPlayerEquipStatsFromDB(player)
+	player.RecalculateBaseVitals(h.dataStore)
+	if player.Char.CurHP > int(player.EffectiveMaxHP()) {
+		player.Char.CurHP = int(player.EffectiveMaxHP())
+	}
+	if player.Char.CurSP > int(player.EffectiveMaxSP()) {
+		player.Char.CurSP = int(player.EffectiveMaxSP())
+	}
+
+	// 1. PROTO_NC_CHAR_PROMOTE_ACK (0x1059, 1B payload: newclass) — Zone.exe @ 0x00452220
+	if player.Client != nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_PROMOTE_ACK)
+		ack.WriteByte(newClass)
+		_ = player.Client.SendPacket(ack)
+	}
+
+	// 2. PROTO_NC_CHAR_SOMEONEPROMOTE_CMD (0x105A, 3B payload: handle(2) + newclass(1)) — Zone.exe @ 0x00452310
+	if player.CurrentMap != nil {
+		bc := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_SOMEONEPROMOTE_CMD)
+		bc.WriteUint16(player.MapObjectID)
+		bc.WriteByte(newClass)
+		player.CurrentMap.Broadcast(bc, player.MapObjectID)
+	}
+
+	// 3. PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) + HP/SP — Zone.exe @ 0x004522CD
+	sendPlayerParamDiffs(player, oldSnap)
+	h.sendPlayerHPUpdate(player)
+	h.sendPlayerSPUpdate(player)
+
+	// 4. PROTO_NC_CHAR_STAT_REMAINPOINT_CMD (0x105B) — Zone.exe @ 0x004522D1 -> 0x0058BD10
+	h.sendRemainStatPoints(player)
+
+	return nil
 }
 
 // sendCharDeadMenu envía PROTO_NC_CHAR_DEADMENU_CMD (0x104D, 9 bytes) para abrir la ventana de resurrección
