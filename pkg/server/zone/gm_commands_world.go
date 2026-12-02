@@ -1,12 +1,16 @@
 package zone
 
 import (
+	"database/sql"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"math"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func init() {
@@ -136,9 +140,14 @@ func init() {
 	})
 
 	registerGMCommand([]string{"performance"}, gmCommandSpec{
-		Usage: "&performance",
+		Usage: "&performance [map [mapName] | server]",
 		Exec: func(ctx *gmContext) error {
-			ctx.Reply, ctx.Int1 = ctx.Handler.gmPerformanceInfo(ctx.Player)
+			reply, metric, err := ctx.Handler.gmPerformanceInfo(ctx.Player, ctx.Args)
+			if err != nil {
+				return err
+			}
+			ctx.Reply = reply
+			ctx.Int1 = metric
 			return nil
 		},
 	})
@@ -326,16 +335,195 @@ func (h *Handler) gmMapDistribution(player *ZonePlayer) (string, int) {
 	return fmt.Sprintf("[GM] Dist[%s]: players=%d mobs_alive=%d mobs_total=%d", player.CurrentMap.MapID, players, alive, len(mobs)), alive
 }
 
-func (h *Handler) gmPerformanceInfo(player *ZonePlayer) (string, int) {
-	players, mobs := 0, 0
-	mapID := "none"
-	if player.CurrentMap != nil {
-		mapID = player.CurrentMap.MapID
-		players = len(player.CurrentMap.GetPlayers())
-		mobs = len(player.CurrentMap.GetAllMonsters())
+func formatRAMBytes(b uint64) string {
+	if b == 0 {
+		return "offline"
 	}
-	g := runtime.NumGoroutine()
-	return fmt.Sprintf("[GM] Perf[%s]: goroutines=%d players=%d mobs=%d", mapID, g, players, mobs), g
+	const gb = 1024 * 1024 * 1024
+	const mb = 1024 * 1024
+	if b >= gb {
+		return fmt.Sprintf("%.2f GB", float64(b)/float64(gb))
+	}
+	return fmt.Sprintf("%.1f MB", float64(b)/float64(mb))
+}
+
+func parseDigitsUint64(s string) uint64 {
+	var v uint64
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			v = v*10 + uint64(s[i]-'0')
+		}
+	}
+	return v
+}
+
+// queryServiceProcessRAM consulta la memoria residente (Working Set / RSS) de LoginService, WorldService, ZoneService y MySQL.
+func queryServiceProcessRAM() (loginBytes, worldBytes, zoneBytes, mysqlBytes uint64) {
+	if runtime.GOOS == "windows" {
+		out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
+		if err == nil {
+			r := csv.NewReader(strings.NewReader(string(out)))
+			r.FieldsPerRecord = -1
+			if records, csvErr := r.ReadAll(); csvErr == nil {
+				for _, rec := range records {
+					if len(rec) < 5 {
+						continue
+					}
+					name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rec[0]), ".exe"))
+					kb := parseDigitsUint64(rec[4])
+					bytesVal := kb * 1024
+					switch name {
+					case "loginservice":
+						loginBytes += bytesVal
+					case "worldservice":
+						worldBytes += bytesVal
+					case "zoneservice":
+						zoneBytes += bytesVal
+					case "mysqld", "mariadbd":
+						mysqlBytes += bytesVal
+					}
+				}
+			}
+		}
+	} else {
+		out, err := exec.Command("ps", "-eo", "comm,rss").Output()
+		if err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) < 2 {
+					continue
+				}
+				name := strings.ToLower(strings.TrimSpace(fields[0]))
+				kb := parseDigitsUint64(fields[1])
+				bytesVal := kb * 1024
+				switch name {
+				case "loginservice":
+					loginBytes += bytesVal
+				case "worldservice":
+					worldBytes += bytesVal
+				case "zoneservice":
+					zoneBytes += bytesVal
+				case "mysqld", "mariadbd":
+					mysqlBytes += bytesVal
+				}
+			}
+		}
+	}
+	// Si ZoneService corre bajo go run / go test (nombre de proceso distinto), reportar Sys de runtime.MemStats
+	if zoneBytes == 0 {
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		zoneBytes = ms.Sys
+	}
+	return loginBytes, worldBytes, zoneBytes, mysqlBytes
+}
+
+func (h *Handler) gmTotalPlayers() int {
+	h.mu.RLock()
+	totalPlayers := len(h.players)
+	h.mu.RUnlock()
+	if totalPlayers == 0 && h.mapManager != nil {
+		for _, m := range h.mapManager.GetAllMaps() {
+			if m != nil {
+				totalPlayers += len(m.GetPlayers())
+			}
+		}
+	}
+	return totalPlayers
+}
+
+func (h *Handler) gmMySQLPingAndStats() (pingStr string, stats sql.DBStats, connected bool) {
+	type dbProvider interface {
+		DB() *sql.DB
+	}
+	prov, ok := h.charRepo.(dbProvider)
+	if !ok || prov == nil || prov.DB() == nil {
+		return "N/A", sql.DBStats{}, false
+	}
+	db := prov.DB()
+	start := time.Now()
+	pingErr := db.Ping()
+	pingMs := float64(time.Since(start).Microseconds()) / 1000.0
+	if pingErr != nil {
+		return "ERR", db.Stats(), true
+	}
+	return fmt.Sprintf("%.2fms", pingMs), db.Stats(), true
+}
+
+func (h *Handler) gmMySQLPerfLine(mysqlRAM uint64) string {
+	pingStr, st, connected := h.gmMySQLPingAndStats()
+	if !connected {
+		return fmt.Sprintf("DB: MySQL [memory/offline] - RAM [%s]", formatRAMBytes(mysqlRAM))
+	}
+	return fmt.Sprintf("DB: MySQL [Ping %s] - Pool [%d/%d (InUse:%d Idle:%d Wait:%d)] - RAM [%s]",
+		pingStr, st.OpenConnections, st.MaxOpenConnections, st.InUse, st.Idle, st.WaitCount, formatRAMBytes(mysqlRAM))
+}
+
+func (h *Handler) gmPerformanceInfo(player *ZonePlayer, args []string) (string, int, error) {
+	// 1. Default (&performance sin argumentos): resumen global (RAM total 3 servicios + DB, Players, Ping DB)
+	if len(args) == 0 {
+		totalPlayers := h.gmTotalPlayers()
+		loginRAM, worldRAM, zoneRAM, mysqlRAM := queryServiceProcessRAM()
+		totalRAM := loginRAM + worldRAM + zoneRAM + mysqlRAM
+		pingStr, _, _ := h.gmMySQLPingAndStats()
+		return fmt.Sprintf("Performance: RAM [%s] - Players [%d] - Ping [%s]",
+			formatRAMBytes(totalRAM), totalPlayers, pingStr), totalPlayers, nil
+	}
+
+	sub := strings.ToLower(strings.TrimSpace(args[0]))
+
+	// 2. &performance server: desglose completo en 3 líneas
+	if sub == "server" {
+		g := runtime.NumGoroutine()
+		totalPlayers := h.gmTotalPlayers()
+
+		loginRAM, worldRAM, zoneRAM, mysqlRAM := queryServiceProcessRAM()
+		totalRAM := loginRAM + worldRAM + zoneRAM
+
+		line1 := fmt.Sprintf("Performance: Go [%d] - RAM [%s] - Players [%d]",
+			g, formatRAMBytes(totalRAM), totalPlayers)
+		line2 := fmt.Sprintf("RAM: LoginService [%s] - WorldService [%s] - ZoneService [%s]",
+			formatRAMBytes(loginRAM), formatRAMBytes(worldRAM), formatRAMBytes(zoneRAM))
+		line3 := h.gmMySQLPerfLine(mysqlRAM)
+
+		// Enviar 3 notices consecutivos (gm_registry envía ctx.Reply como el 3er notice)
+		h.sendPlayerNotice(player, line1)
+		h.sendPlayerNotice(player, line2)
+		return line3, g, nil
+	}
+
+	// 3. &performance map [mapName]: datos del mapa actual o del mapa indicado
+	if sub == "map" {
+		targetMap := player.CurrentMap
+		if len(args) >= 2 && strings.TrimSpace(args[1]) != "" {
+			wanted := strings.TrimSpace(args[1])
+			targetMap = nil
+			if h.mapManager != nil {
+				for _, m := range h.mapManager.GetAllMaps() {
+					if m != nil && (strings.EqualFold(m.MapID, wanted) || strings.EqualFold(m.Name, wanted)) {
+						targetMap = m
+						break
+					}
+				}
+			}
+			if targetMap == nil {
+				return "", 0, fmt.Errorf("Map '%s' is not loaded.", wanted)
+			}
+		}
+
+		players, mobs, npcs := 0, 0, 0
+		mapID := "none"
+		if targetMap != nil {
+			mapID = targetMap.MapID
+			players = len(targetMap.GetPlayers())
+			mobs = len(targetMap.GetAllMonsters())
+			npcs = len(targetMap.GetAllNPCs())
+		}
+		return fmt.Sprintf("Performance: Map [%s] - Players [%d] - Mobs [%d] - NPC [%d]",
+			mapID, players, mobs, npcs), players, nil
+	}
+
+	return "", 0, errors.New("Usage: &performance [map [mapName] | server]")
 }
 
 func (h *Handler) gmDistance(player *ZonePlayer, args []string) (string, int) {

@@ -19,6 +19,14 @@ func NewMySQLCharacterRepository(db *sql.DB) *MySQLCharacterRepository {
 	return &MySQLCharacterRepository{db: db}
 }
 
+// DB expone el pool *sql.DB subyacente para telemetría de solo lectura (Ping / Stats).
+func (r *MySQLCharacterRepository) DB() *sql.DB {
+	if r == nil {
+		return nil
+	}
+	return r.db
+}
+
 // GetCharactersByAccount implementa la recuperación de personajes activos de una cuenta
 // invocando p_Char_GetListOfUserChar, p_Char_GetAllData, p_Char_GetShape y p_Item_GetListType.
 func (r *MySQLCharacterRepository) GetCharactersByAccount(accountID int) ([]*Character, error) {
