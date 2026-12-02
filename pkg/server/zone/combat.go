@@ -1651,8 +1651,19 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	swingStart.WriteUint8(1)     // attacksequence
 	player.CurrentMap.Broadcast(swingStart, 0)
 
-	// 2. Verificar impacto (Hit / Miss)
-	hit := CheckHit(int(player.EquipTH)+30, 10)
+	// 2. Verificar impacto (Hit / Miss) — Zone.exe roe_TH (0x004FC700) y roe_TB (0x004FC950)
+	targetTB := 10
+	targetAC := 5
+	switch e := targetEntity.(type) {
+	case *ZoneMonster:
+		targetTB = e.EffectiveTB()
+		targetAC = e.EffectiveAC()
+	case *ZonePlayer:
+		targetTB = int(e.EquipTB) + clampPrimaryStat(uint16(e.Dex))
+		targetAC = int(e.EquipAC) + clampPrimaryStat(uint16(e.End))
+	}
+	attackerTH := int(player.EquipTH) + clampPrimaryStat(uint16(player.Dex)) + 30
+	hit := CheckHit(attackerTH, targetTB)
 	if !hit {
 		var curHP uint32
 		switch e := targetEntity.(type) {
@@ -1667,10 +1678,11 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		return
 	}
 
-	// 3. Evaluar crítico y daño
+	// 3. Evaluar crítico y daño — Zone.exe roe_MaxWC (0x004FEA10) y roe_AC (0x004FCBC0)
 	isCrit := CheckCrit(15, 5)
 	angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
-	dmg := CalculatePhysicalDamage(int(player.EquipMaxWC)+15, 5, angle, true, 0, 1000, isCrit, h.dataStore.CombatStore)
+	attackerAtk := int(player.EquipMaxWC) + clampPrimaryStat(uint16(player.Str)) + 15
+	dmg := CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, h.dataStore.CombatStore)
 
 	var restHP uint32
 	var isDead bool

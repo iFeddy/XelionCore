@@ -2237,20 +2237,24 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	m.Broadcast(swingStart, 0)
 
 	// Determinar ataque mágico (enum ATKTYPE AT_MAGIC = 2) vs físico
+	// Zone.exe RulesOfEngagement:
+	//   - roe_TH (0x004FC700) / NormalMA::roe_HitRate (0x00502321): hit = max(1, Dex) + weaponHit
+	//   - roe_TB (0x004FC950): evade = max(1, target.Dex) + target.EquipTB
 	isMagic := atkType == 2 || ((minMA > 0 || maxMA > 0) && maxWC == 0)
 	var hitStat, evadeStat int
+	targetDex := clampPrimaryStat(uint16(target.Dex))
 	if isMagic {
-		hitStat = int(mh)
+		hitStat = mob.EffectiveTH(mh)
 		if skillDef != nil && skillDef.MaHitRate > 0 {
 			hitStat += skillDef.MaHitRate / 100
 		}
-		evadeStat = int(target.EquipTB)
+		evadeStat = int(target.EquipTB) + targetDex
 	} else {
-		hitStat = int(th)
+		hitStat = mob.EffectiveTH(th)
 		if skillDef != nil && skillDef.PyHitRate > 0 {
 			hitStat += skillDef.PyHitRate / 100
 		}
-		evadeStat = int(target.EquipTB)
+		evadeStat = int(target.EquipTB) + targetDex
 	}
 	if !CheckHit(hitStat, evadeStat) {
 		var curHP uint32
@@ -2261,17 +2265,17 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 		return
 	}
 
+	// Zone.exe roe_MinWC/roe_MaxWC (0x004FDCD0/0x004FEA10) suman MobInfoServer.Str;
+	// roe_MinMA/roe_MaxMA (0x004FD640/0x004FD910) suman MobInfoServer.Int.
 	var rawMin, rawMax int
 	if isMagic {
-		rawMin = int(minMA)
-		rawMax = int(maxMA)
+		rawMin, rawMax = mob.EffectiveMA(minMA, maxMA)
 		if skillDef != nil && skillDef.MaxMA > 0 {
 			rawMin += int(skillDef.MinMA)
 			rawMax += int(skillDef.MaxMA)
 		}
 	} else {
-		rawMin = int(minWC)
-		rawMax = int(maxWC)
+		rawMin, rawMax = mob.EffectiveWC(minWC, maxWC)
 		if skillDef != nil && skillDef.MaxWC > 0 {
 			rawMin += int(skillDef.MinWC)
 			rawMax += int(skillDef.MaxWC)
@@ -2295,9 +2299,9 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	}
 	isCrit := CheckCrit(critRate, 0)
 	var combatStore = dsCombatStore(ds)
-	defStat := int(target.EquipAC)
+	defStat := int(target.EquipAC) + clampPrimaryStat(uint16(target.End))
 	if isMagic {
-		defStat = int(target.EquipMR)
+		defStat = int(target.EquipMR) + clampPrimaryStat(uint16(target.Spr))
 	}
 	dmg := CalculatePhysicalDamage(atkRoll, defStat, angle, false, 0, 1000, isCrit, combatStore)
 	if dmg < 1 {

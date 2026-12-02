@@ -664,3 +664,108 @@ func (m *ZoneMonster) computeDynamicRespawnSecLocked(now time.Time) int {
 	}
 	return m.RegenIntervalSec
 }
+
+// clampPrimaryStat replica Parameter::Container::c_MakeTotal (Zone.exe @ 0x004C9B65..0x004C9BAE):
+// los 5 atributos primarios (Str, Con, Dex, Int, Men) se truncan a mínimo 1.
+func clampPrimaryStat(v uint16) int {
+	if v < 1 {
+		return 1
+	}
+	return int(v)
+}
+
+// EffectiveAC replica RulesOfEngagement::roe_AC (Zone.exe @ 0x004FCBC0):
+// ParameterContainer.InitFromMob (0x0043C550) carga MobInfoServer.Con (+0x54) en Base.Con (+0x04)
+// y MobInfoServer.AC (+0x25) en Base.AC (+0x1C); roe_AC suma max(1, Total.Con) + Total.AC (0x004FD249).
+func (m *ZoneMonster) EffectiveAC() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.AC) + clampPrimaryStat(m.Con)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveMR replica RulesOfEngagement::roe_MR (Zone.exe @ 0x004FD3B0):
+// ParameterContainer.InitFromMob (0x0043C550) carga MobInfoServer.Men (+0x58) en Base.Men (+0x10)
+// y MobInfoServer.MR (+0x29) en Base.MR (+0x30); roe_MR suma max(1, Total.Men) + Total.MR.
+func (m *ZoneMonster) EffectiveMR() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.MR) + clampPrimaryStat(m.Men)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveTB replica RulesOfEngagement::roe_TB (Zone.exe @ 0x004FC950):
+// suma max(1, Total.Dex) [MobInfoServer.Dex +0x52] + Total.TB [MobInfoServer.TB +0x27].
+func (m *ZoneMonster) EffectiveTB() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.TB) + clampPrimaryStat(m.Dex)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveTH replica RulesOfEngagement::roe_TH (Zone.exe @ 0x004FC700) y NormalMA::roe_HitRate (0x00502321):
+// suma max(1, Total.Dex) [MobInfoServer.Dex +0x52] + TH/MH del arma seleccionada en MobWeapon.shn.
+func (m *ZoneMonster) EffectiveTH(weaponHit uint32) int {
+	if m == nil {
+		return 1
+	}
+	v := int(weaponHit) + clampPrimaryStat(m.Dex)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveWC replica RulesOfEngagement::roe_MinWC (0x004FDCD0) y roe_MaxWC (0x004FEA10):
+// suma max(1, Total.Str) [MobInfoServer.Str +0x50] al rango físico del arma de MobWeapon.shn.
+func (m *ZoneMonster) EffectiveWC(minWC, maxWC uint32) (int, int) {
+	if m == nil {
+		return 1, 1
+	}
+	str := clampPrimaryStat(m.Str)
+	lo := int(minWC) + str
+	hi := int(maxWC) + str
+	if hi < lo {
+		hi = lo
+	}
+	if lo < 1 {
+		lo = 1
+	}
+	if hi < 1 {
+		hi = 1
+	}
+	return lo, hi
+}
+
+// EffectiveMA replica RulesOfEngagement::roe_MinMA (0x004FD640) y roe_MaxMA (0x004FD910):
+// suma max(1, Total.Int) [MobInfoServer.Int +0x56] al rango mágico del arma de MobWeapon.shn.
+func (m *ZoneMonster) EffectiveMA(minMA, maxMA uint32) (int, int) {
+	if m == nil {
+		return 1, 1
+	}
+	intel := clampPrimaryStat(m.Int)
+	lo := int(minMA) + intel
+	hi := int(maxMA) + intel
+	if hi < lo {
+		hi = lo
+	}
+	if lo < 1 {
+		lo = 1
+	}
+	if hi < 1 {
+		hi = 1
+	}
+	return lo, hi
+}

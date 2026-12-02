@@ -252,10 +252,11 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 	var absorbToHeal bool
 	switch te := target.(type) {
 	case *ZoneMonster:
+		// Zone.exe roe_MR (0x004FD3B0): MR + max(1, Men); roe_AC (0x004FCBC0): AC + max(1, Con)
 		if isMag {
-			def = int(te.MR)
+			def = te.EffectiveMR()
 		} else {
-			def = int(te.AC)
+			def = te.EffectiveAC()
 		}
 		if te.ActiveStates != nil {
 			if _, ok := te.ActiveStates[0x16D]; ok {

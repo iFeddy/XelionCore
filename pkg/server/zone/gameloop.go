@@ -148,8 +148,19 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 	swingStart.WriteUint8(1)
 	gl.zMap.Broadcast(swingStart, 0)
 
-	// 2. Verificar hit/miss
-	hit := CheckHit(int(player.EquipTH)+30, 10)
+	// 2. Verificar hit/miss — Zone.exe roe_TH (0x004FC700) y roe_TB (0x004FC950)
+	targetTB := 10
+	targetAC := 5
+	switch e := targetEntity.(type) {
+	case *ZoneMonster:
+		targetTB = e.EffectiveTB()
+		targetAC = e.EffectiveAC()
+	case *ZonePlayer:
+		targetTB = int(e.EquipTB) + clampPrimaryStat(uint16(e.Dex))
+		targetAC = int(e.EquipAC) + clampPrimaryStat(uint16(e.End))
+	}
+	attackerTH := int(player.EquipTH) + clampPrimaryStat(uint16(player.Dex)) + 30
+	hit := CheckHit(attackerTH, targetTB)
 	if !hit {
 		var curHP uint32
 		switch e := targetEntity.(type) {
@@ -166,7 +177,8 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 
 	isCrit := CheckCrit(15, 5)
 	angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
-	dmg := CalculatePhysicalDamage(int(player.EquipMaxWC)+15, 5, angle, true, 0, 1000, isCrit, nil)
+	attackerAtk := int(player.EquipMaxWC) + clampPrimaryStat(uint16(player.Str)) + 15
+	dmg := CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, nil)
 
 	var restHP uint32
 	var isDead bool
