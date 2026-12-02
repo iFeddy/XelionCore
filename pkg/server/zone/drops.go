@@ -223,8 +223,7 @@ func (m *ZoneMap) SpawnMonsterDrop(itemID uint16, lot uint32, flags int, x, y in
 	}
 
 	m.mu.Lock()
-	h := m.nextObjID
-	m.nextObjID++
+	h := m.allocDropHandleLocked()
 	di := &ZoneDroppedItem{
 		Handle:         h,
 		ItemID:         itemID,
@@ -1292,7 +1291,7 @@ func (h *Handler) autoPickDroppedItem(zMap *ZoneMap, player *ZonePlayer, di *Zon
 		return
 	}
 	if di.IsCenDrop {
-		consumed, ok := zMap.ConsumeDroppedItem(di.Handle)
+		consumed, ok := zMap.ConsumeDroppedItem(di.Handle, 0)
 		if !ok || consumed == nil {
 			return
 		}
@@ -1311,7 +1310,7 @@ func (h *Handler) autoPickDroppedItem(zMap *ZoneMap, player *ZonePlayer, di *Zon
 	if !hasSlot {
 		return
 	}
-	consumed, ok := zMap.ConsumeDroppedItem(di.Handle)
+	consumed, ok := zMap.ConsumeDroppedItem(di.Handle, 0)
 	if !ok || consumed == nil {
 		return
 	}

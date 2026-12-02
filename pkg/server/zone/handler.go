@@ -1138,9 +1138,9 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 		}
 	}
 	titlesPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD)
-	titlesPkt.WriteByte(p.CurrentTitleType)           // CurrentTitle
-	titlesPkt.WriteByte(p.CurrentTitleElement)        // CurrentTitleElement
-	titlesPkt.WriteUint16(p.CurrentTitleMobID)        // CurrentTitleMobID
+	titlesPkt.WriteByte(p.CurrentTitleType)            // CurrentTitle
+	titlesPkt.WriteByte(p.CurrentTitleElement)         // CurrentTitleElement
+	titlesPkt.WriteUint16(p.CurrentTitleMobID)         // CurrentTitleMobID
 	titlesPkt.WriteUint16(uint16(len(unlockedTitles))) // NumOfTitle
 	for _, t := range unlockedTitles {
 		titlesPkt.WriteByte(byte(t.TitleType))
@@ -3408,7 +3408,7 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 
 // handleItemPick implementa sp_NC_ITEM_PICK_REQ (0x3009) y so_ply_itempickresult (Zone.exe VA 0x5308D0):
 //   - Lee itemhandle (uint16)
-//   - Consume el ítem del mapa (enviando 0x1C0E PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+//   - Consume el ítem del mapa (enviando 0x1805 PROTO_NC_MAP_LOGOUT_CMD según ShineDropItem::so_LogoutPacketBroadcast @ 0x00553B30)
 //   - Inserta en Box 9 del jugador, envía 0x3001 PROTO_NC_ITEM_CELLCHANGE_CMD
 //   - Envía PROTO_NC_ITEM_PICK_ACK (0x300A, 10 bytes): itemid(2), lot(4), error(2 = 0x0341), itemhandle(2)
 func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
@@ -3478,11 +3478,15 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 
-	dropped, found := player.CurrentMap.ConsumeDroppedItem(itemHandle)
+	dropped, found := player.CurrentMap.ConsumeDroppedItem(itemHandle, player.MapObjectID)
 	if !found || dropped == nil {
 		sendPickErr(0x034B)
 		return
 	}
+
+	delSelf := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
+	delSelf.WriteUint16(itemHandle)
+	_ = client.SendPacket(delSelf)
 
 	lot := int(dropped.Lot)
 	if lot <= 0 {

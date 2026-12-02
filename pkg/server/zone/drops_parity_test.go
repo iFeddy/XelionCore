@@ -734,5 +734,44 @@ func TestDropsFullParity_OwnerAttrPickAndAllCanLoot(t *testing.T) {
 		if !gotFreePick {
 			t.Fatalf("expected AllCanLoot drop to allow immediate pickup (0x0341) by third party")
 		}
+
+		// (f) Rango de handles DropItem [0x2904, 0x34BC) (Fiesta.bin 0x72ADD0) y PROTO_NC_MAP_LOGOUT_CMD (0x1805)
+		// al recoger (looter + AOI) y al expirar (Zone.exe ShineDropItem::so_LogoutPacketBroadcast @ 0x00553B30)
+		ccOwner.buf.Reset()
+		ccOther.buf.Reset()
+		logoutDi := zm.SpawnMonsterDrop(3001, 1, 1, 7010, 7000, 9003, 821, 30*time.Second, false, false, nil)
+		if logoutDi.Handle < DropItemHandleMin || logoutDi.Handle >= DropItemHandleMax {
+			t.Fatalf("expected drop handle in [0x%04X, 0x%04X), got 0x%04X (%d)", DropItemHandleMin, DropItemHandleMax, logoutDi.Handle, logoutDi.Handle)
+		}
+		ccOwner.buf.Reset()
+		ccOther.buf.Reset()
+		h.handleItemPick(cliOwner, sendPick(cliOwner, logoutDi.Handle))
+
+		checkLogout := func(who string, raw []byte, expectHandle uint16) {
+			gotLogout := false
+			for _, pkt := range decodeCapturedPackets(t, raw) {
+				if pkt.OpCode == protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD && len(pkt.Payload) == 2 && binary.LittleEndian.Uint16(pkt.Payload) == expectHandle {
+					t.Fatalf("%s received deprecated 0x1C0E BRIEFINFODELETE for drop handle 0x%04X; expected 0x1805 PROTO_NC_MAP_LOGOUT_CMD", who, expectHandle)
+				}
+				if pkt.OpCode == protocol.PROTO_NC_MAP_LOGOUT_CMD && len(pkt.Payload) == 2 && binary.LittleEndian.Uint16(pkt.Payload) == expectHandle {
+					gotLogout = true
+				}
+			}
+			if !gotLogout {
+				t.Fatalf("%s did not receive PROTO_NC_MAP_LOGOUT_CMD (0x1805) for picked drop handle 0x%04X", who, expectHandle)
+			}
+		}
+		checkLogout("looter", ccOwner.buf.Bytes(), logoutDi.Handle)
+		checkLogout("other-in-AOI", ccOther.buf.Bytes(), logoutDi.Handle)
+
+		// Expiración de drop -> también emite PROTO_NC_MAP_LOGOUT_CMD (0x1805)
+		expDi := zm.SpawnDroppedItem(3001, 1, 1, 7010, 7000, 9004, 0)
+		if expDi.Handle < DropItemHandleMin || expDi.Handle >= DropItemHandleMax {
+			t.Fatalf("expected SpawnDroppedItem handle in [0x%04X, 0x%04X), got 0x%04X", DropItemHandleMin, DropItemHandleMax, expDi.Handle)
+		}
+		expDi.CreatedAt = time.Now().Add(-5 * time.Minute)
+		ccOwner.buf.Reset()
+		zm.CleanupExpiredDrops(1 * time.Minute)
+		checkLogout("expire-AOI", ccOwner.buf.Bytes(), expDi.Handle)
 	})
 }

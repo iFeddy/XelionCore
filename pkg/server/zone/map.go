@@ -128,12 +128,12 @@ func (d *ZoneDroppedItem) WriteDropEntry(pw *protocol.PacketWriter) {
 
 // WriteDropEntryForViewer serializa los 15 bytes de 0x1C0A/0x1C0B calculando el bit looting (0x08) para el jugador p.
 func (d *ZoneDroppedItem) WriteDropEntryForViewer(pw *protocol.PacketWriter, p *ZonePlayer, now time.Time) {
-	pw.WriteUint16(d.Handle)                 // 0x00: handle (2B)
-	pw.WriteUint16(d.ItemID)                 // 0x02: itemid (2B)
-	pw.WriteInt32(d.X)                       // 0x04: location.x (4B)
-	pw.WriteInt32(d.Y)                       // 0x08: location.y (4B)
-	pw.WriteUint16(d.DropMobHandle)          // 0x0C: dropmobhandle (2B)
-	pw.WriteByte(d.AttrForViewer(p, now))    // 0x0E: attr (1B: rareness[0..2] | looting[3])
+	pw.WriteUint16(d.Handle)              // 0x00: handle (2B)
+	pw.WriteUint16(d.ItemID)              // 0x02: itemid (2B)
+	pw.WriteInt32(d.X)                    // 0x04: location.x (4B)
+	pw.WriteInt32(d.Y)                    // 0x08: location.y (4B)
+	pw.WriteUint16(d.DropMobHandle)       // 0x0C: dropmobhandle (2B)
+	pw.WriteByte(d.AttrForViewer(p, now)) // 0x0E: attr (1B: rareness[0..2] | looting[3])
 }
 
 // BroadcastDropToAOI envía PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) personalizado por jugador en AOI
@@ -284,34 +284,35 @@ type ActiveMagicField struct {
 
 // ZoneMap manages the players and entities inside a single map instance with spatial grid AOI.
 type ZoneMap struct {
-	mu           sync.RWMutex
-	ID           uint16
-	MapID        string
-	Name         string
-	ShortName    string
-	Width        int
-	Height       int
-	nextObjID    uint16
-	players          map[uint16]*ZonePlayer
-	npcs             map[uint16]*ZoneNPC
-	mobs             map[uint16]*ZoneMonster
-	monstersSnapshot []*ZoneMonster
-	monstersDirty    bool
-	gates            []*ZoneNPC
-	droppedItems     map[uint16]*ZoneDroppedItem
-	magicFields      []*ActiveMagicField
-	tents            map[uint16]uint16 // MapObjectID -> tentID
-	grid             *SpatialGrid
-	blockInfo        *blockinfo.MapBlockInformation
-	doors            *blockinfo.MapDoorArray
-	gameLoop         *MapGameLoop
-	FieldEntry       *field.FieldEntry
-	dataStore        *DataStore
-	handler          *Handler
-	mobCatalog       *MobCatalog
-	regenGroups      map[string]*MobRegenGroup
-	luaEngine        *lua.Engine
-	loadedAIScripts  map[string]bool
+	mu                 sync.RWMutex
+	ID                 uint16
+	MapID              string
+	Name               string
+	ShortName          string
+	Width              int
+	Height             int
+	nextObjID          uint16
+	nextDropHandle     uint16
+	players            map[uint16]*ZonePlayer
+	npcs               map[uint16]*ZoneNPC
+	mobs               map[uint16]*ZoneMonster
+	monstersSnapshot   []*ZoneMonster
+	monstersDirty      bool
+	gates              []*ZoneNPC
+	droppedItems       map[uint16]*ZoneDroppedItem
+	magicFields        []*ActiveMagicField
+	tents              map[uint16]uint16 // MapObjectID -> tentID
+	grid               *SpatialGrid
+	blockInfo          *blockinfo.MapBlockInformation
+	doors              *blockinfo.MapDoorArray
+	gameLoop           *MapGameLoop
+	FieldEntry         *field.FieldEntry
+	dataStore          *DataStore
+	handler            *Handler
+	mobCatalog         *MobCatalog
+	regenGroups        map[string]*MobRegenGroup
+	luaEngine          *lua.Engine
+	loadedAIScripts    map[string]bool
 	worldBridge        *ZoneWorldBridge
 	aiTimersSec        map[int]int64
 	FieldDropRateBonus int // FieldMap::fm_GetFieldBonus (escala /1000, ej. +200 = +20%)
@@ -347,10 +348,11 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 	zm := &ZoneMap{
 		ID:           id,
 		MapID:        mapID,
-		Name:         name,
-		ShortName:    mapID,
-		nextObjID:    1,
-		players:      make(map[uint16]*ZonePlayer),
+		Name:           name,
+		ShortName:      mapID,
+		nextObjID:      1,
+		nextDropHandle: DropItemHandleMin,
+		players:        make(map[uint16]*ZonePlayer),
 		npcs:         make(map[uint16]*ZoneNPC),
 		mobs:         make(map[uint16]*ZoneMonster),
 		droppedItems: make(map[uint16]*ZoneDroppedItem),
@@ -833,11 +835,44 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 	m.NotifyPlayerMapLogin(p)
 }
 
+// DropItemHandleMin..DropItemHandleMax define el rango oficial de handles de ítems tirados en el suelo
+// verificado en Zone.exe (0x2904 = 10500) y en Fiesta.bin @ 0x0072ADD0 (rango [0x2904, 0x34BC) -> tipo 1 DropItem).
+// El cliente solo elimina un drop del DropItemManager (0xA8D0D0) al recibir PROTO_NC_MAP_LOGOUT_CMD (0x1805)
+// si el handle cae dentro de este rango.
+const (
+	DropItemHandleMin uint16 = 0x2904 // 10500
+	DropItemHandleMax uint16 = 0x34BC // 13500 (exclusivo: 10500..13499)
+)
+
+// allocDropHandleLocked asigna un handle único en [DropItemHandleMin, DropItemHandleMax) manteniendo m.mu bloqueado.
+func (m *ZoneMap) allocDropHandleLocked() uint16 {
+	if m.nextDropHandle < DropItemHandleMin || m.nextDropHandle >= DropItemHandleMax {
+		m.nextDropHandle = DropItemHandleMin
+	}
+	span := int(DropItemHandleMax - DropItemHandleMin)
+	for i := 0; i < span; i++ {
+		h := m.nextDropHandle
+		m.nextDropHandle++
+		if m.nextDropHandle >= DropItemHandleMax {
+			m.nextDropHandle = DropItemHandleMin
+		}
+		if _, exists := m.droppedItems[h]; !exists {
+			return h
+		}
+	}
+	// Fallback si los 3000 slots simultáneos estuvieran ocupados
+	h := m.nextDropHandle
+	m.nextDropHandle++
+	if m.nextDropHandle >= DropItemHandleMax {
+		m.nextDropHandle = DropItemHandleMin
+	}
+	return h
+}
+
 // SpawnDroppedItem spawns an item on the ground and broadcasts PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes) to AOI.
 func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y int32, dropMobHandle uint16, ownerCharID int) *ZoneDroppedItem {
 	m.mu.Lock()
-	handle := m.nextObjID
-	m.nextObjID++
+	handle := m.allocDropHandleLocked()
 	now := time.Now()
 	di := &ZoneDroppedItem{
 		Handle:        handle,
@@ -866,8 +901,9 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 	return di
 }
 
-// ConsumeDroppedItem removes a dropped item from the map and broadcasts PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD (0x1C0E) to AOI.
-func (m *ZoneMap) ConsumeDroppedItem(handle uint16) (*ZoneDroppedItem, bool) {
+// ConsumeDroppedItem removes a dropped item from the map and broadcasts PROTO_NC_MAP_LOGOUT_CMD (0x1805) to AOI
+// (Zone.exe ShineObjectClass::ShineDropItem::so_LogoutPacketBroadcast @ 0x00553B30).
+func (m *ZoneMap) ConsumeDroppedItem(handle uint16, excludeHandle uint16) (*ZoneDroppedItem, bool) {
 	m.mu.Lock()
 	di, ok := m.droppedItems[handle]
 	if ok {
@@ -881,15 +917,15 @@ func (m *ZoneMap) ConsumeDroppedItem(handle uint16) (*ZoneDroppedItem, bool) {
 
 	m.grid.RemoveEntity(handle)
 
-	delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+	delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
 	delPkt.WriteUint16(handle)
-	m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), 0)
+	m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), excludeHandle)
 
 	return di, true
 }
 
 // CleanupExpiredDrops libera la propiedad temporal vencida (re-notificando Attr=0x08 en AOI)
-// y elimina ítems del suelo cuya antigüedad supera maxAge (enviando 0x1C0E).
+// y elimina ítems del suelo cuya antigüedad supera maxAge (enviando 0x1805 PROTO_NC_MAP_LOGOUT_CMD).
 func (m *ZoneMap) CleanupExpiredDrops(maxAge time.Duration) {
 	m.mu.Lock()
 	var expired []*ZoneDroppedItem
@@ -914,7 +950,7 @@ func (m *ZoneMap) CleanupExpiredDrops(maxAge time.Duration) {
 	}
 	for _, di := range expired {
 		m.grid.RemoveEntity(di.Handle)
-		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
 		delPkt.WriteUint16(di.Handle)
 		m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), 0)
 	}
@@ -1252,7 +1288,11 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 					_ = other.Client.SendPacket(delSelf)
 				}
 			} else if p.Client != nil {
-				delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+				op := protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD
+				if _, isDrop := e.(*ZoneDroppedItem); isDrop {
+					op = protocol.PROTO_NC_MAP_LOGOUT_CMD
+				}
+				delPkt := protocol.NewPacketWriter(op)
 				delPkt.WriteUint16(e.GetHandle())
 				_ = p.Client.SendPacket(delPkt)
 			}
