@@ -148,7 +148,26 @@ type ZonePlayer struct {
 	EquipMR       uint32
 	EquipTH       uint32
 	EquipTB       uint32
+	EquipMH       uint32
+	EquipMB       uint32
+	EquipStr      uint32
+	EquipEnd      uint32
+	EquipDex      uint32
+	EquipInt      uint32
+	EquipSpr      uint32
+	EquipMaxHP    uint32
+	EquipMaxSP    uint32
 	// Bonificadores dinámicos acumulados por AbStates activos (SubAbstate.shn SAA_* oficial de Zone.pdb)
+	AbStr           int
+	AbStrRate       int
+	AbCon           int
+	AbConRate       int
+	AbDex           int
+	AbDexRate       int
+	AbInt           int
+	AbIntRate       int
+	AbMen           int
+	AbMenRate       int
 	AbWC            int
 	AbWCRate        int
 	AbAC            int
@@ -161,6 +180,10 @@ type ZonePlayer struct {
 	AbTHRate        int
 	AbTB            int
 	AbTBRate        int
+	AbMH            int
+	AbMHRate        int
+	AbMB            int
+	AbMBRate        int
 	AbMaxHP         int
 	AbMaxHPRate     int
 	AbMaxSP         int
@@ -479,8 +502,279 @@ func (p *ZonePlayer) GetMoveSpeed(walk bool) uint16 {
 	return 127
 }
 
+// Effective* replican Parameter::Container::c_MakeTotal (Zone.exe @ 0x004C9A40) combinando:
+//   - Base (LevelParam + puntos libres) + Equipamiento/Upgrades/Opciones + AbStates (flat + tasa /1000).
+// Los 5 atributos primarios se truncan a mínimo 1 (0x004C9B65..0x004C9BAE).
+
+func (p *ZonePlayer) EffectiveStr() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(uint32(p.LevelParam.Strength)+uint32(p.Str)+p.EquipStr, p.AbStr, p.AbStrRate)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+func (p *ZonePlayer) EffectiveCon() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(uint32(p.LevelParam.Constitution)+uint32(p.End)+p.EquipEnd, p.AbCon, p.AbConRate)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+func (p *ZonePlayer) EffectiveDex() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(uint32(p.LevelParam.Dexterity)+uint32(p.Dex)+p.EquipDex, p.AbDex, p.AbDexRate)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+func (p *ZonePlayer) EffectiveInt() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt, p.AbIntRate)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+func (p *ZonePlayer) EffectiveMen() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(uint32(p.LevelParam.MentalPower)+uint32(p.Spr)+p.EquipSpr, p.AbMen, p.AbMenRate)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+func (p *ZonePlayer) EffectiveMinWC() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMinWC, p.AbWC, p.AbWCRate)
+}
+
+func (p *ZonePlayer) EffectiveMaxWC() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMaxWC, p.AbWC, p.AbWCRate)
+}
+
+func (p *ZonePlayer) EffectiveAC() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipAC, p.AbAC, p.AbACRate)
+}
+
+func (p *ZonePlayer) EffectiveTH() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipTH, p.AbTH, p.AbTHRate)
+}
+
+func (p *ZonePlayer) EffectiveTB() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipTB, p.AbTB, p.AbTBRate)
+}
+
+func (p *ZonePlayer) EffectiveMinMA() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMinMA, p.AbMA, p.AbMARate)
+}
+
+func (p *ZonePlayer) EffectiveMaxMA() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMaxMA, p.AbMA, p.AbMARate)
+}
+
+func (p *ZonePlayer) EffectiveMR() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMR, p.AbMR, p.AbMRRate)
+}
+
+func (p *ZonePlayer) EffectiveMH() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMH, p.AbMH, p.AbMHRate)
+}
+
+func (p *ZonePlayer) EffectiveMB() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(p.EquipMB, p.AbMB, p.AbMBRate)
+}
+
+func (p *ZonePlayer) EffectiveMaxHP() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
+}
+
+func (p *ZonePlayer) EffectiveMaxSP() uint32 {
+	if p == nil {
+		return 0
+	}
+	return applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)
+}
+
+// RecalculateBaseVitals recalcula MaxHP y MaxSP base combinando ClassParam, FreeStatTable y bonos de equipo/opciones.
+func (p *ZonePlayer) RecalculateBaseVitals(ds *DataStore) {
+	if p == nil {
+		return
+	}
+	baseHP := p.LevelParam.MaxHP
+	baseSP := p.LevelParam.MaxSP
+	if p.Char != nil && ds != nil && ds.CombatStore != nil {
+		freeBonus := ds.CombatStore.GetFreeStatBonus(
+			p.Char.TCharacter.Strength,
+			p.Char.TCharacter.Intelligence,
+			p.Char.TCharacter.Dexterity,
+			p.Char.TCharacter.Constitute,
+			p.Char.TCharacter.MentalPower,
+		)
+		baseHP += freeBonus.MaxHP
+		baseSP += freeBonus.MaxSP
+	}
+	if baseHP > 0 || p.EquipMaxHP > 0 {
+		p.MaxHP = baseHP + int(p.EquipMaxHP)
+	}
+	if baseSP > 0 || p.EquipMaxSP > 0 {
+		p.MaxSP = baseSP + int(p.EquipMaxSP)
+	}
+}
+
+// applyUpgradeInfoBonus aplica los bonos de UpgradeInfo.shn según el jump table oficial de Zone.exe
+// ShinePlayer::so_RecalcEquipParam @ 0x004CB2CF..0x004CB393 (jump table @ 0x004CB480, UpFactor 0..7):
+//   - 0: AC
+//   - 1: WCMin + WCMax
+//   - 2: ShieldAC (bloqueo)
+//   - 3: MAMin + MAMax
+//   - 4: MR
+//   - 5: ninguno
+//   - 6: WCMin + WCMax + MAMin + MAMax
+//   - 7: AC + MR
+func (p *ZonePlayer) applyUpgradeInfoBonus(ds *DataStore, upInx uint16, upgradeLv uint8) {
+	if p == nil || ds == nil || upInx == 0 || upgradeLv == 0 {
+		return
+	}
+	tbl := ds.GetSHN("UpgradeInfo")
+	if tbl == nil {
+		return
+	}
+	row := tbl.FindRowInt("ID", int64(upInx))
+	if row == nil {
+		return
+	}
+	// Columnas UpgradeInfo.shn: 0=ID, 1=InxName, 2=UpFactor, 3..14=Updata[0..11] (+1..+12)
+	colIdx := 2 + int(upgradeLv)
+	if colIdx < 3 || colIdx >= row.ColumnCount() {
+		return
+	}
+	val := uint32(row.GetIntAt(colIdx))
+	if val == 0 {
+		return
+	}
+	switch row.GetInt("UpFactor") {
+	case 0:
+		p.EquipAC += val
+	case 1:
+		p.EquipMinWC += val
+		p.EquipMaxWC += val
+	case 3:
+		p.EquipMinMA += val
+		p.EquipMaxMA += val
+	case 4:
+		p.EquipMR += val
+	case 6:
+		p.EquipMinWC += val
+		p.EquipMaxWC += val
+		p.EquipMinMA += val
+		p.EquipMaxMA += val
+	case 7:
+		p.EquipAC += val
+		p.EquipMR += val
+	}
+}
+
+// applyItemStatOption aplica una opción de equipamiento (ItemStatOption) según Zone.exe so_RecalcEquipParam @ 0x004CA9E0.
+func (p *ZonePlayer) applyItemStatOption(opt item.ItemStatOption) {
+	if p == nil || opt.Value == 0 {
+		return
+	}
+	v := uint32(opt.Value)
+	switch opt.Type {
+	case 0: // STR
+		p.EquipStr += v
+	case 1: // CON / END
+		p.EquipEnd += v
+	case 2: // DEX
+		p.EquipDex += v
+	case 3: // INT
+		p.EquipInt += v
+	case 4: // MEN / SPR
+		p.EquipSpr += v
+	case 5: // WC
+		p.EquipMinWC += v
+		p.EquipMaxWC += v
+	case 6: // MA
+		p.EquipMinMA += v
+		p.EquipMaxMA += v
+	case 7: // AC
+		p.EquipAC += v
+	case 8: // MR
+		p.EquipMR += v
+	case 9: // TH
+		p.EquipTH += v
+	case 10: // TB
+		p.EquipTB += v
+	case 11: // MH
+		p.EquipMH += v
+	case 12: // MB
+		p.EquipMB += v
+	case 13: // MaxHP
+		p.EquipMaxHP += v
+	case 14: // MaxSP
+		p.EquipMaxSP += v
+	}
+}
+
 // RecalculateEquipmentStats suma los atributos oficiales de los ítems equipados desde ItemInfo.shn (so_RecalcEquipParam).
 func (p *ZonePlayer) RecalculateEquipmentStats(itemStore *item.Store) {
+	p.RecalculateEquipmentStatsWithDetails(itemStore, nil, nil, nil)
+}
+
+// RecalculateEquipmentStatsWithDetails replica ShinePlayer::so_RecalcEquipParam (Zone.exe @ 0x004CAB70):
+// suma ItemInfo.shn (incluyendo MH/MB), bonos de mejora de UpgradeInfo.shn (+1..+N),
+// opciones de tItemOptions y recalcula MaxHP/MaxSP base sin pisar bonificadores de AbState.
+func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store, ds *DataStore, equippedItems []*database.Item, itemOpts map[int64]map[int16]int64) {
 	p.EquipMinWC = 0
 	p.EquipMaxWC = 0
 	p.EquipAC = 0
@@ -489,12 +783,62 @@ func (p *ZonePlayer) RecalculateEquipmentStats(itemStore *item.Store) {
 	p.EquipMR = 0
 	p.EquipTH = 0
 	p.EquipTB = 0
+	p.EquipMH = 0
+	p.EquipMB = 0
+	p.EquipStr = 0
+	p.EquipEnd = 0
+	p.EquipDex = 0
+	p.EquipInt = 0
+	p.EquipSpr = 0
+	p.EquipMaxHP = 0
+	p.EquipMaxSP = 0
 
-	if p.Char == nil || p.Char.Equips == nil || itemStore == nil {
+	if p.Char == nil || itemStore == nil {
 		return
 	}
 
-	for _, itemID := range p.Char.Equips {
+	// Si se proveyeron los registros completos de equipo (con ItemKey y opciones), aplicar ItemInfo + UpgradeInfo + ItemOptions
+	if len(equippedItems) > 0 {
+		for _, eq := range equippedItems {
+			if eq == nil || eq.ItemID == 0 || eq.ItemID == 0xFFFF {
+				continue
+			}
+			info, ok := itemStore.GetItemInfo(eq.ItemID)
+			if ok && info != nil {
+				p.EquipMinWC += info.MinWC
+				p.EquipMaxWC += info.MaxWC
+				p.EquipAC += info.AC
+				p.EquipMinMA += info.MinMA
+				p.EquipMaxMA += info.MaxMA
+				p.EquipMR += info.MR
+				p.EquipTH += info.TH
+				p.EquipTB += info.TB
+				p.EquipMH += info.HitRatePlus
+				p.EquipMB += info.EvaRatePlus
+			}
+			var opts map[int16]int64
+			if itemOpts != nil {
+				opts = itemOpts[eq.ItemKey]
+			}
+			iac := NewItemAttributeFromDB(eq, opts, itemStore)
+			if iac.Upgrade > 0 && ok && info != nil {
+				p.applyUpgradeInfoBonus(ds, info.BasicUpInx, iac.Upgrade)
+				p.applyUpgradeInfoBonus(ds, info.AddUpInx, iac.Upgrade)
+			}
+			for _, stOpt := range iac.StatOptions {
+				p.applyItemStatOption(stOpt)
+			}
+		}
+		p.RecalculateBaseVitals(ds)
+		return
+	}
+
+	if p.Char.Equips == nil {
+		p.RecalculateBaseVitals(ds)
+		return
+	}
+
+	for slot, itemID := range p.Char.Equips {
 		if itemID == 0 || itemID == 0xFFFF {
 			continue
 		}
@@ -507,8 +851,17 @@ func (p *ZonePlayer) RecalculateEquipmentStats(itemStore *item.Store) {
 			p.EquipMR += info.MR
 			p.EquipTH += info.TH
 			p.EquipTB += info.TB
+			p.EquipMH += info.HitRatePlus
+			p.EquipMB += info.EvaRatePlus
+			if p.Char.EquipUpgrades != nil {
+				if upg := p.Char.EquipUpgrades[slot]; upg > 0 {
+					p.applyUpgradeInfoBonus(ds, info.BasicUpInx, upg)
+					p.applyUpgradeInfoBonus(ds, info.AddUpInx, upg)
+				}
+			}
 		}
 	}
+	p.RecalculateBaseVitals(ds)
 }
 
 // WriteLook serializa la apariencia visual del avatar según PROTO_AVATAR_SHAPE_INFO (4 bytes).
@@ -612,47 +965,47 @@ func (p *ZonePlayer) WriteDetailedInfoExtra(pw *protocol.PacketWriter, levelUp b
 		pw.WriteUint16(p.MapObjectID) // charhandle (2 bytes)
 	}
 
-	// CHAR_PARAMETER_DATA (232 bytes)
-	pw.WriteUint64(p.PrevExp)                                      // PrevExp real
-	pw.WriteUint64(p.NextExp)                                      // NextExp real
-	pw.WriteUint32(uint32(p.LevelParam.Strength))                  // Strength.base
-	pw.WriteUint32(uint32(p.LevelParam.Strength + int(p.Str)))     // Strength.change
-	pw.WriteUint32(uint32(p.LevelParam.Constitution))              // Constitute.base
-	pw.WriteUint32(uint32(p.LevelParam.Constitution + int(p.End))) // Constitute.change
-	pw.WriteUint32(uint32(p.LevelParam.Dexterity))                 // Dexterity.base
-	pw.WriteUint32(uint32(p.LevelParam.Dexterity + int(p.Dex)))    // Dexterity.change
-	pw.WriteUint32(uint32(p.LevelParam.Intelligence))              // Intelligence.base
-	pw.WriteUint32(uint32(p.LevelParam.Intelligence + int(p.Int))) // Intelligence.change
-	pw.WriteUint32(0)                                              // Wizdom.base (no usado en so_fill_CHAR_PARAMETER_DATA)
-	pw.WriteUint32(0)                                              // Wizdom.change
-	pw.WriteUint32(uint32(p.LevelParam.MentalPower))               // MentalPower.base
-	pw.WriteUint32(uint32(p.LevelParam.MentalPower + int(p.Spr)))  // MentalPower.change
+	// CHAR_PARAMETER_DATA (232 bytes) — Zone.exe so_fill_CHAR_PARAMETER_DATA @ 0x005A2E00
+	pw.WriteUint64(p.PrevExp)                     // PrevExp real
+	pw.WriteUint64(p.NextExp)                     // NextExp real
+	pw.WriteUint32(uint32(p.LevelParam.Strength)) // Strength.base
+	pw.WriteUint32(p.EffectiveStr())              // Strength.change (Base + Free + Equip + AbState)
+	pw.WriteUint32(uint32(p.LevelParam.Constitution))
+	pw.WriteUint32(p.EffectiveCon()) // Constitute.change
+	pw.WriteUint32(uint32(p.LevelParam.Dexterity))
+	pw.WriteUint32(p.EffectiveDex()) // Dexterity.change
+	pw.WriteUint32(uint32(p.LevelParam.Intelligence))
+	pw.WriteUint32(p.EffectiveInt()) // Intelligence.change
+	pw.WriteUint32(0)                // Wizdom.base (no usado en so_fill_CHAR_PARAMETER_DATA)
+	pw.WriteUint32(0)                // Wizdom.change
+	pw.WriteUint32(uint32(p.LevelParam.MentalPower))
+	pw.WriteUint32(p.EffectiveMen()) // MentalPower.change
 
 	// WClow..MB: c_Storepure escribe 0 en todos los base (slots vtable CharClass +0x00..+0x1C = 0x449600);
 	// total refleja so_RecalcEquipParam/Abstate/Passive/Last (so_fill_CHAR_PARAMETER_DATA @ 0x005A2E00).
-	pw.WriteUint32(0)            // WClow.base
-	pw.WriteUint32(p.EquipMinWC) // WClow.change
-	pw.WriteUint32(0)            // WChigh.base
-	pw.WriteUint32(p.EquipMaxWC) // WChigh.change
-	pw.WriteUint32(0)            // AC.base
-	pw.WriteUint32(p.EquipAC)    // AC.change
-	pw.WriteUint32(0)            // TH.base
-	pw.WriteUint32(p.EquipTH)    // TH.change
-	pw.WriteUint32(0)            // TB.base
-	pw.WriteUint32(p.EquipTB)    // TB.change
-	pw.WriteUint32(0)            // MAlow.base
-	pw.WriteUint32(p.EquipMinMA) // MAlow.change
-	pw.WriteUint32(0)            // MAhigh.base
-	pw.WriteUint32(p.EquipMaxMA) // MAhigh.change
-	pw.WriteUint32(0)            // MR.base
-	pw.WriteUint32(p.EquipMR)    // MR.change
-	pw.WriteUint32(0)            // MH.base
-	pw.WriteUint32(0)            // MH.change
-	pw.WriteUint32(0)            // MB.base
-	pw.WriteUint32(0)            // MB.change
+	pw.WriteUint32(0)                  // WClow.base
+	pw.WriteUint32(p.EffectiveMinWC()) // WClow.change
+	pw.WriteUint32(0)                  // WChigh.base
+	pw.WriteUint32(p.EffectiveMaxWC()) // WChigh.change
+	pw.WriteUint32(0)                  // AC.base
+	pw.WriteUint32(p.EffectiveAC())    // AC.change
+	pw.WriteUint32(0)                  // TH.base
+	pw.WriteUint32(p.EffectiveTH())    // TH.change
+	pw.WriteUint32(0)                  // TB.base
+	pw.WriteUint32(p.EffectiveTB())    // TB.change
+	pw.WriteUint32(0)                  // MAlow.base
+	pw.WriteUint32(p.EffectiveMinMA()) // MAlow.change
+	pw.WriteUint32(0)                  // MAhigh.base
+	pw.WriteUint32(p.EffectiveMaxMA()) // MAhigh.change
+	pw.WriteUint32(0)                  // MR.base
+	pw.WriteUint32(p.EffectiveMR())    // MR.change
+	pw.WriteUint32(0)                  // MH.base
+	pw.WriteUint32(p.EffectiveMH())    // MH.change
+	pw.WriteUint32(0)                  // MB.base
+	pw.WriteUint32(p.EffectiveMB())    // MB.change
 
-	pw.WriteUint32(uint32(p.MaxHP))       // MaxHp
-	pw.WriteUint32(uint32(p.MaxSP))       // MaxSp
+	pw.WriteUint32(p.EffectiveMaxHP())    // MaxHp
+	pw.WriteUint32(p.EffectiveMaxSP())    // MaxSp
 	pw.WriteUint32(0)                     // MaxLp
 	pw.WriteUint32(0)                     // MaxAp
 	pw.WriteUint32(uint32(p.MaxStonesHP)) // MaxHPStone

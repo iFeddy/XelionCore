@@ -50,18 +50,8 @@ func (h *Handler) handleCharStatIncPointReq(client *network.Client, pkt *protoco
 
 	_ = h.charRepo.IncStatPoint(player.Char.ID, stat)
 
-	// Recalcular HP/SP máximos con FreeStatTable y ClassParam
-	if h.dataStore != nil && h.dataStore.CombatStore != nil {
-		freeBonus := h.dataStore.CombatStore.GetFreeStatBonus(
-			player.Char.TCharacter.Strength,
-			player.Char.TCharacter.Intelligence,
-			player.Char.TCharacter.Dexterity,
-			player.Char.TCharacter.Constitute,
-			player.Char.TCharacter.MentalPower,
-		)
-		player.MaxHP = player.LevelParam.MaxHP + freeBonus.MaxHP
-		player.MaxSP = player.LevelParam.MaxSP + freeBonus.MaxSP
-	}
+	// Recalcular HP/SP máximos con FreeStatTable, ClassParam y bonos de equipo
+	player.RecalculateBaseVitals(h.dataStore)
 
 	//Arreglo HP/SP en cliente
 	h.syncPlayerVitals(player)
@@ -134,17 +124,7 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 	player.Char.TCharacter.RedistributePoint++
 	_ = h.charRepo.DecStatPoint(player.Char.ID, stat)
 
-	if h.dataStore != nil && h.dataStore.CombatStore != nil {
-		freeBonus := h.dataStore.CombatStore.GetFreeStatBonus(
-			player.Char.TCharacter.Strength,
-			player.Char.TCharacter.Intelligence,
-			player.Char.TCharacter.Dexterity,
-			player.Char.TCharacter.Constitute,
-			player.Char.TCharacter.MentalPower,
-		)
-		player.MaxHP = player.LevelParam.MaxHP + freeBonus.MaxHP
-		player.MaxSP = player.LevelParam.MaxSP + freeBonus.MaxSP
-	}
+	player.RecalculateBaseVitals(h.dataStore)
 
 	if h.gameLogDispatcher != nil {
 		mapName := ""

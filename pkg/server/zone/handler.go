@@ -1152,7 +1152,7 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	h.sendPlayerCollectionOnLogin(p)
 
 	// 17. 0x1802 - PROTO_NC_MAP_LOGIN_ACK (CRÍTICO: Absolutamente el último paquete del bloque)
-	p.RecalculateEquipmentStats(h.itemStore)
+	h.recalcPlayerEquipStatsFromDB(p)
 	extraPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGIN_ACK)
 	p.WriteDetailedInfoExtra(extraPkt, false)
 	_ = p.Client.SendPacket(extraPkt)
@@ -2725,72 +2725,60 @@ func (h *Handler) findFreeInvenSlot(charID int) (int16, bool) {
 	return 0, false
 }
 
-// syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo
-// y envía PROTO_NC_CHAR_BASEPARAMCHANGE_CMD (0x1034) por cada parámetro que haya cambiado (c_compare @ 0x004C96F0).
-func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
-	if player == nil || player.Char == nil || h.charRepo == nil {
+// recalcPlayerEquipStatsFromDB carga los ítems equipados (Box 8) y sus opciones/mejoras de tItemOptions,
+// actualiza Char.Equips / Char.EquipUpgrades y recalcula stats de equipo + upgrades + opciones + MaxHP/MaxSP.
+func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
+	if player == nil || player.Char == nil {
+		return
+	}
+	if h.charRepo == nil {
+		player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, nil, nil)
 		return
 	}
 	items, err := h.charRepo.GetCharacterItems(player.Char.ID)
 	if err != nil {
+		player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, nil, nil)
 		return
 	}
-	oldMinWC, oldMaxWC := player.EquipMinWC, player.EquipMaxWC
-	oldAC, oldTH, oldTB := player.EquipAC, player.EquipTH, player.EquipTB
-	oldMinMA, oldMaxMA, oldMR := player.EquipMinMA, player.EquipMaxMA, player.EquipMR
-	oldMaxHP, oldMaxSP := uint32(player.MaxHP), uint32(player.MaxSP)
-
 	equips := make(map[byte]uint16)
+	upgrades := make(map[byte]byte)
+	var eqItems []*database.Item
+	optsByKey := make(map[int64]map[int16]int64)
 	for _, it := range items {
+		if it == nil {
+			continue
+		}
 		st := it.StorageType
 		if st == 0 {
 			st = 8
 		}
 		if st == 8 {
-			equips[byte(it.Storage)] = it.ItemID
+			slot := byte(it.Storage)
+			equips[slot] = it.ItemID
+			eqItems = append(eqItems, it)
+			if opts, oerr := h.charRepo.GetItemOptions(it.ItemKey); oerr == nil && len(opts) > 0 {
+				optsByKey[it.ItemKey] = opts
+				if upg, ok := opts[iotUpgradeGrade]; ok && upg > 0 {
+					upgrades[slot] = byte(upg)
+				}
+			}
 		}
 	}
 	player.Char.Equips = equips
-	player.RecalculateEquipmentStats(h.itemStore)
+	player.Char.EquipUpgrades = upgrades
+	player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, eqItems, optsByKey)
+}
 
-	if player.Client == nil {
+// syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo
+// (incluyendo upgrades, opciones de ítems, MH/MB y MaxHP/MaxSP sin pisar bonos de AbState)
+// y envía PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) por cada parámetro que haya cambiado (c_compare @ 0x004C96F0).
+func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
+	if player == nil || player.Char == nil || h.charRepo == nil {
 		return
 	}
-	type paramDelta struct {
-		what uint8
-		val  uint32
-	}
-	candidates := []struct {
-		what uint8
-		oldV uint32
-		newV uint32
-	}{
-		{0x06, oldMinWC, player.EquipMinWC},    // WClow
-		{0x07, oldMaxWC, player.EquipMaxWC},    // WChigh
-		{0x08, oldAC, player.EquipAC},          // AC
-		{0x09, oldTH, player.EquipTH},          // TH
-		{0x0A, oldTB, player.EquipTB},          // TB
-		{0x0B, oldMinMA, player.EquipMinMA},    // MAlow
-		{0x0C, oldMaxMA, player.EquipMaxMA},    // MAhigh
-		{0x0D, oldMR, player.EquipMR},          // MR
-		{0x10, oldMaxHP, uint32(player.MaxHP)}, // MaxHP
-		{0x11, oldMaxSP, uint32(player.MaxSP)}, // MaxSP
-	}
-	var diffs []paramDelta
-	for _, c := range candidates {
-		if c.oldV != c.newV {
-			diffs = append(diffs, paramDelta{what: c.what, val: c.newV})
-		}
-	}
-	if len(diffs) > 0 {
-		pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_BASEPARAMCHANGE_CMD)
-		pw.WriteByte(byte(len(diffs)))
-		for _, d := range diffs {
-			pw.WriteByte(d.what)
-			pw.WriteUint32(d.val)
-		}
-		_ = player.Client.SendPacket(pw)
-	}
+	oldSnap := snapshotPlayerParams(player)
+	h.recalcPlayerEquipStatsFromDB(player)
+	sendPlayerParamDiffs(player, oldSnap)
 }
 
 // broadcastEquipAppearance transmite el cambio visual de equipamiento al mapa según Zone.exe iac_equipbriefinfo:

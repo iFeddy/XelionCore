@@ -2242,19 +2242,19 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	//   - roe_TB (0x004FC950): evade = max(1, target.Dex) + target.EquipTB
 	isMagic := atkType == 2 || ((minMA > 0 || maxMA > 0) && maxWC == 0)
 	var hitStat, evadeStat int
-	targetDex := clampPrimaryStat(uint16(target.Dex))
+	targetDex := int(target.EffectiveDex())
 	if isMagic {
 		hitStat = mob.EffectiveTH(mh)
 		if skillDef != nil && skillDef.MaHitRate > 0 {
 			hitStat += skillDef.MaHitRate / 100
 		}
-		evadeStat = int(target.EquipTB) + targetDex
+		evadeStat = int(target.EffectiveTB()) + targetDex
 	} else {
 		hitStat = mob.EffectiveTH(th)
 		if skillDef != nil && skillDef.PyHitRate > 0 {
 			hitStat += skillDef.PyHitRate / 100
 		}
-		evadeStat = int(target.EquipTB) + targetDex
+		evadeStat = int(target.EffectiveTB()) + targetDex
 	}
 	if !CheckHit(hitStat, evadeStat) {
 		var curHP uint32
@@ -2299,9 +2299,9 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	}
 	isCrit := CheckCrit(critRate, 0)
 	var combatStore = dsCombatStore(ds)
-	defStat := int(target.EquipAC) + clampPrimaryStat(uint16(target.End))
+	defStat := int(target.EffectiveAC()) + int(target.EffectiveCon())
 	if isMagic {
-		defStat = int(target.EquipMR) + clampPrimaryStat(uint16(target.Spr))
+		defStat = int(target.EffectiveMR()) + int(target.EffectiveMen())
 	}
 	dmg := CalculatePhysicalDamage(atkRoll, defStat, angle, false, 0, 1000, isCrit, combatStore)
 	if dmg < 1 {

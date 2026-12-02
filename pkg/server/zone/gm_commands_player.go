@@ -539,19 +539,19 @@ func (h *Handler) sendPlayerSPUpdate(player *ZonePlayer) {
 	_ = player.Client.SendPacket(spCmd)
 }
 
-// syncPlayerVitals actualiza primero los techos MaxHP/MaxSP (índices 32 y 33 de CHAR_PARAMETER_DATA)
-// y luego rellena las barras actuales de HP y SP con orden incremental.
+// syncPlayerVitals actualiza primero los techos MaxHP/MaxSP vía PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035)
+// (Fiesta.bin 0x00499810 -> sub_662de0 + refresco UI en 0x00597490) y luego las barras actuales de HP y SP.
 func (h *Handler) syncPlayerVitals(player *ZonePlayer) {
 	if player == nil || player.Client == nil || player.Char == nil {
 		return
 	}
 
-	pkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_BASEPARAMCHANGE_CMD)
+	pkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD)
 	pkt.WriteByte(2)
 	pkt.WriteByte(0x10) // MaxHP
-	pkt.WriteUint32(uint32(player.MaxHP))
+	pkt.WriteUint32(player.EffectiveMaxHP())
 	pkt.WriteByte(0x11) // MaxSP
-	pkt.WriteUint32(uint32(player.MaxSP))
+	pkt.WriteUint32(player.EffectiveMaxSP())
 	_ = player.Client.SendPacket(pkt)
 
 	h.sendPlayerHPUpdate(player)

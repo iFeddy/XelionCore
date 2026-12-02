@@ -156,10 +156,10 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 		targetTB = e.EffectiveTB()
 		targetAC = e.EffectiveAC()
 	case *ZonePlayer:
-		targetTB = int(e.EquipTB) + clampPrimaryStat(uint16(e.Dex))
-		targetAC = int(e.EquipAC) + clampPrimaryStat(uint16(e.End))
+		targetTB = int(e.EffectiveTB()) + int(e.EffectiveDex())
+		targetAC = int(e.EffectiveAC()) + int(e.EffectiveCon())
 	}
-	attackerTH := int(player.EquipTH) + clampPrimaryStat(uint16(player.Dex)) + 30
+	attackerTH := int(player.EffectiveTH()) + int(player.EffectiveDex()) + 30
 	hit := CheckHit(attackerTH, targetTB)
 	if !hit {
 		var curHP uint32
@@ -177,7 +177,7 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 
 	isCrit := CheckCrit(15, 5)
 	angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
-	attackerAtk := int(player.EquipMaxWC) + clampPrimaryStat(uint16(player.Str)) + 15
+	attackerAtk := int(player.EffectiveMaxWC()) + int(player.EffectiveStr()) + 15
 	dmg := CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, nil)
 
 	var restHP uint32

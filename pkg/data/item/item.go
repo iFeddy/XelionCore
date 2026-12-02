@@ -197,12 +197,17 @@ type ItemInfo struct {
 	MR        uint32
 	TH        uint32
 	TB        uint32
-	UseClass  uint32
-	BuyPrice   uint32
-	SellPrice  uint32
-	UpLimit    uint8
-	KQItem     bool // ItemInfoServer.shn +0xDA (exe: 0x0050FA5C sp_RemoveKQItem)
-	KQItemDrop bool // ItemInfoServer.shn +0xDC (exe: 0x0049701F sp_KQItemDrop)
+	UseClass    uint32
+	BuyPrice    uint32
+	SellPrice   uint32
+	UpLimit     uint8
+	BasicUpInx  uint16 // ItemInfo.shn BasicUpInx -> UpgradeInfo.shn ID (Zone.exe so_RecalcEquipParam @ 0x004CB2CF)
+	AddUpInx    uint16 // ItemInfo.shn AddUpInx -> UpgradeInfo.shn ID
+	ShieldAC    uint32 // ItemInfo.shn ShieldAC
+	HitRatePlus uint32 // ItemInfo.shn HitRatePlus (MH / Magic Hit)
+	EvaRatePlus uint32 // ItemInfo.shn EvaRatePlus (MB / Magic Block)
+	KQItem      bool   // ItemInfoServer.shn +0xDA (exe: 0x0050FA5C sp_RemoveKQItem)
+	KQItemDrop  bool   // ItemInfoServer.shn +0xDC (exe: 0x0049701F sp_KQItemDrop)
 }
 
 // ItemUseEffect holds the official consumable recovery/buff effect parsed from ItemUseEffect.shn.
@@ -403,10 +408,15 @@ func (s *Store) LoadItemInfoFromSHN(file *shn.File) error {
 			MR:        uint32(row.GetInt("MR")),
 			TH:        uint32(row.GetInt("TH")),
 			TB:        uint32(row.GetInt("TB")),
-			UseClass:  uint32(row.GetInt("UseClass")),
-			BuyPrice:  uint32(row.GetInt("BuyPrice")),
-			SellPrice: uint32(row.GetInt("SellPrice")),
-			UpLimit:   row.GetByte("UpLimit"),
+			UseClass:    uint32(row.GetInt("UseClass")),
+			BuyPrice:    uint32(row.GetInt("BuyPrice")),
+			SellPrice:   uint32(row.GetInt("SellPrice")),
+			UpLimit:     row.GetByte("UpLimit"),
+			BasicUpInx:  row.GetUint16("BasicUpInx"),
+			AddUpInx:    row.GetUint16("AddUpInx"),
+			ShieldAC:    uint32(row.GetInt("ShieldAC")),
+			HitRatePlus: uint32(row.GetInt("HitRatePlus")),
+			EvaRatePlus: uint32(row.GetInt("EvaRatePlus")),
 		}
 		classes[id] = cls
 		byID[id] = info
