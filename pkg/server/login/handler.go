@@ -737,14 +737,12 @@ func (h *Handler) handle_PROTO_NC_USER_WORLDSELECT_REQ(client *network.Client, p
 		return
 	}
 
-	if world.Status == protocol.WorldStatus_Maintenance || world.Status == protocol.WorldStatus_Offline {
-		log.Printf("[%s] Mundo %d fuera de servicio o en mantenimiento", client.RemoteAddr(), worldID)
-		h.send_PROTO_NC_USER_LOGINFAIL_ACK(client, protocol.ErrServerMaintenance)
-		return
-	}
-	if world.Status == protocol.WorldStatus_Full {
-		log.Printf("[%s] Mundo %d completo", client.RemoteAddr(), worldID)
-		h.send_PROTO_NC_USER_LOGINFAIL_ACK(client, protocol.ErrServerFull)
+	if world.Status < protocol.WorldStatus_Low {
+		log.Printf("[%s] Mundo %d no disponible (status=%d), respondiendo PROTO_NC_USER_WORLDSELECT_ACK",
+			client.RemoteAddr(), worldID, world.Status)
+		var emptyToken [64]byte
+		resp := protocol.New_PROTO_NC_USER_WORLDSELECT_ACK_64(byte(world.Status), "", 0, emptyToken)
+		_ = client.SendPacket(resp)
 		return
 	}
 
@@ -1016,12 +1014,20 @@ func (h *Handler) executeLoginPipeline(client *network.Client, acc *database.Acc
 		}
 	}
 
-	// 4. Registrar sesión activa en tActiveAccountSession y auditar éxito en tAccountLog + tSyslog
+	// 4. Registrar sesión activa en tActiveAccountSession y rechazar login duplicado con 0x4B (ErrAlreadyLoggedIn)
 	if h.sessionRepo != nil {
 		wasActive, _ := h.sessionRepo.RegisterLoginSession(acc.ID, acc.Username, clientIP)
 		if wasActive {
-			log.Printf("[%s] Sesión previa activa detectada para UserNo %d, reemplazada en tActiveAccountSession",
-				client.RemoteAddr(), acc.ID)
+			log.Printf("[%s] Cuenta '%s' (UserNo %d) ya tiene una sesión activa; rechazando con 0x0C09 (0x4B)",
+				client.RemoteAddr(), acc.Username, acc.ID)
+			if h.repo != nil {
+				_ = h.repo.LogAccount(username, 3, acc.ID, 0, "", 0, uint16(protocol.ErrAlreadyLoggedIn), clientIP)
+			}
+			if h.logRepo != nil {
+				_ = h.logRepo.AddSyslog(0xC802, acc.ID, username, clientIP, 0, 0, uint16(protocol.ErrAlreadyLoggedIn))
+			}
+			h.send_PROTO_NC_USER_LOGINFAIL_ACK(client, protocol.ErrAlreadyLoggedIn)
+			return
 		}
 	}
 	if h.repo != nil {
