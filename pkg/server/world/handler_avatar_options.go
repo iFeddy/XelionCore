@@ -296,24 +296,35 @@ func (h *Handler) handleSetStyleGetInfo(client *network.Client, _ *protocol.Pack
 
 	var items [6][2]uint16
 	if h.dataStore != nil {
-		for grade := 1; grade <= 5; grade++ {
-			couponID := h.dataStore.GetStyleCouponID(byte(grade))
-			items[grade-1][0] = couponID
-			count := uint16(0)
-			if charID > 0 && h.charRepo != nil {
-				if charItems, err := h.charRepo.GetCharacterItems(charID); err == nil {
-					for _, item := range charItems {
-						if item != nil && item.ItemID == couponID {
-							if item.Flags > 0 {
-								count += uint16(item.Flags)
-							} else {
-								count++
-							}
-						}
+		var charItems []*database.Item
+		if charID > 0 && h.charRepo != nil {
+			charItems, _ = h.charRepo.GetCharacterItems(charID)
+		}
+		countCoupon := func(couponID uint16) uint16 {
+			if couponID == 0 {
+				return 0
+			}
+			var count uint16
+			for _, item := range charItems {
+				if item != nil && item.ItemID == couponID {
+					if item.Flags > 0 {
+						count += uint16(item.Flags)
+					} else {
+						count++
 					}
 				}
 			}
-			items[grade-1][1] = count
+			return count
+		}
+		for grade := 1; grade <= 5; grade++ {
+			couponID := h.dataStore.GetStyleCouponID(byte(grade))
+			items[grade-1][0] = couponID
+			items[grade-1][1] = countCoupon(couponID)
+		}
+		// Slot 2 (HairShop03, sin uso en el cliente clásico) transporta HairShop06 (Grade 6 - Extravagant)
+		if coupon6 := h.dataStore.GetStyleCouponID(6); coupon6 != 0 {
+			items[2][0] = coupon6
+			items[2][1] = countCoupon(coupon6)
 		}
 	}
 
@@ -381,7 +392,7 @@ func (h *Handler) handleSetStyle(client *network.Client, pkt *protocol.Packet) {
 		var couponItem *database.Item
 		var usedGrade byte
 		if charItems, err := h.charRepo.GetCharacterItems(charID); err == nil {
-			for g := reqGrade; g <= 5 && couponItem == nil; g++ {
+			for g := reqGrade; g <= 6 && couponItem == nil; g++ {
 				couponID := h.dataStore.GetStyleCouponID(g)
 				if couponID == 0 {
 					continue

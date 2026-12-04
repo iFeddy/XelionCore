@@ -272,7 +272,7 @@ type WorldDataStore struct {
 	colorGrades   map[byte]byte
 	itemEquips    map[uint16]byte
 	inxToItemID   map[string]uint16
-	styleCoupons  [6]uint16
+	styleCoupons  [7]uint16
 	attendRewards map[byte]AttendRewardDef
 	classNames    map[byte]string
 }
@@ -453,6 +453,8 @@ func LoadWorldDataStore(dataDir string) (*WorldDataStore, error) {
 				store.styleCoupons[4] = id
 			case "HairShop05":
 				store.styleCoupons[5] = id
+			case "HairShop06":
+				store.styleCoupons[6] = id
 			}
 		}
 	}

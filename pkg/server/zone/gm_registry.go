@@ -191,8 +191,8 @@ func (h *Handler) sendPlayerNotice(player *ZonePlayer, msg string) {
 		return
 	}
 	msgBytes := []byte(msg)
-	if len(msgBytes) > 250 {
-		msgBytes = msgBytes[:250]
+	if len(msgBytes) > 120 {
+		msgBytes = msgBytes[:120]
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
 	pw.WriteByte(0)
