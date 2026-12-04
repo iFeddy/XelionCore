@@ -62,7 +62,8 @@ func NewServer(
 	}
 
 	s.tcpServer = network.NewTCPServer(cfg.BindAddr, nil, handler.HandlePacket)
-	s.tcpServer.SetIdleTimeout(90 * time.Second)
+	// Nota: NO usar SetIdleTimeout en WorldService porque el cliente solo envía tráfico a World
+	// al usar chat/social/party/guild; las caídas reales de red se detectan vía TCP KeepAlive (15s).
 	s.tcpServer.SetOnDisconnect(func(c *network.Client) {
 		handler.OnClientDisconnect(c)
 		if c.CharacterID > 0 {

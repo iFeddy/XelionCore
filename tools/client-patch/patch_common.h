@@ -21,5 +21,6 @@ BOOL XelionPatchBytes(uintptr_t targetAddr, const void* data, size_t len);
 
 // Module entrypoints (add new patch_*.c modules here)
 void PatchBeautyShop_Install(void);
+void PatchFont_Install(void);
 
 #endif // XELION_PATCH_COMMON_H

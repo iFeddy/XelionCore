@@ -1,6 +1,7 @@
-# Compila la proxy DLL modular de parches para AstraClient (Win32 x86) usando zig cc
+# Compila la proxy DLL modular de parches para el cliente (Win32 x86) usando zig cc
 param(
-    [switch]$Deploy
+    [switch]$Deploy,
+    [string]$Target = ""
 )
 
 $dir = $PSScriptRoot
@@ -9,7 +10,7 @@ $defFile = Join-Path $dir "dinput8.def"
 $outDll  = Join-Path $dir "dinput8.dll"
 
 Write-Host "Compilando dinput8.dll ($($sources.Count) archivos .c)..." -ForegroundColor Cyan
-& zig cc -target x86-windows-gnu -O2 -fno-omit-frame-pointer -Wall -Wextra -shared -o $outDll @sources $defFile
+& zig cc -target x86-windows-gnu -O2 -fno-omit-frame-pointer -Wall -Wextra -shared -o $outDll @sources $defFile -lgdi32
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Error compilando dinput8.dll"
     exit 1
@@ -18,7 +19,13 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "OK -> $outDll" -ForegroundColor Green
 
 if ($Deploy) {
-    $target = "C:\Users\fperez\Desktop\Xelion\AstraClient\dinput8.dll"
-    Copy-Item -Force $outDll $target
-    Write-Host "Desplegada en $target" -ForegroundColor Green
+    $repoRoot = Split-Path (Split-Path $dir -Parent) -Parent
+    $dest = if ($Target -ne "") { $Target } else { Join-Path $repoRoot "bin\Client\dinput8.dll" }
+    $destDir = Split-Path $dest -Parent
+    if (Test-Path $destDir) {
+        Copy-Item -Force $outDll $dest
+        Write-Host "Desplegada en $dest" -ForegroundColor Green
+    } else {
+        Write-Warning "Carpeta destino no encontrada: $destDir"
+    }
 }
