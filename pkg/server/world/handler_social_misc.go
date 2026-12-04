@@ -185,6 +185,19 @@ func (h *Handler) handleChatBan(client *network.Client, pkt *protocol.Packet) {
 // DEPARTAMENTO 8: CHAT, WHISPERS, NOTICES
 // ============================================================================
 
+// isCharGM evalúa estrictamente sender.AdminLevel > 0 desde tCharacter (solo usa client.Admin > 1 si no hay charRepo).
+func (h *Handler) isCharGM(client *network.Client) bool {
+	if client == nil {
+		return false
+	}
+	if h.charRepo != nil && client.CharacterID > 0 {
+		if ch, err := h.charRepo.GetCharacterByID(client.CharacterID); err == nil && ch != nil {
+			return ch.AdminLevel > 0
+		}
+	}
+	return client.Admin > 1
+}
+
 func (h *Handler) handleWhisper(client *network.Client, pkt *protocol.Packet) {
 	itemLinkCount, _ := pkt.Reader.ReadByte()
 	targetNameBytes, _ := pkt.Reader.ReadBytes(20)
@@ -192,6 +205,15 @@ func (h *Handler) handleWhisper(client *network.Client, pkt *protocol.Packet) {
 	msgLen, _ := pkt.Reader.ReadByte()
 	msgBytes, _ := pkt.Reader.ReadBytes(int(msgLen))
 	msg := string(msgBytes)
+	var linkData []byte
+	if itemLinkCount > 0 {
+		expectedLinks := int(itemLinkCount) * 103
+		if pkt.Reader.Remaining() >= expectedLinks {
+			linkData, _ = pkt.Reader.ReadBytes(expectedLinks)
+		} else {
+			itemLinkCount = 0
+		}
+	}
 	senderName := h.activeCharName(client)
 
 	targetClient := h.findOnlineClientByCharName(targetName)
@@ -203,18 +225,22 @@ func (h *Handler) handleWhisper(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
-	// Sender success ACK (22 + len bytes)
+	// Sender success ACK: [To Destinatario] (22 + len + links)
 	succResp := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_WHISPERSUCCESS_ACK)
 	succResp.WriteByte(itemLinkCount)
 	succResp.WriteString(targetName, 20)
 	succResp.WriteByte(byte(len(msg)))
 	succResp.WriteBytes([]byte(msg))
+	if itemLinkCount > 0 && len(linkData) > 0 {
+		succResp.WriteBytes(linkData)
+	}
 	_ = client.SendPacket(succResp)
 
 	// Delivery to receiver: PROTO_NC_ACT_SOMEONEWHISPER_CMD (OpCode 0x200D)
-	// WorldManager.exe fc_NC_ACT_WHISPER_REQ (0x41c80a): itemLinkDataCount[1] + talker[20] + flag[1] + len[1] + content[len]
+	// Fiesta.bin.asm sub_4a9c80 (0x4a9d6a): TEST byte ptr [ESI + 0x15], 0x1 -> bit 0 = GM blue font.
+	// Evalúa únicamente sender.AdminLevel > 0 (nunca target.AdminLevel) y entrega UNA sola vez vía WorldService.
 	var gmFlag byte
-	if client.Admin > 0 {
+	if h.isCharGM(client) {
 		gmFlag = 1
 	}
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEWHISPER_CMD)
@@ -223,17 +249,10 @@ func (h *Handler) handleWhisper(client *network.Client, pkt *protocol.Packet) {
 	cmd.WriteByte(gmFlag)
 	cmd.WriteByte(byte(len(msg)))
 	cmd.WriteBytes([]byte(msg))
+	if itemLinkCount > 0 && len(linkData) > 0 {
+		cmd.WriteBytes(linkData)
+	}
 	_ = targetClient.SendPacket(cmd)
-
-	// Coordinar entrega viva si el destinatario ya transfirió su sesión activa a ZoneService
-	h.BroadcastToZones("wms_NC_CT_CHARTTING_CMD", map[string]interface{}{
-		"type":          "whisper",
-		"sender":        senderName,
-		"target":        targetName,
-		"message":       msg,
-		"itemLinkCount": itemLinkCount,
-		"senderFlag":    gmFlag,
-	})
 }
 
 func (h *Handler) handleNotice(client *network.Client, pkt *protocol.Packet) {
@@ -269,6 +288,15 @@ func (h *Handler) handlePartyChat(client *network.Client, pkt *protocol.Packet) 
 	msgLen, _ := pkt.Reader.ReadByte()
 	msgBytes, _ := pkt.Reader.ReadBytes(int(msgLen))
 	msg := string(msgBytes)
+	var linkData []byte
+	if itemLinkCount > 0 {
+		expectedLinks := int(itemLinkCount) * 103
+		if pkt.Reader.Remaining() >= expectedLinks {
+			linkData, _ = pkt.Reader.ReadBytes(expectedLinks)
+		} else {
+			itemLinkCount = 0
+		}
+	}
 
 	h.partyMgr.mu.RLock()
 	defer h.partyMgr.mu.RUnlock()
@@ -281,12 +309,15 @@ func (h *Handler) handlePartyChat(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
-	// Struct oficial PDB: PROTO_NC_ACT_PARTYCHAT_CMD (talker[20], itemLinkDataCount[1], len[1], content[len])
+	// Struct oficial PDB: PROTO_NC_ACT_PARTYCHAT_CMD (talker[20], itemLinkDataCount[1], len[1], content[len], links)
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PARTYCHAT_CMD)
 	cmd.WriteString(h.activeCharName(client), 20)
 	cmd.WriteByte(itemLinkCount)
 	cmd.WriteByte(byte(len(msg)))
 	cmd.WriteBytes([]byte(msg))
+	if itemLinkCount > 0 && len(linkData) > 0 {
+		cmd.WriteBytes(linkData)
+	}
 
 	for _, m := range party.Members {
 		if m.Client != nil {

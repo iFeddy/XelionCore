@@ -423,20 +423,53 @@ func (h *Handler) handleChatColorChangeReq(client *network.Client, pkt *protocol
 		sendAck(0x3602, 0)
 		return
 	}
-	colorID := uint8(1)
-	if tbl := h.getSHN("ChatColor"); tbl != nil && len(tbl.Rows) > 0 {
-		colorID = uint8(tbl.Rows[0].GetUint16("ChatColorID"))
-		if h.itemStore != nil {
-			if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
-				for _, r := range tbl.Rows {
-					if strings.Contains(strings.ToLower(info.InxName), strings.ToLower(r.GetString("InxName"))) {
-						colorID = uint8(r.GetUint16("ChatColorID"))
-						break
-					}
-				}
+	// Determinar tipo de tinte (ChatColor01=Font, ChatColor02=Balloon, ChatColor03=Both)
+	isFont := true
+	isBalloon := false
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
+			switch strings.ToLower(strings.TrimSpace(info.InxName)) {
+			case "chatcolor01":
+				isFont, isBalloon = true, false
+			case "chatcolor02":
+				isFont, isBalloon = false, true
+			case "chatcolor03":
+				isFont, isBalloon = true, true
 			}
 		}
 	}
+
+	// Seleccionar un ChatColorID válido (> 0) desde ChatColor.shn evitando repetir el actual
+	var candidates []uint8
+	currentColor := player.Char.ChatFontColorID
+	if !isFont && isBalloon {
+		currentColor = player.Char.ChatBalloonColorID
+	}
+	if tbl := h.getSHN("ChatColor"); tbl != nil && len(tbl.Rows) > 0 {
+		for _, r := range tbl.Rows {
+			cid := uint8(r.GetByte("ChatColorID"))
+			if cid == 0 {
+				continue
+			}
+			if cid != currentColor {
+				candidates = append(candidates, cid)
+			}
+		}
+	}
+	colorID := uint8(1)
+	if len(candidates) > 0 {
+		colorID = candidates[rand.Intn(len(candidates))]
+	}
+
+	if isFont {
+		player.Char.ChatFontColorID = colorID
+		_ = h.charRepo.SetChatFontColor(player.Char.ID, colorID)
+	}
+	if isBalloon {
+		player.Char.ChatBalloonColorID = colorID
+		_ = h.charRepo.SetChatBalloonColor(player.Char.ID, colorID)
+	}
+
 	h.consumeItemUnits(player, it, 1)
 	sendAck(0x3600, colorID)
 }

@@ -1452,8 +1452,8 @@ func (m *ZoneMap) NormalChatWithLinks(p *ZonePlayer, text string, color byte, li
 	pw.WriteUint16(p.MapObjectID)
 	pw.WriteByte(byte(len(text)))
 	pw.WriteByte(flag)
-	pw.WriteByte(0) // nChatFontColorID
-	pw.WriteByte(0) // nChatBalloonColorID
+	pw.WriteByte(p.Char.ChatFontColorID)    // nChatFontColorID
+	pw.WriteByte(p.Char.ChatBalloonColorID) // nChatBalloonColorID
 	pw.WriteString(text, len(text))
 	if linkCount > 0 && len(linkData) > 0 {
 		pw.WriteBytes(linkData)

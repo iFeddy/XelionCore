@@ -79,7 +79,15 @@ func (r *MySQLCharacterRepository) GetCharacterByName(name string) (*Character, 
 	if charNo <= 0 {
 		return nil, ErrCharacterNotFound
 	}
-	return r.GetCharacterByID(charNo)
+	ch, err := r.GetCharacterByID(charNo)
+	if err != nil {
+		return nil, err
+	}
+	if fontID, balloonID, errCC := r.GetChatColor(charNo); errCC == nil {
+		ch.ChatFontColorID = fontID
+		ch.ChatBalloonColorID = balloonID
+	}
+	return ch, nil
 }
 
 // GetCharacterByID recupera los datos canónicos de un personaje invocando p_Char_GetAllData,
@@ -265,7 +273,15 @@ func (r *MySQLCharacterRepository) GetCharacterLoginData(charNo int) (*Character
 	}
 	_ = rows.Close()
 
-	return r.GetCharacterByID(charNo)
+	ch, err := r.GetCharacterByID(charNo)
+	if err != nil {
+		return nil, err
+	}
+	if fontID, balloonID, errCC := r.GetChatColor(charNo); errCC == nil {
+		ch.ChatFontColorID = fontID
+		ch.ChatBalloonColorID = balloonID
+	}
+	return ch, nil
 }
 
 // CreateCharacter crea un avatar oficial ejecutando p_Char_Create y p_Char_CreateSetDefaultData.
@@ -524,6 +540,36 @@ func (r *MySQLCharacterRepository) SetCharacterShape(charNo int, race, class, ge
 	err := r.db.QueryRow("CALL p_Char_SetShape(?, ?, ?, ?, ?, ?, ?, @out_nRet)", charNo, race, class, gender, hair, hairColor, face).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Char_SetShape: %w", err)
+	}
+	return nil
+}
+
+// GetChatColor consulta los colores de fuente y burbuja de chat mediante usp_ChatColor_get.
+func (r *MySQLCharacterRepository) GetChatColor(charNo int) (uint8, uint8, error) {
+	var fontID, balloonID uint8
+	err := r.db.QueryRow("CALL usp_ChatColor_get(?, @out_nRet)", charNo).Scan(&fontID, &balloonID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("error calling usp_ChatColor_get(%d): %w", charNo, err)
+	}
+	return fontID, balloonID, nil
+}
+
+// SetChatFontColor persiste el color de fuente de chat mediante usp_ChatColor_setFont.
+func (r *MySQLCharacterRepository) SetChatFontColor(charNo int, colorID uint8) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_ChatColor_setFont(?, ?, @out_nRet)", charNo, colorID).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_ChatColor_setFont(%d, %d): %w", charNo, colorID, err)
+	}
+	return nil
+}
+
+// SetChatBalloonColor persiste el color de burbuja de chat mediante usp_ChatColor_setBalloon.
+func (r *MySQLCharacterRepository) SetChatBalloonColor(charNo int, colorID uint8) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_ChatColor_setBalloon(?, ?, @out_nRet)", charNo, colorID).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_ChatColor_setBalloon(%d, %d): %w", charNo, colorID, err)
 	}
 	return nil
 }

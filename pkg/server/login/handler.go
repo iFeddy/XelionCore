@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -19,8 +21,10 @@ type Handler struct {
 	repo         database.AccountRepository
 	logRepo      database.AccountLogRepository
 	sessionRepo  database.LoginSessionRepository
-	worldManager *WorldManager
-	transfers    *database.TransferManager
+	worldManager   *WorldManager
+	transfers      *database.TransferManager
+	dupMu          sync.Mutex
+	lastDupAttempt map[int]time.Time
 }
 
 // NewHandler inicializa el despachador de protocolos oficiales de LoginService.
@@ -39,11 +43,12 @@ func NewHandler(repo database.AccountRepository, wm *WorldManager, tm *database.
 		lRepo = r
 	}
 	return &Handler{
-		repo:         repo,
-		logRepo:      lRepo,
-		sessionRepo:  sRepo,
-		worldManager: wm,
-		transfers:    tm,
+		repo:           repo,
+		logRepo:        lRepo,
+		sessionRepo:    sRepo,
+		worldManager:   wm,
+		transfers:      tm,
+		lastDupAttempt: make(map[int]time.Time),
 	}
 }
 
@@ -1015,19 +1020,42 @@ func (h *Handler) executeLoginPipeline(client *network.Client, acc *database.Acc
 	}
 
 	// 4. Registrar sesión activa en tActiveAccountSession y rechazar login duplicado con 0x4B (ErrAlreadyLoggedIn)
+	// Si el usuario reintenta dentro de 15s (ej. tras un corte de internet), permite recuperar la sesión y WorldService expulsa la anterior.
 	if h.sessionRepo != nil {
 		wasActive, _ := h.sessionRepo.RegisterLoginSession(acc.ID, acc.Username, clientIP)
 		if wasActive {
-			log.Printf("[%s] Cuenta '%s' (UserNo %d) ya tiene una sesión activa; rechazando con 0x0C09 (0x4B)",
+			now := time.Now()
+			allowReclaim := false
+			h.dupMu.Lock()
+			if h.lastDupAttempt == nil {
+				h.lastDupAttempt = make(map[int]time.Time)
+			}
+			if prev, ok := h.lastDupAttempt[acc.ID]; ok && now.Sub(prev) <= 15*time.Second {
+				allowReclaim = true
+				delete(h.lastDupAttempt, acc.ID)
+			} else {
+				h.lastDupAttempt[acc.ID] = now
+			}
+			h.dupMu.Unlock()
+
+			if !allowReclaim {
+				log.Printf("[%s] Cuenta '%s' (UserNo %d) ya tiene una sesión activa; rechazando con 0x0C09 (0x4B) (reintento en <=15s recupera sesión)",
+					client.RemoteAddr(), acc.Username, acc.ID)
+				if h.repo != nil {
+					_ = h.repo.LogAccount(username, 3, acc.ID, 0, "", 0, uint16(protocol.ErrAlreadyLoggedIn), clientIP)
+				}
+				if h.logRepo != nil {
+					_ = h.logRepo.AddSyslog(0xC802, acc.ID, username, clientIP, 0, 0, uint16(protocol.ErrAlreadyLoggedIn))
+				}
+				h.send_PROTO_NC_USER_LOGINFAIL_ACK(client, protocol.ErrAlreadyLoggedIn)
+				return
+			}
+			log.Printf("[%s] Reintento de recuperación de sesión para '%s' (UserNo %d); permitiendo ingreso para expulsar sesión previa",
 				client.RemoteAddr(), acc.Username, acc.ID)
-			if h.repo != nil {
-				_ = h.repo.LogAccount(username, 3, acc.ID, 0, "", 0, uint16(protocol.ErrAlreadyLoggedIn), clientIP)
-			}
-			if h.logRepo != nil {
-				_ = h.logRepo.AddSyslog(0xC802, acc.ID, username, clientIP, 0, 0, uint16(protocol.ErrAlreadyLoggedIn))
-			}
-			h.send_PROTO_NC_USER_LOGINFAIL_ACK(client, protocol.ErrAlreadyLoggedIn)
-			return
+		} else {
+			h.dupMu.Lock()
+			delete(h.lastDupAttempt, acc.ID)
+			h.dupMu.Unlock()
 		}
 	}
 	if h.repo != nil {

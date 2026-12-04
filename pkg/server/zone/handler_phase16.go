@@ -277,11 +277,6 @@ func (h *Handler) handleActShoutCmd(client *network.Client, pkt *protocol.Packet
 	} else {
 		_ = client.SendPacket(cmd)
 	}
-	h.DispatchWMS("wms_NC_CT_CHARTTING_CMD", map[string]interface{}{
-		"type":    "shout",
-		"sender":  player.Char.Name,
-		"message": trimmed,
-	})
 }
 
 // handleActRoarReq implementa sp_NC_ACT_ROAR_REQ (0x204B -> 0x204C PROTO_NC_ACT_ROAR_ACK).
@@ -303,15 +298,16 @@ func (h *Handler) handleActRoarReq(client *network.Client, pkt *protocol.Packet)
 
 	var errCode uint16 = 0
 	if h.charRepo != nil {
-		if it := h.findItemAt(player.Char.ID, 9, int16(slot)); it != nil {
-			if it.Flags > 1 {
-				it.Flags--
-				_ = h.charRepo.SaveCharacterItem(it)
-				h.sendCellChangeFull(client, 9, int16(slot), it, 0xFFFF)
-			} else {
-				_ = h.charRepo.DeleteItem(it.ItemKey)
-				h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
-			}
+		it := h.findItemAt(player.Char.ID, 9, int16(slot))
+		if it == nil {
+			errCode = 1
+		} else if it.Flags > 1 {
+			it.Flags--
+			_ = h.charRepo.SaveCharacterItem(it)
+			h.sendCellChangeFull(client, 9, int16(slot), it, 0xFFFF)
+		} else {
+			_ = h.charRepo.DeleteItem(it.ItemKey)
+			h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
 		}
 	}
 
@@ -320,20 +316,29 @@ func (h *Handler) handleActRoarReq(client *network.Client, pkt *protocol.Packet)
 	_ = client.SendPacket(ack)
 
 	content = strings.TrimSpace(content)
-	if content != "" {
+	if errCode == 0 && content != "" {
+		var flag byte
+		if isZoneGM(player) {
+			flag |= 0x01 // bit 0 = GMColor
+		}
 		cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESHOUT_CMD)
 		cmd.WriteByte(0)
 		cmd.WriteString(player.Char.Name, 20)
-		cmd.WriteByte(1)
+		cmd.WriteByte(flag)
 		cmd.WriteByte(byte(len(content)))
 		cmd.WriteBytes([]byte(content))
-		if player.CurrentMap != nil {
+		if h.mapManager != nil {
+			for _, m := range h.mapManager.GetAllMaps() {
+				m.Broadcast(cmd, 0)
+			}
+		} else if player.CurrentMap != nil {
 			player.CurrentMap.Broadcast(cmd, 0)
 		}
 		h.DispatchWMS("wms_NC_CT_CHARTTING_CMD", map[string]interface{}{
-			"type":    "roar",
-			"sender":  player.Char.Name,
-			"message": content,
+			"type":       "roar",
+			"sender":     player.Char.Name,
+			"message":    content,
+			"senderFlag": int(flag),
 		})
 	}
 }

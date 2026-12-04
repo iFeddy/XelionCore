@@ -62,6 +62,7 @@ func NewServer(
 	}
 
 	s.tcpServer = network.NewTCPServer(cfg.BindAddr, nil, handler.HandlePacket)
+	s.tcpServer.SetIdleTimeout(90 * time.Second)
 	s.tcpServer.SetOnDisconnect(func(c *network.Client) {
 		handler.OnClientDisconnect(c)
 		if c.CharacterID > 0 {

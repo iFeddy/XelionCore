@@ -2253,10 +2253,10 @@ func isZoneGM(p *ZonePlayer) bool {
 	if p == nil {
 		return false
 	}
-	if p.Char != nil && p.Char.AdminLevel > 0 {
-		return true
+	if p.Char != nil {
+		return p.Char.AdminLevel > 0
 	}
-	// En tUser.nAuthID (pkg/database/account.go), 1 = Player normal y > 1 = cuenta GM/Admin.
+	// Fallback solo si el jugador aún no tiene Char cargado (1 = Player normal, >1 = cuenta GM/Admin).
 	return p.Client != nil && p.Client.Admin > 1
 }
 

@@ -117,6 +117,8 @@ type Character struct {
 	Hair             byte                     `json:"hair"`
 	HairColor        byte                     `json:"hair_color"`
 	Face             byte                     `json:"face"`
+	ChatFontColorID  uint8                    `json:"chat_font_color_id,omitempty"`
+	ChatBalloonColorID uint8                  `json:"chat_balloon_color_id,omitempty"`
 	Map              uint16                   `json:"map"`
 	XPos             int                      `json:"x_pos"`
 	YPos             int                      `json:"y_pos"`
@@ -574,6 +576,9 @@ type CharacterAvatarRepository interface {
 	ChangeCharacterName(charNo int, newName string) error
 	ChangeCharacterClass(charNo int, newClass byte) error
 	SetCharacterShape(charNo int, race, class, gender, hair, hairColor, face byte) error
+	GetChatColor(charNo int) (fontColorID, balloonColorID uint8, err error)
+	SetChatFontColor(charNo int, colorID uint8) error
+	SetChatBalloonColor(charNo int, colorID uint8) error
 	CharacterLogin(charNo int) error
 	CharacterLogout(charNo int, playMin int) error
 	SaveCharLocation(charNo int, mapName string, x, y int, rotation byte) error
@@ -1313,6 +1318,38 @@ func (r *MemoryCharacterRepository) SetCharacterShape(charNo int, race, class, g
 	ch.TCharacterShape.Hair = hair
 	ch.TCharacterShape.HairColor = hairColor
 	ch.TCharacterShape.Face = face
+	return nil
+}
+
+func (r *MemoryCharacterRepository) GetChatColor(charNo int) (uint8, uint8, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ch, ok := r.characters[charNo]
+	if !ok {
+		return 0, 0, ErrCharacterNotFound
+	}
+	return ch.ChatFontColorID, ch.ChatBalloonColorID, nil
+}
+
+func (r *MemoryCharacterRepository) SetChatFontColor(charNo int, colorID uint8) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ch, ok := r.characters[charNo]
+	if !ok {
+		return ErrCharacterNotFound
+	}
+	ch.ChatFontColorID = colorID
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetChatBalloonColor(charNo int, colorID uint8) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ch, ok := r.characters[charNo]
+	if !ok {
+		return ErrCharacterNotFound
+	}
+	ch.ChatBalloonColorID = colorID
 	return nil
 }
 
