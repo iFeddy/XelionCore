@@ -1,0 +1,13 @@
+Auditá todas las aperturas de base de datos (sql.Open) en LoginService, WorldService y ZoneService dentro de XelionCore y configurá explícitamente el pool de conexiones de MySQL para producción:
+
+Configuración por servicio (con valores configurables por env/config y defaults seguros):
+
+ZoneService: SetMaxOpenConns(30), SetMaxIdleConns(15), SetConnMaxLifetime(5 * time.Minute), SetConnMaxIdleTime(2 * time.Minute).
+
+WorldService: SetMaxOpenConns(12), SetMaxIdleConns(6), SetConnMaxLifetime(5 * time.Minute), SetConnMaxIdleTime(2 * time.Minute).
+
+LoginService: SetMaxOpenConns(8), SetMaxIdleConns(4), SetConnMaxLifetime(5 * time.Minute), SetConnMaxIdleTime(2 * time.Minute).
+
+Verificación de cierre de filas y transacciones: Revisá rápidamente si hay db.Query(...) sin defer rows.Close() o transacciones (Begin) sin defer tx.Rollback() en los handlers de guardado de personaje/inventario que puedan retener conexiones en InUse indefinidamente.
+
+Validación: Compilá con go build ./... y ejecutá los tests existentes del paquete de base de datos y zona.

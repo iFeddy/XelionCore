@@ -2969,7 +2969,9 @@ const (
 	ErrServerFull         ServerError = 0x48 // World server full / maintenance
 	ErrTimeout            ServerError = 0x49 // Timeout
 	ErrLoginFailed        ServerError = 0x4A // Login Failed
-	ErrAgreementMissing   ServerError = 0x4B // Please accept the agreement
+	ErrAgreementMissing   ServerError = 0x4B // Please accept the agreement (reutilizado en XelionCore para ErrAlreadyLoggedIn)
+	ErrAlreadyLoggedIn    ServerError = 0x4B // Esta cuenta ya está conectada (TextData 0x2127626d)
+	ErrOutOfServiceArea   ServerError = 0x51 // No te encuentras en nuestra área de servicio
 )
 
 // WorldStatus states for server selection display.

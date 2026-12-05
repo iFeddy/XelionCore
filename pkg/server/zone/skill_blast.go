@@ -25,8 +25,8 @@ func calcOfficialSkillAttackPower(player *ZonePlayer, skill *SkillDef, empDmg ui
 
 	if skill.IsMagical() {
 		if player != nil {
-			minBase = float64(applyStatWithRate(player.EquipMinMA, player.AbMA, player.AbMARate)) + float64(player.Int)
-			maxBase = float64(applyStatWithRate(player.EquipMaxMA, player.AbMA, player.AbMARate)) + float64(player.Int)
+			minBase = float64(player.EffectiveMinMA())
+			maxBase = float64(player.EffectiveMaxMA())
 		}
 		minRate = float64(skill.MinMARate)
 		maxRate = float64(skill.MaxMARate)
@@ -34,8 +34,8 @@ func calcOfficialSkillAttackPower(player *ZonePlayer, skill *SkillDef, empDmg ui
 		maxAdd = float64(skill.MaxMA)
 	} else {
 		if player != nil {
-			minBase = float64(applyStatWithRate(player.EquipMinWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
-			maxBase = float64(applyStatWithRate(player.EquipMaxWC, player.AbWC, player.AbWCRate)) + float64(player.Str)
+			minBase = float64(player.EffectiveMinWC())
+			maxBase = float64(player.EffectiveMaxWC())
 		}
 		minRate = float64(skill.MinWCRate)
 		maxRate = float64(skill.MaxWCRate)
@@ -252,10 +252,11 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 	var absorbToHeal bool
 	switch te := target.(type) {
 	case *ZoneMonster:
+		// Zone.exe roe_MR (0x004FD3B0): MR + max(1, Men); roe_AC (0x004FCBC0): AC + max(1, Con)
 		if isMag {
-			def = int(te.MR)
+			def = te.EffectiveMR()
 		} else {
-			def = int(te.AC)
+			def = te.EffectiveAC()
 		}
 		if te.ActiveStates != nil {
 			if _, ok := te.ActiveStates[0x16D]; ok {
@@ -267,9 +268,9 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}
 	case *ZonePlayer:
 		if isMag {
-			def = int(applyStatWithRate(te.EquipMR, te.AbMR, te.AbMRRate)) + int(te.Spr)
+			def = int(te.EffectiveMR())
 		} else {
-			def = int(applyStatWithRate(te.EquipAC, te.AbAC, te.AbACRate)) + int(te.End)
+			def = int(te.EffectiveAC())
 		}
 		if te.HasAbState(0x16D) {
 			isOneDmgShield = true
@@ -297,16 +298,23 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		dmg = 1
 	}
 
-	// Crítico (Zone.exe 0x00505D7C..0x00505E07)
+	// Crítico (Zone.exe 0x00505D7C..0x00505E07) + override GM &critical <true|false>
+	forceCrit := caster != nil && caster.Char != nil && getGMForceCritical(caster.Char.ID)
 	isCrit := false
-	if skill != nil && !isOneDmgShield {
-		if CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)) {
-			isCrit = true
-			dmg = (dmg * 1500) / 1000
-		}
+	if !isOneDmgShield && (forceCrit || (skill != nil && CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)))) {
+		isCrit = true
+		dmg = (dmg * 1500) / 1000
 	}
 	if isOneDmgShield {
 		dmg = 1
+	}
+
+	// Override GM &staticdamage (Zone.exe ac_staticdamage @ 0x0041DFD0)
+	if caster != nil && caster.Char != nil {
+		if staticDmg := getGMStaticDamage(caster.Char.ID); staticDmg > 0 {
+			dmg = staticDmg
+			isCrit = forceCrit
+		}
 	}
 
 	// Absorción daño->heal por AbState 0xC9 (phys) / 0xCA (mag) (Zone.exe 0x00581F26..0x00581FB0)
@@ -352,7 +360,12 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}, isDead
 	case *ZonePlayer:
 		if te.Char != nil {
-			dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
+			if te.IsGMImmortal {
+				dmg = 0
+				isCrit = false
+			} else {
+				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
+			}
 			if dmg > 0 {
 				if te.Char.CurHP <= dmg {
 					te.Char.CurHP = 0
@@ -570,8 +583,12 @@ func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, s
 		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
 			continue
 		}
-		abID, dur, _, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		abID, dur, abDef, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
 		if !ok {
+			continue
+		}
+		// Zone.exe ShineMob::so_AbnormalState_Resist (0x00416660): evaluar MobResist.shn por SubDispelIndex
+		if abDef != nil && mob.CheckAbStateResist(abDef.SubDispelIndex) {
 			continue
 		}
 		dur += extraDur

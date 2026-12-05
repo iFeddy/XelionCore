@@ -1264,12 +1264,19 @@ func (m *ZoneMap) bridgeGroupRegenByName(mapName, groupInx string, x, y, radius 
 	}
 	for _, rg := range matched {
 		for _, entry := range rg.Def.Mobs {
-			if entry.Count <= 0 {
+			if !entry.Enabled || entry.Count <= 0 {
 				continue
 			}
 			tmpl := cat.LookupTemplate(entry.Mob)
 			if tmpl == nil {
 				continue
+			}
+			regenSec := entry.RegStandard
+			if regenSec <= 0 {
+				regenSec = tmpl.RegenIntervalSec
+			}
+			if regenSec <= 0 {
+				regenSec = 25
 			}
 			cnt := entry.Count
 			if maxCount > 0 && cnt > maxCount {
@@ -1280,7 +1287,15 @@ func (m *ZoneMap) bridgeGroupRegenByName(mapName, groupInx string, x, y, radius 
 				if x != 0 || y != 0 {
 					sx, sy = int32(x), int32(y)
 				}
-				if target.SpawnMobFromTemplate(tmpl, sx, sy, 0, rg.GroupID, 0, true) != nil {
+				mob := target.SpawnMobFromTemplate(tmpl, sx, sy, 0, rg.GroupID, regenSec, true)
+				if mob != nil {
+					mob.AttachRegenEntry(entry)
+					if rg.Def.IsFamily && mob.FamilyRescueCnt == 0 {
+						mob.FamilyRescueCnt = 2
+						if mob.FamilyRescueArea == 0 {
+							mob.FamilyRescueArea = 500
+						}
+					}
 					spawned++
 				}
 			}

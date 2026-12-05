@@ -148,8 +148,26 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 	swingStart.WriteUint8(1)
 	gl.zMap.Broadcast(swingStart, 0)
 
-	// 2. Verificar hit/miss
-	hit := CheckHit(int(player.EquipTH)+30, 10)
+	// 2. Verificar hit/miss — Zone.exe roe_TH (0x004FC700) y roe_TB (0x004FC950)
+	targetTB := 10
+	targetAC := 5
+	switch e := targetEntity.(type) {
+	case *ZoneMonster:
+		targetTB = e.EffectiveTB()
+		targetAC = e.EffectiveAC()
+	case *ZonePlayer:
+		targetTB = int(e.EffectiveTB())
+		targetAC = int(e.EffectiveAC())
+	}
+	staticDmg := 0
+	forceCrit := false
+	if player.Char != nil {
+		staticDmg = getGMStaticDamage(player.Char.ID)
+		forceCrit = getGMForceCritical(player.Char.ID)
+	}
+
+	attackerTH := int(player.EffectiveTH()) + 30
+	hit := staticDmg > 0 || forceCrit || CheckHit(attackerTH, targetTB)
 	if !hit {
 		var curHP uint32
 		switch e := targetEntity.(type) {
@@ -164,9 +182,18 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 		return
 	}
 
-	isCrit := CheckCrit(15, 5)
-	angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
-	dmg := CalculatePhysicalDamage(int(player.EquipMaxWC)+15, 5, angle, true, 0, 1000, isCrit, nil)
+	isCrit := forceCrit
+	var dmg int
+	if staticDmg > 0 {
+		dmg = staticDmg
+	} else {
+		if !isCrit {
+			isCrit = CheckCrit(15, 5)
+		}
+		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
+		attackerAtk := int(player.EffectiveMaxWC()) + 15
+		dmg = CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, nil)
+	}
 
 	var restHP uint32
 	var isDead bool
@@ -175,12 +202,18 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 	case *ZoneMonster:
 		restHP, isDead = gl.zMap.ApplyDamageToMonster(e, player, dmg)
 	case *ZonePlayer:
-		if e.Char.CurHP <= dmg {
-			e.Char.CurHP = 0
-			e.State = 3
-			isDead = true
-		} else {
-			e.Char.CurHP -= dmg
+		if e.IsGMImmortal {
+			dmg = 0
+			isCrit = false
+		}
+		if dmg > 0 {
+			if e.Char.CurHP <= dmg {
+				e.Char.CurHP = 0
+				e.State = 3
+				isDead = true
+			} else {
+				e.Char.CurHP -= dmg
+			}
 		}
 		restHP = uint32(e.Char.CurHP)
 		if e.Client != nil {
@@ -191,7 +224,11 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 		}
 	}
 
-	emitSwingDamage(gl.zMap, player, targetEntity, player.MapObjectID, player.TargetHandle, uint16(dmg), restHP, isCrit, false, isDead, 1)
+	wireDmg := uint16(dmg)
+	if dmg > 0xFFFF {
+		wireDmg = 0xFFFF
+	}
+	emitSwingDamage(gl.zMap, player, targetEntity, player.MapObjectID, player.TargetHandle, wireDmg, restHP, isCrit, false, isDead, 1)
 
 	if isDead {
 		player.IsAutoAttacking = false
@@ -213,6 +250,7 @@ func (gl *MapGameLoop) tick1s() {
 
 	now := time.Now()
 	gl.zMap.TickMonsters1s(now)
+	gl.zMap.CleanupExpiredDrops(DefaultDropDespawnAge)
 	gl.zMap.TickInstanceLua(now)
 	for _, p := range players {
 		if p.Char == nil || p.Char.CurHP <= 0 {

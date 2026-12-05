@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/crypto"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -74,9 +75,15 @@ type Client struct {
 	TutorialChosen  bool
 	TutorialSkip    bool
 
-	closed atomic.Bool
-	sendMu sync.Mutex
-	onClose func(*Client)
+	closed      atomic.Bool
+	sendMu      sync.Mutex
+	onClose     func(*Client)
+	idleTimeout time.Duration
+}
+
+// SetIdleTimeout configures the per-packet read deadline (0 disables timeouts).
+func (c *Client) SetIdleTimeout(d time.Duration) {
+	c.idleTimeout = d
 }
 
 // NewClient initializes a new client connection and assigns a random NetCrypto offset.
@@ -158,6 +165,9 @@ func (c *Client) StartReadLoop(packetHandler func(*Client, *protocol.Packet)) {
 	headerBuf := make([]byte, 1)
 
 	for {
+		if c.idleTimeout > 0 {
+			_ = c.conn.SetReadDeadline(time.Now().Add(c.idleTimeout))
+		}
 		// 1. Read first byte of framing
 		if _, err := io.ReadFull(c.conn, headerBuf); err != nil {
 			if !errors.Is(err, io.EOF) && !c.closed.Load() {

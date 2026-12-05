@@ -172,7 +172,7 @@ func TestLiveS2SCoordinator_WorldAndZonesTCP(t *testing.T) {
 		t.Fatalf("expected Zone 2 to receive cross-zone roar wms_NC_CT_CHARTTING_CMD")
 	}
 
-	// 2. Whisper iniciado en WorldService debe enviarse a ZoneService vía S2S vivo
+	// 2. Whisper iniciado en WorldService debe entregarse directamente una vez sin duplicar relay S2S hacia ZoneService
 	wPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_WHISPER_REQ)
 	wPkt.WriteByte(0)
 	wPkt.WriteString("S2STarget", 20)
@@ -181,9 +181,17 @@ func TestLiveS2SCoordinator_WorldAndZonesTCP(t *testing.T) {
 	wPkt.WriteBytes([]byte(msg))
 	h.HandlePacket(c1, &protocol.Packet{OpCode: protocol.PROTO_NC_ACT_WHISPER_REQ, Reader: protocol.NewPacketReader(wPkt.Data()[2:])})
 
-	if !waitForEvent(&zone1Events, "wms_NC_CT_CHARTTING_CMD") {
-		t.Fatalf("expected Zone 1 to receive whisper relay wms_NC_CT_CHARTTING_CMD")
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	for _, ev := range zone1Events {
+		if ev.Symbol == "wms_NC_CT_CHARTTING_CMD" {
+			if typ, _ := ev.Payload["type"].(string); typ == "whisper" {
+				mu.Unlock()
+				t.Fatalf("unexpected duplicate whisper relay wms_NC_CT_CHARTTING_CMD sent to Zone 1")
+			}
+		}
 	}
+	mu.Unlock()
 
 	// 3. Prison GM desde WorldService debe enviar wms_NC_ZONE_PRISON_GO_REQ hacia ZoneService
 	pPkt := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_ADD_GM_REQ)

@@ -94,14 +94,25 @@ func BuildTitleCatalog(ds *DataStore) *TitleCatalog {
 				Fame:      uint32(row.GetInt("Fame3")),
 			}
 			cat.ByType[t] = def
+		}
+	}
 
-			// Clasificar heurísticamente por prefijo/contenido de título oficial si hay metas > 0
-			lower0 := strings.ToLower(def.Stages[0].Title)
-			if strings.Contains(lower0, "lv") || strings.Contains(lower0, "level") {
-				cat.LevelTitleTypes = append(cat.LevelTitleTypes, t)
-			} else if strings.Contains(lower0, "kill") || strings.Contains(lower0, "hunt") || strings.Contains(lower0, "slime") || strings.Contains(lower0, "mob") || strings.Contains(lower0, "boss") {
-				cat.KillTitleTypes = append(cat.KillTitleTypes, t)
-			}
+	// Mapeo oficial 1:1 con CCharacterTitleZone en re/Zone.exe:
+	//   - CT_KillMob (0x005CBE70): Type 11 ("Monster Hunter", V=[1000,10000,100000,1000000])
+	//   - CT_LevelUp (0x005CC2F0): Types 45 (Fighter), 46 (Cleric), 47 (Archer), 48 (Mage), 60 (Trickster), 113 (Crusader)
+	if _, ok := cat.ByType[TitleTypeKillMob]; ok {
+		cat.KillTitleTypes = []uint8{TitleTypeKillMob}
+	}
+	for _, lvType := range []uint8{
+		TitleTypeLevelFighter,
+		TitleTypeLevelCleric,
+		TitleTypeLevelArcher,
+		TitleTypeLevelMage,
+		TitleTypeLevelTrickster,
+		TitleTypeLevelCrusader,
+	} {
+		if _, ok := cat.ByType[lvType]; ok {
+			cat.LevelTitleTypes = append(cat.LevelTitleTypes, lvType)
 		}
 	}
 
@@ -306,6 +317,22 @@ func (c *CollectCatalog) RollStar(gradeType int) byte {
 	return 1
 }
 
+// Constantes oficiales de tipos de títulos de CCharacterTitleZone en re/Zone.exe.
+const (
+	TitleTypeKilledByDiffMob uint8 = 8   // CT_KilledByMob @ 0x005CBDD0 ("Joker Punchline")
+	TitleTypeKilledByMob     uint8 = 9   // CT_KilledByMob @ 0x005CBDD0 ("Tough Cookie")
+	TitleTypeKillMob         uint8 = 11  // CT_KillMob @ 0x005CBE70 ("Monster Hunter")
+	TitleTypeLevelFighter    uint8 = 45  // CT_LevelUp @ 0x005CC2F0
+	TitleTypeLevelCleric     uint8 = 46  // CT_LevelUp @ 0x005CC2F0
+	TitleTypeLevelArcher     uint8 = 47  // CT_LevelUp @ 0x005CC2F0
+	TitleTypeLevelMage       uint8 = 48  // CT_LevelUp @ 0x005CC2F0
+	TitleTypeLevelTrickster  uint8 = 60  // CT_LevelUp @ 0x005CC2F0
+	TitleTypeLevelCrusader   uint8 = 113 // CT_LevelUp @ 0x005CC2F0
+
+	// TitleElementLocked indica progreso acumulado en DB sin ningún stage (0..3) desbloqueado aún.
+	TitleElementLocked byte = 0xFF
+)
+
 // ---------- Dept 24: Títulos de Personaje (PROTO_NC_CT_*) ----------
 
 // handleCTSetCurrentReq implementa PROTO_NC_CT_SET_CURRENT_REQ (0x6001):
@@ -344,8 +371,8 @@ func (h *Handler) handleCTSetCurrentReq(client *network.Client, pkt *protocol.Pa
 			} else {
 				found := false
 				for _, t := range titles {
-					if t != nil && t.TitleType == int16(titleType) {
-						if t.ElementNo >= elementNo || (t.ElementNo == 0 && elementNo == 0) {
+					if t != nil && t.TitleType == int16(titleType) && t.ElementNo != TitleElementLocked {
+						if t.ElementNo >= elementNo {
 							found = true
 							break
 						}
@@ -400,17 +427,20 @@ func (h *Handler) UnlockOrAdvanceTitle(p *ZonePlayer, titleType uint8, deltaOrAb
 		def = h.dataStore.TitleCatalog.ByType[titleType]
 	}
 
-	var curElement byte
+	curElement := TitleElementLocked
 	var curVal int64
 	hasExisting := false
 	if h.charRepo != nil {
 		if existing, err := h.charRepo.GetCharacterTitles(p.Char.ID); err == nil {
 			for _, t := range existing {
 				if t != nil && t.TitleType == int16(titleType) {
-					curElement = t.ElementNo
-					curVal = t.ElementValue
 					hasExisting = true
-					break
+					if t.ElementValue > curVal {
+						curVal = t.ElementValue
+					}
+					if t.ElementNo != TitleElementLocked && (curElement == TitleElementLocked || t.ElementNo > curElement) {
+						curElement = t.ElementNo
+					}
 				}
 			}
 		}
@@ -430,12 +460,13 @@ func (h *Handler) UnlockOrAdvanceTitle(p *ZonePlayer, titleType uint8, deltaOrAb
 	unlockedNewStage := false
 	if def != nil {
 		for idx, st := range def.Stages {
-			if st.Title == "" && st.Value == 0 {
+			// Ignorar stages vacíos o sin umbral positivo (evita falsos desbloqueos cuando Value0 == 0)
+			if st.Title == "" || st.Value == 0 {
 				continue
 			}
 			if newVal >= int64(st.Value) {
 				stageElem := byte(idx)
-				if !hasExisting || stageElem > newElem {
+				if newElem == TitleElementLocked || stageElem > newElem {
 					newElem = stageElem
 					fameGain += st.Fame
 					unlockedNewStage = true
@@ -443,6 +474,7 @@ func (h *Handler) UnlockOrAdvanceTitle(p *ZonePlayer, titleType uint8, deltaOrAb
 			}
 		}
 	} else if !hasExisting {
+		newElem = 0
 		unlockedNewStage = true
 	}
 
@@ -479,38 +511,53 @@ func (h *Handler) UnlockOrAdvanceTitle(p *ZonePlayer, titleType uint8, deltaOrAb
 	}
 }
 
-// OnMonsterKilledTitles avanza los títulos asociados a cacería de monstruos según CharacterTitleData.shn.
+// OnMonsterKilledTitles replica CCharacterTitleZone::CT_KillMob (Zone.exe @ 0x005CBE70):
+// incrementa únicamente Type 11 ("Monster Hunter", V=[1000,10000,100000,1000000])
+// cuando mob.Level + 10 >= player.Level.
 func (h *Handler) OnMonsterKilledTitles(p *ZonePlayer, mob *ZoneMonster) {
-	if h == nil || p == nil || mob == nil || h.dataStore == nil || h.dataStore.TitleCatalog == nil {
+	if h == nil || p == nil || p.Char == nil || mob == nil || h.dataStore == nil || h.dataStore.TitleCatalog == nil {
 		return
 	}
-	tc := h.dataStore.TitleCatalog
-	for _, tType := range tc.KillTitleTypes {
-		def := tc.ByType[tType]
-		if def == nil {
-			continue
-		}
-		// Coincidencia de familia de jefe/slime o contador general de muerte de monstruos
-		lowerMob := strings.ToLower(mob.InxName)
-		lowerT := strings.ToLower(def.Stages[0].Title)
-		if strings.Contains(lowerT, "slime") && !strings.Contains(lowerMob, "slime") {
-			continue
-		}
-		if strings.Contains(lowerT, "boss") && mob.Rank < 4 {
-			continue
-		}
-		h.UnlockOrAdvanceTitle(p, tType, 1, false)
+	if int(mob.Level)+10 < int(p.Char.Level) {
+		return
 	}
+	if _, ok := h.dataStore.TitleCatalog.ByType[TitleTypeKillMob]; !ok {
+		return
+	}
+	h.UnlockOrAdvanceTitle(p, TitleTypeKillMob, 1, false)
 }
 
-// OnPlayerLevelUpTitles avanza los títulos de nivel al alcanzar hitos de CharacterTitleData.shn.
+// OnPlayerLevelUpTitles replica CCharacterTitleZone::CT_LevelUp (Zone.exe @ 0x005CC2F0):
+// avanza únicamente el título de nivel correspondiente a la rama de clase del jugador.
 func (h *Handler) OnPlayerLevelUpTitles(p *ZonePlayer) {
 	if h == nil || p == nil || p.Char == nil || h.dataStore == nil || h.dataStore.TitleCatalog == nil {
 		return
 	}
-	for _, tType := range h.dataStore.TitleCatalog.LevelTitleTypes {
-		h.UnlockOrAdvanceTitle(p, tType, int64(p.Char.Level), true)
+	cls := p.Char.TCharacter.Class
+	if cls == 0 {
+		cls = byte(p.Char.Job)
 	}
+	var tType uint8
+	switch {
+	case cls >= 1 && cls <= 5:
+		tType = TitleTypeLevelFighter
+	case cls >= 6 && cls <= 10:
+		tType = TitleTypeLevelCleric
+	case cls >= 11 && cls <= 15:
+		tType = TitleTypeLevelArcher
+	case cls >= 16 && cls <= 20:
+		tType = TitleTypeLevelMage
+	case cls >= 21 && cls <= 25:
+		tType = TitleTypeLevelTrickster
+	case cls >= 26 && cls <= 27:
+		tType = TitleTypeLevelCrusader
+	default:
+		return
+	}
+	if _, ok := h.dataStore.TitleCatalog.ByType[tType]; !ok {
+		return
+	}
+	h.UnlockOrAdvanceTitle(p, tType, int64(p.Char.Level), true)
 }
 
 // ---------- Dept 49: Colección de Cartas (PROTO_NC_COLLECT_*) ----------

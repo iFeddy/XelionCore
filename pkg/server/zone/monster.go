@@ -1,10 +1,13 @@
 package zone
 
 import (
+	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/mobattack"
+	"github.com/iFeddy/XelionCore/pkg/data/mobregen"
 	"github.com/iFeddy/XelionCore/pkg/data/mobroam"
 	"github.com/iFeddy/XelionCore/pkg/data/mobsetting"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -25,35 +28,38 @@ const (
 
 // ZoneMonster representa un monstruo activo instanciado en un ZoneMap con todo su ciclo de vida, IA y combate.
 type ZoneMonster struct {
-	mu            sync.RWMutex
-	Template      *MobTemplate // Referencia inmutable compartida (paridad ShineMob -> MOB_DATA*)
-	Handle        uint16
-	MobID         uint16
-	Name          string // Nombre legible (MobInfo.Name)
-	InxName       string // Índice oficial (MobInfo.InxName)
-	Map           string
-	X             int32
-	Y             int32
-	Direct        int16
-	Level         uint8
-	CurHP         int
-	MaxHP         int
-	HPChangeOrder uint16
-	CurSP         int
-	MaxSP         int
-	AC            uint32
-	MR            uint32
-	MinWC         uint32
-	MaxWC         uint32
-	MinMA         uint32
-	MaxMA         uint32
-	TH            uint32
-	TB            uint32
-	Exp           uint32
-	IsDead        bool
-	RespawnTime   time.Time
-	TargetHandle  uint16
-	ActiveStates  map[uint16]*ActiveAbState
+	mu             sync.RWMutex
+	Template       *MobTemplate // Referencia inmutable compartida (paridad ShineMob -> MOB_DATA*)
+	Handle         uint16
+	MobID          uint16
+	Name           string // Nombre legible (MobInfo.Name)
+	InxName        string // Índice oficial (MobInfo.InxName)
+	Map            string
+	X              int32
+	Y              int32
+	Direct         int16
+	Level          uint8
+	CurHP          int
+	MaxHP          int
+	HPChangeOrder  uint16
+	CurSP          int
+	MaxSP          int
+	AC             uint32
+	MR             uint32
+	MinWC          uint32
+	MaxWC          uint32
+	MinMA          uint32
+	MaxMA          uint32
+	TH             uint32
+	MH             uint32
+	TB             uint32
+	Exp            uint32
+	IsDead         bool
+	RespawnTime    time.Time
+	CorpseDeleteAt time.Time
+	DeadDelayTime  int
+	TargetHandle   uint16
+	ActiveStates   map[uint16]*ActiveAbState
 
 	// Origen de respawn y parámetros de MobRegen / MobInfoServer
 	SpawnX           int32
@@ -61,6 +67,9 @@ type ZoneMonster struct {
 	SpawnDirect      int16
 	RegenGroupID     string
 	RegenIntervalSec int
+	RegenEntry       *mobregen.MobSpawnEntry // Parámetros de respawn dinámico (Zone.exe MobBreeder)
+	SpawnedAt        time.Time               // Timestamp de spawn/respawn actual (mb_Routine [esi+0x4c])
+	KillCount        int                     // Muertes acumuladas de este slot (para KillNum > 0)
 	EXPRange         int
 	WalkSpeed        uint16
 	RunSpeed         uint16
@@ -68,12 +77,33 @@ type ZoneMonster struct {
 	FollowRange      int
 	AttackRange      int
 	AttackDelayMs    int
+	AttackSpeed      uint16
+	SwingTimeMs      int
+	HitTimeMs        int
 	EnemyDetectType  int // > 0 => agresivo (auto-detecta jugadores)
 	ReturnToRegen    bool
 	AllCanLoot       bool
-	Visible          bool
-	IsKillableByUser bool
-	Rank             uint8
+	Visible           bool
+	IsKillableByUser  bool
+	IsKillableByMob   bool
+	IsKillableByCheat bool
+	IsPlayerSide      bool
+	AbsoluteSize      int
+	Str               uint16
+	Dex               uint16
+	Con               uint16
+	Int               uint16
+	Men               uint16
+	KQKillPoint       uint16
+	BroadAtDead       bool
+	AtkHPRcvDly       uint16
+	AtkHPRcv          uint16
+	ResetInterval     uint8
+	CutInterval       uint16
+	CutNonAT          uint32
+	DmgByHealMin      uint16
+	DmgByHealMax      uint16
+	Rank              uint8
 	GradeType        int
 	MobType          int
 	RaceType         int
@@ -99,7 +129,9 @@ type ZoneMonster struct {
 	LastAttackAt   time.Time
 	LastDamagedAt  time.Time
 	LastPeaceHPAt  time.Time
+	LastAtkHPAt    time.Time
 	AttackSeqIndex int
+	LastSkillName  string
 	MobAI          *mobattack.MobAI
 	Triggers       []mobsetting.ActionTrigger
 	FiredTriggers  map[int]bool
@@ -111,8 +143,15 @@ type ZoneMonster struct {
 	Animation      string
 	AnimationLevel uint8
 	KQTeamType     uint8
-	AIScriptFunc   string
-	BehaviorFunc   string
+	AIScriptFunc        string
+	BehaviorFunc        string
+	WeaponRateOverrides []uint16          // cMobWeaponRate (Zone.exe sm_scene_SetWeaponRate @ 0x0050E0C0)
+	WeaponCooldowns     map[int]time.Time // Cooldown por índice de MobWeapon.shn (so_mob_SelectWeapon @ 0x004AB90C)
+	CurWeaponIdx        int
+	Resist              *MobResistEntry // MobResist.shn (Zone.exe ShineMob+0x250D)
+	LifeExpireAt        time.Time       // MobLifeTime.shn (Zone.exe so_mob_SetLifeTime @ 0x0055E5B0)
+	RegenAniUntil       time.Time       // MobRegenAni.shn (Zone.exe sm_DuringRegen @ 0x0055E760)
+	RegenAniComplete    bool
 }
 
 // NewZoneMonster inicializa un monstruo con stats de combate compatibles con llamadas previas.
@@ -156,10 +195,177 @@ func NewZoneMonster(handle uint16, mobID uint16, name, mapID string, x, y int32,
 		EXPRange:         1500,
 		RegenIntervalSec: 25,
 		ReturnToRegen:    true,
-		Visible:          true,
-		IsKillableByUser: true,
-		AIState:          MobAIIdle,
+		Visible:           true,
+		IsKillableByUser:  true,
+		IsKillableByMob:   true,
+		IsKillableByCheat: true,
+		RegenAniComplete:  true,
+		AIState:           MobAIIdle,
 	}
+}
+
+// CheckAbStateResist replica ShineMob::so_AbnormalState_Resist (Zone.exe @ 0x00416660) y su
+// jump table en 0x004166F8 usando Abstate.SubDispelIndex (offset +0xF8) contra MobResist.shn (permille 0..1000).
+// Retorna true si el monstruo resiste el estado anormal.
+func (m *ZoneMonster) CheckAbStateResist(subDispelIndex int) bool {
+	if m == nil || m.Resist == nil || subDispelIndex <= 0 {
+		return false
+	}
+	var res uint16
+	switch subDispelIndex {
+	case 1:
+		res = m.Resist.ResStun
+	case 2:
+		res = m.Resist.ResMoveSpeed
+	case 3:
+		res = m.Resist.ResFear
+	case 4:
+		res = m.Resist.ResDot
+	case 7:
+		res = m.Resist.ResReverse
+	case 8:
+		res = m.Resist.ResBinding
+	case 9:
+		res = m.Resist.ResMesmerize
+	case 10:
+		res = m.Resist.ResSeverBone
+	case 11:
+		res = m.Resist.ResKnockBack
+	case 12:
+		res = m.Resist.ResTBMinus
+	default:
+		return false
+	}
+	if res == 0 {
+		return false
+	}
+	return rand.Intn(1000) < int(res)
+}
+
+// IsSameSpecies verifica si otro monstruo pertenece a la misma familia/especie según MobSpecies.shn
+// (Zone.exe FamilyMobManagement).
+func (m *ZoneMonster) IsSameSpecies(other *ZoneMonster) bool {
+	if m == nil || other == nil {
+		return false
+	}
+	if strings.EqualFold(m.InxName, other.InxName) {
+		return true
+	}
+	if m.Template != nil && len(m.Template.SpeciesMembers) > 0 {
+		otherInx := strings.ToLower(other.InxName)
+		for _, member := range m.Template.SpeciesMembers {
+			if member == otherInx {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EvalAbStateDropBonus replica BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck
+// (Zone.exe @ 0x005D3880): evalúa MobAbStateDropSetting.shn al morir el mob y retorna
+// la cantidad de drops extra ganados (acotada por MaxCount).
+func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
+	if m == nil || cat == nil {
+		return 0
+	}
+	rules := cat.AbStateDropSettings[strings.ToLower(m.InxName)]
+	if len(rules) == 0 {
+		return 0
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.ActiveStates) == 0 {
+		return 0
+	}
+	dropType := rules[0].DropType
+	maxCnt := int(rules[0].MaxCount)
+	if dropType == 0 {
+		matched := 0
+		for _, r := range rules {
+			for _, st := range m.ActiveStates {
+				if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
+					matched++
+					break
+				}
+			}
+		}
+		if maxCnt > 0 && matched > maxCnt {
+			matched = maxCnt
+		}
+		return matched
+	}
+	// DropType == 1: retornar fuerza/nivel del primer AbState coincidente (acotado por MaxCount)
+	for _, r := range rules {
+		for _, st := range m.ActiveStates {
+			if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
+				lvl := st.Level
+				if lvl <= 0 {
+					lvl = 1
+				}
+				if maxCnt > 0 && lvl > maxCnt {
+					lvl = maxCnt
+				}
+				return lvl
+			}
+		}
+	}
+	return 0
+}
+
+// BodySize replica ShineMob::so_BodySize (Zone.exe @ 0x005566A0):
+// retorna (MobInfo.AbsoluteSize * 50) / 1000.
+func (m *ZoneMonster) BodySize() int {
+	if m == nil {
+		return 0
+	}
+	absSize := m.AbsoluteSize
+	if absSize <= 0 && m.Template != nil {
+		absSize = m.Template.Size
+	}
+	if absSize <= 0 {
+		return 0
+	}
+	return (absSize * 50) / 1000
+}
+
+// GetUseWeaponRate replica ShineMob::sm_GetUseWeaponRate (Zone.exe @ 0x004AA060):
+// retorna el override de cMobWeaponRate si existe para el índice, o MobWeapon.BlastRate.
+func (m *ZoneMonster) GetUseWeaponRate(idx int) uint16 {
+	if idx < 0 {
+		return 0
+	}
+	if idx < len(m.WeaponRateOverrides) {
+		return m.WeaponRateOverrides[idx]
+	}
+	if m.Template != nil && idx < len(m.Template.Weapons) {
+		return m.Template.Weapons[idx].BlastRate
+	}
+	return 0
+}
+
+// SelectWeapon replica ShineMob::so_mob_SelectWeapon (Zone.exe @ 0x004AB8AA..0x004AB9A0):
+// recorre MobDataBoxIndex.weapon[] en orden inverso (N-1 -> 0), verifica cooldown por arma
+// y evalúa rand(1000) <= GetUseWeaponRate(i). Retorna (-1, nil) si ninguna arma aplica.
+// Requiere que el caller mantenga m.mu.Lock() o se invoque sin contención.
+func (m *ZoneMonster) SelectWeapon(now time.Time) (int, *MobWeaponEntry) {
+	if m == nil || m.Template == nil || len(m.Template.Weapons) == 0 {
+		return -1, nil
+	}
+	for i := len(m.Template.Weapons) - 1; i >= 0; i-- {
+		if m.WeaponCooldowns != nil {
+			if cd, ok := m.WeaponCooldowns[i]; ok && now.Before(cd) {
+				continue
+			}
+		}
+		rate := int(m.GetUseWeaponRate(i))
+		if rand.Intn(1000) <= rate {
+			m.CurWeaponIdx = i
+			return i, &m.Template.Weapons[i]
+		}
+	}
+	m.CurWeaponIdx = -1
+	return -1, nil
 }
 
 // GetHandle implementa GridEntity para ZoneMonster.
@@ -375,4 +581,191 @@ func (m *ZoneMonster) WriteRegenMob(pw *protocol.PacketWriter, regenAni byte) {
 	pw.WriteByte(animLv)              // 0x92: nAnimationLevel (1B)
 	pw.WriteByte(kqTeam)              // 0x93: nKQTeamType (1B)
 	pw.WriteByte(regenAni)            // 0x94: bRegenAni (1B)
+}
+
+// AttachRegenEntry vincula los parámetros oficiales de MobRegen (RegStandard, RegMin, RegMax, Deltas, DeltaSecs, KillNum)
+// e inicializa el intervalo dinámico actual según Zone.exe MobRegenClass::MobBreeder::mb_Set @ 0x004B3110.
+func (m *ZoneMonster) AttachRegenEntry(entry mobregen.MobSpawnEntry) {
+	if m == nil {
+		return
+	}
+	cp := entry
+	m.mu.Lock()
+	m.RegenEntry = &cp
+	sec := cp.RegStandard
+	if sec <= 0 && m.Template != nil {
+		sec = m.Template.RegenIntervalSec
+	}
+	if sec <= 0 {
+		sec = 25
+	}
+	if cp.RegMin > 0 && sec < cp.RegMin {
+		sec = cp.RegMin
+	}
+	if cp.RegMax > 0 && cp.RegMax >= cp.RegMin && sec > cp.RegMax {
+		sec = cp.RegMax
+	}
+	m.RegenIntervalSec = sec
+	if m.SpawnedAt.IsZero() {
+		m.SpawnedAt = time.Now()
+	}
+	m.mu.Unlock()
+}
+
+// computeDynamicRespawnSecLocked evalúa KillNum y el ajuste dinámico de respawn en Zone.exe
+// (MobRegenClass::MobBreeder::mb_Routine @ 0x004B54FA - 0x004B5560).
+// Debe invocarse con m.mu.Lock() adquirido.
+func (m *ZoneMonster) computeDynamicRespawnSecLocked(now time.Time) int {
+	m.KillCount++
+
+	if m.RegenEntry != nil && m.RegenEntry.KillNum > 0 && m.KillCount >= m.RegenEntry.KillNum {
+		m.RegenIntervalSec = -1
+		return -1
+	}
+	if m.RegenIntervalSec < 0 {
+		return -1
+	}
+
+	if m.RegenEntry != nil && len(m.RegenEntry.Deltas) >= 5 && len(m.RegenEntry.DeltaSecs) >= 4 {
+		aliveSec := 0
+		if !m.SpawnedAt.IsZero() {
+			aliveSec = int(now.Sub(m.SpawnedAt).Seconds())
+			if aliveSec < 0 {
+				aliveSec = 0
+			}
+		}
+		ds := m.RegenEntry.DeltaSecs
+		dl := m.RegenEntry.Deltas
+		delta := 0
+		if aliveSec < ds[0] {
+			delta = dl[0]
+		} else if aliveSec < ds[1] {
+			delta = dl[1]
+		} else if aliveSec > ds[3] {
+			delta = dl[4]
+		} else if aliveSec > ds[2] {
+			delta = dl[3]
+		}
+		next := m.RegenIntervalSec + delta
+		if m.RegenEntry.RegMin > 0 && next < m.RegenEntry.RegMin {
+			next = m.RegenEntry.RegMin
+		}
+		if m.RegenEntry.RegMax > 0 && m.RegenEntry.RegMax >= m.RegenEntry.RegMin && next > m.RegenEntry.RegMax {
+			next = m.RegenEntry.RegMax
+		}
+		if next < 1 {
+			next = 1
+		}
+		m.RegenIntervalSec = next
+	}
+
+	if m.RegenIntervalSec == 0 {
+		m.RegenIntervalSec = 25
+	}
+	return m.RegenIntervalSec
+}
+
+// clampPrimaryStat replica Parameter::Container::c_MakeTotal (Zone.exe @ 0x004C9B65..0x004C9BAE):
+// los 5 atributos primarios (Str, Con, Dex, Int, Men) se truncan a mínimo 1.
+func clampPrimaryStat(v uint16) int {
+	if v < 1 {
+		return 1
+	}
+	return int(v)
+}
+
+// EffectiveAC replica RulesOfEngagement::roe_AC (Zone.exe @ 0x004FCBC0):
+// ParameterContainer.InitFromMob (0x0043C550) carga MobInfoServer.Con (+0x54) en Base.Con (+0x04)
+// y MobInfoServer.AC (+0x25) en Base.AC (+0x1C); roe_AC suma max(1, Total.Con) + Total.AC (0x004FD249).
+func (m *ZoneMonster) EffectiveAC() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.AC) + clampPrimaryStat(m.Con)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveMR replica RulesOfEngagement::roe_MR (Zone.exe @ 0x004FD3B0):
+// ParameterContainer.InitFromMob (0x0043C550) carga MobInfoServer.Men (+0x58) en Base.Men (+0x10)
+// y MobInfoServer.MR (+0x29) en Base.MR (+0x30); roe_MR suma max(1, Total.Men) + Total.MR.
+func (m *ZoneMonster) EffectiveMR() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.MR) + clampPrimaryStat(m.Men)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveTB replica RulesOfEngagement::roe_TB (Zone.exe @ 0x004FC950):
+// suma max(1, Total.Dex) [MobInfoServer.Dex +0x52] + Total.TB [MobInfoServer.TB +0x27].
+func (m *ZoneMonster) EffectiveTB() int {
+	if m == nil {
+		return 1
+	}
+	v := int(m.TB) + clampPrimaryStat(m.Dex)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveTH replica RulesOfEngagement::roe_TH (Zone.exe @ 0x004FC700) y NormalMA::roe_HitRate (0x00502321):
+// suma max(1, Total.Dex) [MobInfoServer.Dex +0x52] + TH/MH del arma seleccionada en MobWeapon.shn.
+func (m *ZoneMonster) EffectiveTH(weaponHit uint32) int {
+	if m == nil {
+		return 1
+	}
+	v := int(weaponHit) + clampPrimaryStat(m.Dex)
+	if v < 1 {
+		return 1
+	}
+	return v
+}
+
+// EffectiveWC replica RulesOfEngagement::roe_MinWC (0x004FDCD0) y roe_MaxWC (0x004FEA10):
+// suma max(1, Total.Str) [MobInfoServer.Str +0x50] al rango físico del arma de MobWeapon.shn.
+func (m *ZoneMonster) EffectiveWC(minWC, maxWC uint32) (int, int) {
+	if m == nil {
+		return 1, 1
+	}
+	str := clampPrimaryStat(m.Str)
+	lo := int(minWC) + str
+	hi := int(maxWC) + str
+	if hi < lo {
+		hi = lo
+	}
+	if lo < 1 {
+		lo = 1
+	}
+	if hi < 1 {
+		hi = 1
+	}
+	return lo, hi
+}
+
+// EffectiveMA replica RulesOfEngagement::roe_MinMA (0x004FD640) y roe_MaxMA (0x004FD910):
+// suma max(1, Total.Int) [MobInfoServer.Int +0x56] al rango mágico del arma de MobWeapon.shn.
+func (m *ZoneMonster) EffectiveMA(minMA, maxMA uint32) (int, int) {
+	if m == nil {
+		return 1, 1
+	}
+	intel := clampPrimaryStat(m.Int)
+	lo := int(minMA) + intel
+	hi := int(maxMA) + intel
+	if hi < lo {
+		hi = lo
+	}
+	if lo < 1 {
+		lo = 1
+	}
+	if hi < 1 {
+		hi = 1
+	}
+	return lo, hi
 }

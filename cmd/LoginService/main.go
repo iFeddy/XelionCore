@@ -54,6 +54,13 @@ func main() {
 	repo := database.NewMySQLAccountRepository(db)
 	transfers := database.NewTransferManager(db)
 
+	// Limpiar sesiones huérfanas de un reinicio/cierre forzado previo
+	if res, err := db.Exec("DELETE FROM tActiveAccountSession"); err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			log.Printf("[LoginService] Limpiadas %d sesiones huérfanas en tActiveAccountSession al iniciar", n)
+		}
+	}
+
 	// Validar versión obligatoria desde MySQL (FOUS.GameVersionKey)
 	vKey, err := repo.GetClientVersionKey()
 	if err != nil || strings.TrimSpace(vKey) == "" {

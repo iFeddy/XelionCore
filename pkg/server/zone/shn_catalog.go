@@ -19,7 +19,7 @@ type SHNTableRef struct {
 
 // RequiredSHNTables contiene las 180 tablas .shn oficiales en disco requeridas por Zone.exe (Sección 3.1).
 var RequiredSHNTables = []SHNTableRef{
-	{Index: 1, FileName: "AbState.shn", Paths: []string{"data/Abstate.shn"}},
+	{Index: 1, FileName: "AbState.shn", Paths: []string{"data/AbState.shn"}},
 	{Index: 2, FileName: "AbStateSaveTypeInfo.shn", Paths: []string{"data/AbStateSaveTypeInfo.shn"}},
 	{Index: 3, FileName: "AbStateView.shn", Paths: []string{"data/AbStateView.shn", "data/View/AbStateView.shn"}},
 	{Index: 4, FileName: "AccUpGrade.shn", Paths: []string{"data/AccUpgrade.shn"}},
@@ -191,7 +191,7 @@ var RequiredSHNTables = []SHNTableRef{
 	{Index: 170, FileName: "StateField.shn", Paths: []string{"data/StateField.shn"}},
 	{Index: 171, FileName: "StateItem.shn", Paths: []string{"data/StateItem.shn"}},
 	{Index: 172, FileName: "StateMob.shn", Paths: []string{"data/StateMob.shn"}},
-	{Index: 173, FileName: "SubAbState.shn", Paths: []string{"data/SubAbstate.shn"}},
+	{Index: 173, FileName: "SubAbState.shn", Paths: []string{"data/SubAbState.shn"}},
 	{Index: 174, FileName: "TermExtendMatch.shn", Paths: []string{"data/TermExtendMatch.shn"}},
 	{Index: 175, FileName: "ToggleSkill.shn", Paths: []string{"data/ToggleSkill.shn"}},
 	{Index: 176, FileName: "TownPortal.shn", Paths: []string{"data/TownPortal.shn"}},

@@ -252,8 +252,9 @@ type AbStateDef struct {
 	SubAbState  string
 	PartyStates [5]string
 	PartyRange  int
-	DispelIndex int // 1 = buff removible, 2 = debuff
-	SaveType    int // Abstate.shn AbStateSaveType (clave de AbStateSaveTypeInfo.shn: 0..3)
+	DispelIndex    int // 1 = buff removible, 2 = debuff
+	SubDispelIndex int // Abstate.shn +0xF8 SubDispelIndex (1..12, usado por ShineMob::so_AbnormalState_Resist)
+	SaveType       int // Abstate.shn AbStateSaveType (clave de AbStateSaveTypeInfo.shn: 0..3)
 }
 
 // AbStateSaveTypeRule representa una fila oficial de AbStateSaveTypeInfo.shn.
@@ -855,8 +856,9 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 				InxName:     inx,
 				SubAbState:  strings.TrimSpace(row.GetString("SubAbState")),
 				PartyRange:  row.GetInt("PartyRange"),
-				DispelIndex: row.GetInt("DispelIndex"),
-				SaveType:    row.GetInt("AbStateSaveType"),
+				DispelIndex:    row.GetInt("DispelIndex"),
+				SubDispelIndex: row.GetInt("SubDispelIndex"),
+				SaveType:       row.GetInt("AbStateSaveType"),
 				PartyStates: [5]string{
 					strings.TrimSpace(row.GetString("PartyState1")),
 					strings.TrimSpace(row.GetString("PartyState2")),

@@ -22,8 +22,8 @@ func TestRuntime1_AbStateEffectsAndExpiration(t *testing.T) {
 	}
 
 	activeSHN := loadSHN("ActiveSkill.shn")
-	abSHN := loadSHN("Abstate.shn")
-	subSHN := loadSHN("SubAbstate.shn")
+	abSHN := loadSHN("AbState.shn")
+	subSHN := loadSHN("SubAbState.shn")
 
 	h, zMap, player, _ := setupFase12TestEnvironment(t)
 	ds := &DataStore{
@@ -474,13 +474,13 @@ func TestRuntime8_Imported977AbStateActions(t *testing.T) {
 }
 
 func TestGMCommand_SetAbState(t *testing.T) {
-	abSHN, err := shn.ReadFile("../../../data/Abstate.shn")
+	abSHN, err := shn.ReadFile("../../../data/AbState.shn")
 	if err != nil {
-		t.Fatalf("Abstate.shn: %v", err)
+		t.Fatalf("AbState.shn: %v", err)
 	}
-	subSHN, err := shn.ReadFile("../../../data/SubAbstate.shn")
+	subSHN, err := shn.ReadFile("../../../data/SubAbState.shn")
 	if err != nil {
-		t.Fatalf("SubAbstate.shn: %v", err)
+		t.Fatalf("SubAbState.shn: %v", err)
 	}
 	adminSHN, err := shn.ReadFile("../../../data/AdminLvSet.shn")
 	if err != nil {

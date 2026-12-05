@@ -282,23 +282,7 @@ func defaultWMSHandlerFor(sym string) WMSHandlerFunc {
 			typ := payloadString(ev.Payload, "type")
 			sender := payloadString(ev.Payload, "sender")
 			if typ == "whisper" {
-				target := payloadString(ev.Payload, "target")
-				if target != "" {
-					if p, found := h.GetPlayerByName(target); found && p != nil && p.Client != nil {
-						linkCnt, _ := payloadInt(ev.Payload, "itemLinkCount")
-						flagVal, _ := payloadInt(ev.Payload, "senderFlag")
-						if len(msg) > 250 {
-							msg = msg[:250]
-						}
-						cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEWHISPER_CMD)
-						cmd.WriteByte(byte(linkCnt))
-						cmd.WriteString(sender, 20)
-						cmd.WriteByte(byte(flagVal))
-						cmd.WriteByte(byte(len(msg)))
-						cmd.WriteBytes([]byte(msg))
-						_ = p.Client.SendPacket(cmd)
-					}
-				}
+				// Whisper se entrega directamente UNA vez desde WorldService (evita duplicado [From Remitente]).
 				return
 			}
 			if (typ == "roar" || typ == "shout") && !payloadBool(ev.Payload, "inbound") {
@@ -306,13 +290,14 @@ func defaultWMSHandlerFor(sym string) WMSHandlerFunc {
 			}
 			if h.mapManager != nil {
 				if (typ == "roar" || typ == "shout") && sender != "" {
-					if len(msg) > 250 {
-						msg = msg[:250]
+					if len(msg) > 128 {
+						msg = msg[:128]
 					}
+					flagVal, _ := payloadInt(ev.Payload, "senderFlag")
 					cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESHOUT_CMD)
 					cmd.WriteByte(0)
 					cmd.WriteString(sender, 20)
-					cmd.WriteByte(1)
+					cmd.WriteByte(byte(flagVal))
 					cmd.WriteByte(byte(len(msg)))
 					cmd.WriteBytes([]byte(msg))
 					for _, m := range h.mapManager.GetAllMaps() {

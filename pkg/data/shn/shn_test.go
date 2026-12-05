@@ -114,8 +114,8 @@ func TestSHNParser_CharacterAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to read FaceInfo.shn: %v", err)
 	}
-	if faceFile.RecordCount != 48 {
-		t.Errorf("Expected 48 face records, got %d", faceFile.RecordCount)
+	if faceFile.RecordCount != 87 {
+		t.Errorf("Expected 87 face records, got %d", faceFile.RecordCount)
 	}
 	for i := 0; i < 5 && i < len(faceFile.Rows); i++ {
 		t.Logf("FaceRow %d: ID=%d, Name=%s, Grade=%d", i, faceFile.Rows[i].GetByte("ID"), faceFile.Rows[i].GetString("FaceName"), faceFile.Rows[i].GetByte("Grade"))
@@ -127,8 +127,8 @@ func TestSHNParser_CharacterAppearance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to read HairInfo.shn: %v", err)
 	}
-	if hairFile.RecordCount != 70 {
-		t.Errorf("Expected 70 hair records, got %d", hairFile.RecordCount)
+	if hairFile.RecordCount != 90 {
+		t.Errorf("Expected 90 hair records, got %d", hairFile.RecordCount)
 	}
 	for _, col := range hairFile.Columns {
 		t.Logf("HairInfo col: %s (%d)", col.Name, col.Type)

@@ -95,19 +95,11 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 				Payload: fwdPayload,
 			}, zoneNo)
 		}
-
-		if typ == "roar" || typ == "shout" {
-			if len(msg) > 250 {
-				msg = msg[:250]
-			}
-			cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESHOUT_CMD)
-			cmd.WriteByte(0)
-			cmd.WriteString(sender, 20)
-			cmd.WriteByte(1)
-			cmd.WriteByte(byte(len(msg)))
-			cmd.WriteBytes([]byte(msg))
-			h.broadcastNonTransferring(cmd)
-		}
+		// Nota: roar/shout se entregan únicamente vía ZoneService (local + resto de zonas por BroadcastExceptZone)
+		// para evitar duplicar PROTO_NC_ACT_SOMEONESHOUT_CMD por el socket de WorldService.
+		_ = typ
+		_ = sender
+		_ = msg
 
 	case "wms_NC_USER_CONNECTION_ZONE_CHANGE_CHAR_ID_CMD":
 		charID, _ := s2sInt(ev.Payload, "char_id")

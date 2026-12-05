@@ -910,6 +910,17 @@ func (h *Handler) handleTransferKey(client *network.Client, pkt *protocol.Packet
 // 16. 0x3801/0x3802/0x3803 (Card Regist)                 - Solo si tiene cartas registradas
 // 17. 0x1802 (PROTO_NC_MAP_LOGIN_ACK)                    - Siempre (último paquete del bloque)
 func (h *Handler) sendInGameChunk(p *ZonePlayer) {
+	// Recalcular equipo/opciones y acotar CurHP/CurSP a MaxHP/MaxSP reales antes de emitir 0x1038 y 0x1802
+	h.recalcPlayerEquipStatsFromDB(p)
+	if p.Char != nil {
+		if maxHP := int(p.EffectiveMaxHP()); maxHP > 0 && p.Char.CurHP > maxHP {
+			p.Char.CurHP = maxHP
+		}
+		if maxSP := int(p.EffectiveMaxSP()); maxSP > 0 && p.Char.CurSP > maxSP {
+			p.Char.CurSP = maxSP
+		}
+	}
+
 	// 1. 0x1038 - PROTO_NC_CHAR_CLIENT_BASE_CMD (Siempre, wire len = 107, payload = 105)
 	infoPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_BASE_CMD)
 	p.WriteDetailedInfo(infoPkt)
@@ -1128,16 +1139,21 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	sendItemBox(15, itemsByBox[15], true)
 
 	// 15. 0x1049 - PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD (Siempre, wire len = 8, payload = 6)
-	var titles []*database.CharacterTitleData
+	var unlockedTitles []*database.CharacterTitleData
 	if h.charRepo != nil && p.Char != nil {
-		titles, _ = h.charRepo.GetCharacterTitles(p.Char.ID)
+		allTitles, _ := h.charRepo.GetCharacterTitles(p.Char.ID)
+		for _, t := range allTitles {
+			if t != nil && t.ElementNo != TitleElementLocked {
+				unlockedTitles = append(unlockedTitles, t)
+			}
+		}
 	}
 	titlesPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD)
-	titlesPkt.WriteByte(p.CurrentTitleType)    // CurrentTitle
-	titlesPkt.WriteByte(p.CurrentTitleElement) // CurrentTitleElement
-	titlesPkt.WriteUint16(p.CurrentTitleMobID) // CurrentTitleMobID
-	titlesPkt.WriteUint16(uint16(len(titles))) // NumOfTitle
-	for _, t := range titles {
+	titlesPkt.WriteByte(p.CurrentTitleType)            // CurrentTitle
+	titlesPkt.WriteByte(p.CurrentTitleElement)         // CurrentTitleElement
+	titlesPkt.WriteUint16(p.CurrentTitleMobID)         // CurrentTitleMobID
+	titlesPkt.WriteUint16(uint16(len(unlockedTitles))) // NumOfTitle
+	for _, t := range unlockedTitles {
 		titlesPkt.WriteByte(byte(t.TitleType))
 		titlesPkt.WriteByte(t.ElementNo)
 	}
@@ -1147,7 +1163,6 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	h.sendPlayerCollectionOnLogin(p)
 
 	// 17. 0x1802 - PROTO_NC_MAP_LOGIN_ACK (CRÍTICO: Absolutamente el último paquete del bloque)
-	p.RecalculateEquipmentStats(h.itemStore)
 	extraPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGIN_ACK)
 	p.WriteDetailedInfoExtra(extraPkt, false)
 	_ = p.Client.SendPacket(extraPkt)
@@ -1167,6 +1182,11 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
+
+	// Zone.exe sp_NC_MAP_LOGINCOMPLETE_CMD @ 0x00443DC3 -> 0x0058BD10: enviar PROTO_NC_CHAR_STAT_REMAINPOINT_CMD (0x105B)
+	h.sendRemainStatPoints(player)
+	// Zone.exe @ 0x00504029..0x00504146: poblar Ventana de Estado Libre (0x12..0x1B vía 0x1035)
+	sendPlayerFreeStatParams(player)
 
 	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
 	h.onPlayerMapLoginCompleteKQ(player)
@@ -1259,13 +1279,6 @@ func (h *Handler) handleMoveRun(client *network.Client, pkt *protocol.Packet) {
 
 	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayerCmd(player, int(fromX), int(fromY), int(toX), int(toY), false)
-
-	// Verificar activación de Gate si el jugador corrió hacia el portal
-	if time.Since(player.LastWarpTime) >= 3*time.Second {
-		if gate, found := player.CurrentMap.FindGateNear(int(toX), int(toY), 180.0); found && gate.GateToWhere != "" {
-			h.triggerGateWarp(player, gate.GateToWhere)
-		}
-	}
 }
 
 func (h *Handler) handleStop(client *network.Client, pkt *protocol.Packet) {
@@ -1281,13 +1294,6 @@ func (h *Handler) handleStop(client *network.Client, pkt *protocol.Packet) {
 	newY, _ := pkt.Reader.ReadInt32()
 
 	player.CurrentMap.StopPlayer(player, int(newX), int(newY))
-
-	// Verificar si el jugador pisó la zona de activación de un portal/gate
-	if time.Since(player.LastWarpTime) >= 3*time.Second {
-		if gate, found := player.CurrentMap.FindGateNear(int(newX), int(newY), 180.0); found && gate.GateToWhere != "" {
-			h.triggerGateWarp(player, gate.GateToWhere)
-		}
-	}
 }
 
 func (h *Handler) handleJump(client *network.Client, pkt *protocol.Packet) {
@@ -1569,20 +1575,40 @@ func (h *Handler) handleGatherStart(client *network.Client, pkt *protocol.Packet
 			objHandle = hnd
 		}
 	}
+
+	mob := player.CurrentMap.GetMonster(objHandle)
+	if mob == nil || mob.IsDead {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
+		ack.WriteUint16(0)
+		ack.WriteUint16(objHandle)
+		ack.WriteUint16(0x0B02) // Invalid Object (Zone.exe @ 0x46cddd)
+		_ = client.SendPacket(ack)
+		return
+	}
+
+	// Resolver GatherID desde Gather.shn según MobType (9=Herbing 29000, 10=WoodCutting 29002, 11=Mining 29001)
+	pickerID := uint16(29000)
+	switch mob.MobType {
+	case 10:
+		pickerID = 29002
+	case 11:
+		pickerID = 29001
+	}
+
 	player.GatheringObj = objHandle
 
-	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16)
+	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16 = 0x0B01 en Zone.exe @ 0x46ce6a)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
-	ack.WriteUint16(player.MapObjectID)
+	ack.WriteUint16(pickerID)
 	ack.WriteUint16(objHandle)
-	ack.WriteUint16(0) // success
+	ack.WriteUint16(0x0B01) // success
 	_ = client.SendPacket(ack)
 
 	// PROTO_NC_ACT_SOMEONEGATHERSTART_CMD (6 bytes: player uint16, object uint16, picker uint16)
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEGATHERSTART_CMD)
 	pw.WriteUint16(player.MapObjectID)
 	pw.WriteUint16(objHandle)
-	pw.WriteUint16(player.MapObjectID)
+	pw.WriteUint16(pickerID)
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 }
 
@@ -1609,9 +1635,9 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 	objHandle := player.GatheringObj
 	player.GatheringObj = 0
 
-	// PROTO_NC_ACT_GATHERCOMPLETE_ACK (4 bytes: err uint16, object uint16)
+	// PROTO_NC_ACT_GATHERCOMPLETE_ACK (4 bytes: err uint16 = 0x0B01, object uint16)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERCOMPLETE_ACK)
-	ack.WriteUint16(0) // err = 0
+	ack.WriteUint16(0x0B01) // success
 	ack.WriteUint16(objHandle)
 	_ = client.SendPacket(ack)
 
@@ -1620,6 +1646,16 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 	pw.WriteUint16(player.MapObjectID)
 	pw.WriteUint16(objHandle)
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+
+	if mob := player.CurrentMap.GetMonster(objHandle); mob != nil && !mob.IsDead {
+		mob.mu.Lock()
+		mob.CurHP = 0
+		mob.IsDead = true
+		mob.mu.Unlock()
+
+		// NotifyMonsterDeath agenda el 0x1C0E (BRIEFINFODELETE) tras 3s para respetar la animación de gather/muerte
+		player.CurrentMap.NotifyMonsterDeath(mob, player)
+	}
 }
 
 func (h *Handler) handleRideFeeding(client *network.Client, pkt *protocol.Packet) {
@@ -2137,9 +2173,9 @@ func (h *Handler) handleNPCClick(client *network.Client, pkt *protocol.Packet) {
 
 	player.OpenNPCMobID = npc.MobID
 
-	// Si es un Gate / Portal, ejecutar la transición
-	if npc.IsGate && npc.GateToWhere != "" {
-		h.triggerGateWarp(player, npc.GateToWhere)
+	// Si es un Gate / Portal, ejecutar la transición usando RoleArg (clave de LinkTable.json) con fallback a GateToWhere
+	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
+		h.triggerGateWarp(player, gateArg)
 		return
 	}
 
@@ -2193,7 +2229,8 @@ func (h *Handler) handleUseGate(client *network.Client, pkt *protocol.Packet) {
 
 	// Buscar el gate más cercano (sp_NC_ACT_AUTO_WAY_FINDING_USE_GATE_REQ valida Gate cercano; si falla -> nError = 0x2403)
 	gate, found := player.CurrentMap.FindGateNear(player.Char.XPos, player.Char.YPos, 350.0)
-	if !found || gate == nil || gate.GateToWhere == "" {
+	gateArg := gate.GateLinkArg()
+	if !found || gate == nil || gateArg == "" {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_AUTO_WAY_FINDING_USE_GATE_ACK)
 		ack.WriteUint16(0x2403)
 		_ = client.SendPacket(ack)
@@ -2205,7 +2242,7 @@ func (h *Handler) handleUseGate(client *network.Client, pkt *protocol.Packet) {
 	ack.WriteUint16(0) // OK
 	_ = client.SendPacket(ack)
 
-	h.triggerGateWarp(player, gate.GateToWhere)
+	h.triggerGateWarp(player, gateArg)
 }
 
 // triggerGateWarp consulta LinkTable.json y ejecuta la teletransportación oficial entre mapas.
@@ -2234,10 +2271,10 @@ func isZoneGM(p *ZonePlayer) bool {
 	if p == nil {
 		return false
 	}
-	if p.Char != nil && p.Char.AdminLevel > 0 {
-		return true
+	if p.Char != nil {
+		return p.Char.AdminLevel > 0
 	}
-	// En tUser.nAuthID (pkg/database/account.go), 1 = Player normal y > 1 = cuenta GM/Admin.
+	// Fallback solo si el jugador aún no tiene Char cargado (1 = Player normal, >1 = cuenta GM/Admin).
 	return p.Client != nil && p.Client.Admin > 1
 }
 
@@ -2549,23 +2586,35 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C2)
 		return
 	}
-	if portalIndex >= 5 {
+	// Consultar destino oficial en TownPortal.shn por columna Index
+	var targetMap string
+	var spawnX, spawnY int
+	var minLevel int
+	foundPortal := false
+	if tbl := h.getSHN("TownPortal"); tbl != nil {
+		for _, row := range tbl.Rows {
+			if row.GetByte("Index") == portalIndex {
+				targetMap = strings.TrimSpace(row.GetString("MapName"))
+				minLevel = int(row.GetByte("MinLevel"))
+				spawnX = row.GetInt("X")
+				spawnY = row.GetInt("Y")
+				foundPortal = targetMap != ""
+				break
+			}
+		}
+	}
+	if !foundPortal {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
+		return
+	}
+	if player.Char != nil && int(player.Char.Level) < minLevel {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
 		return
 	}
 
-	log.Printf("[Zone][%s] Town portal request (Index: %d) from '%s'",
-		client.RemoteAddr(), portalIndex, player.Char.Name)
+	log.Printf("[Zone][%s] Town portal request (Index: %d -> %s %d,%d) from '%s'",
+		client.RemoteAddr(), portalIndex, targetMap, spawnX, spawnY, player.Char.Name)
 
-	targetMap := ""
-	if player.Char != nil {
-		targetMap = player.Char.TownName
-	}
-	if targetMap == "" && h.fieldStore != nil {
-		if f0, ok := h.fieldStore.GetFieldBySerial(0); ok && f0 != nil {
-			targetMap = f0.MapID
-		}
-	}
 	allowed, targetField := h.canEnterField(player, targetMap)
 	if !allowed {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
@@ -2573,11 +2622,12 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 	}
 	h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C1)
 
-	spawnX := 6208
-	spawnY := 6405
-	if targetField != nil && len(targetField.Respawn.Spots) > 0 {
-		spawnX = targetField.Respawn.Spots[0].X
-		spawnY = targetField.Respawn.Spots[0].Y
+	if spawnX == 0 && spawnY == 0 {
+		spawnX, spawnY = 6208, 6405
+		if targetField != nil && len(targetField.Respawn.Spots) > 0 {
+			spawnX = targetField.Respawn.Spots[0].X
+			spawnY = targetField.Respawn.Spots[0].Y
+		}
 	}
 	h.WarpPlayer(player, targetMap, spawnX, spawnY, 0x55)
 }
@@ -2708,72 +2758,60 @@ func (h *Handler) findFreeInvenSlot(charID int) (int16, bool) {
 	return 0, false
 }
 
-// syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo
-// y envía PROTO_NC_CHAR_BASEPARAMCHANGE_CMD (0x1034) por cada parámetro que haya cambiado (c_compare @ 0x004C96F0).
-func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
-	if player == nil || player.Char == nil || h.charRepo == nil {
+// recalcPlayerEquipStatsFromDB carga los ítems equipados (Box 8) y sus opciones/mejoras de tItemOptions,
+// actualiza Char.Equips / Char.EquipUpgrades y recalcula stats de equipo + upgrades + opciones + MaxHP/MaxSP.
+func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
+	if player == nil || player.Char == nil {
+		return
+	}
+	if h.charRepo == nil {
+		player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, nil, nil)
 		return
 	}
 	items, err := h.charRepo.GetCharacterItems(player.Char.ID)
 	if err != nil {
+		player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, nil, nil)
 		return
 	}
-	oldMinWC, oldMaxWC := player.EquipMinWC, player.EquipMaxWC
-	oldAC, oldTH, oldTB := player.EquipAC, player.EquipTH, player.EquipTB
-	oldMinMA, oldMaxMA, oldMR := player.EquipMinMA, player.EquipMaxMA, player.EquipMR
-	oldMaxHP, oldMaxSP := uint32(player.MaxHP), uint32(player.MaxSP)
-
 	equips := make(map[byte]uint16)
+	upgrades := make(map[byte]byte)
+	var eqItems []*database.Item
+	optsByKey := make(map[int64]map[int16]int64)
 	for _, it := range items {
+		if it == nil {
+			continue
+		}
 		st := it.StorageType
 		if st == 0 {
 			st = 8
 		}
 		if st == 8 {
-			equips[byte(it.Storage)] = it.ItemID
+			slot := byte(it.Storage)
+			equips[slot] = it.ItemID
+			eqItems = append(eqItems, it)
+			if opts, oerr := h.charRepo.GetItemOptions(it.ItemKey); oerr == nil && len(opts) > 0 {
+				optsByKey[it.ItemKey] = opts
+				if upg, ok := opts[iotUpgradeGrade]; ok && upg > 0 {
+					upgrades[slot] = byte(upg)
+				}
+			}
 		}
 	}
 	player.Char.Equips = equips
-	player.RecalculateEquipmentStats(h.itemStore)
+	player.Char.EquipUpgrades = upgrades
+	player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, eqItems, optsByKey)
+}
 
-	if player.Client == nil {
+// syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo
+// (incluyendo upgrades, opciones de ítems, MH/MB y MaxHP/MaxSP sin pisar bonos de AbState)
+// y envía PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) por cada parámetro que haya cambiado (c_compare @ 0x004C96F0).
+func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
+	if player == nil || player.Char == nil || h.charRepo == nil {
 		return
 	}
-	type paramDelta struct {
-		what uint8
-		val  uint32
-	}
-	candidates := []struct {
-		what uint8
-		oldV uint32
-		newV uint32
-	}{
-		{0x06, oldMinWC, player.EquipMinWC},    // WClow
-		{0x07, oldMaxWC, player.EquipMaxWC},    // WChigh
-		{0x08, oldAC, player.EquipAC},          // AC
-		{0x09, oldTH, player.EquipTH},          // TH
-		{0x0A, oldTB, player.EquipTB},          // TB
-		{0x0B, oldMinMA, player.EquipMinMA},    // MAlow
-		{0x0C, oldMaxMA, player.EquipMaxMA},    // MAhigh
-		{0x0D, oldMR, player.EquipMR},          // MR
-		{0x10, oldMaxHP, uint32(player.MaxHP)}, // MaxHP
-		{0x11, oldMaxSP, uint32(player.MaxSP)}, // MaxSP
-	}
-	var diffs []paramDelta
-	for _, c := range candidates {
-		if c.oldV != c.newV {
-			diffs = append(diffs, paramDelta{what: c.what, val: c.newV})
-		}
-	}
-	if len(diffs) > 0 {
-		pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_BASEPARAMCHANGE_CMD)
-		pw.WriteByte(byte(len(diffs)))
-		for _, d := range diffs {
-			pw.WriteByte(d.what)
-			pw.WriteUint32(d.val)
-		}
-		_ = player.Client.SendPacket(pw)
-	}
+	oldSnap := snapshotPlayerParams(player)
+	h.recalcPlayerEquipStatsFromDB(player)
+	sendPlayerParamDiffs(player, oldSnap)
 }
 
 // broadcastEquipAppearance transmite el cambio visual de equipamiento al mapa según Zone.exe iac_equipbriefinfo:
@@ -3738,8 +3776,8 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 	sendDropErr(0x0301)
 }
 
-// handleItemPick implementa sp_NC_ITEM_PICK_REQ (0x3009, VA 0x00530A50), so_ply_PickupItem (VA 0x0052FAF0)
-// y sp_Send_NC_ITEM_SOMEONEPICK_CMD (VA 0x0052F0E0):
+// handleItemPick implementa sp_NC_ITEM_PICK_REQ (0x3009, VA 0x00530A50), so_ply_PickupItem (VA 0x0052FAF0),
+// so_ply_itempickresult (VA 0x005308D0) y sp_Send_NC_ITEM_SOMEONEPICK_CMD (VA 0x0052F0E0):
 func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || player.CurrentMap == nil || h.charRepo == nil {
@@ -3785,11 +3823,10 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
-	if pre.OwnerCharID != 0 && !pre.AllCanLoot && pre.OwnerCharID != player.Char.ID {
-		if pre.OwnerExpiresAt.IsZero() || time.Now().Before(pre.OwnerExpiresAt) {
-			sendPickErr(0x0345)
-			return
-		}
+	// Verificar propiedad temporal del drop antes de consumirlo del suelo (Zone.exe so_drpitm_CanLooting @ 0x0052A4E0)
+	if !pre.CanPlayerLoot(player, time.Now()) {
+		sendPickErr(0x0345) // Ownership locked (ii_PickAll push 0x345)
+		return
 	}
 
 	var mergeTarget *database.Item
@@ -3840,11 +3877,15 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 
-	dropped, found := player.CurrentMap.ConsumeDroppedItem(itemHandle)
+	dropped, found := player.CurrentMap.ConsumeDroppedItem(itemHandle, player.MapObjectID)
 	if !found || dropped == nil {
 		sendPickErr(0x034B)
 		return
 	}
+
+	delSelf := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
+	delSelf.WriteUint16(itemHandle)
+	_ = client.SendPacket(delSelf)
 
 	lot := int(dropped.Lot)
 	if lot <= 0 {
@@ -3852,14 +3893,7 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	if dropped.IsCenDrop {
-		beforeMoney := player.Char.TCharacterState.Money
-		_ = h.charRepo.AddCharMoney(player.Char.ID, int64(lot))
-		if player.Char.TCharacterState.Money == beforeMoney {
-			player.Char.TCharacterState.Money += int64(lot)
-		}
-		cenCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CENCHANGE_CMD)
-		cenCmd.WriteUint64(uint64(player.Char.TCharacterState.Money))
-		_ = client.SendPacket(cenCmd)
+		h.distributePickedCen(player.CurrentMap, player, int64(lot))
 
 		// so_ply_PickupMoney (0x0052FE80..0x0052FF8A): emite 0x3014 (sin 0x300A)
 		h.broadcastSomeonePick(player, dropped.ItemID, uint32(lot))
@@ -3883,7 +3917,7 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		for _, opt := range dropped.StatOptions {
 			_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
 		}
-		h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, 0xFFFF)
+		h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, dropped.UpgradeLevel, 0xFFFF)
 	}
 
 	h.broadcastSomeonePick(player, dropped.ItemID, uint32(lot))

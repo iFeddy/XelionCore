@@ -1,48 +1,97 @@
 package zone
 
 import (
+	"database/sql"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"math"
+	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
 func init() {
 	registerGMCommand([]string{"killallmob"}, gmCommandSpec{
 		Usage: "&killallmob",
 		Exec: func(ctx *gmContext) error {
-			if ctx.Player.CurrentMap == nil {
+			zm := ctx.Player.CurrentMap
+			if zm == nil {
 				return errors.New("[GM] No active map.")
 			}
-			killed := 0
-			ctx.Player.CurrentMap.mu.Lock()
-			for hnd, mob := range ctx.Player.CurrentMap.mobs {
-				if mob != nil && !mob.IsDead {
-					mob.CurHP = 0
-					mob.IsDead = true
-					killed++
-					delete(ctx.Player.CurrentMap.mobs, hnd)
+			// Paridad con Zone.exe AmpersandCommand::ac_killallmob @ 0x0041D3C0 ->
+			// ShinePlayer::sp_KillAllMob @ 0x0055E460 (functor @ 0x0055E190):
+			// Mata cada mob vivo normalmente (emitiendo PROTO_NC_BAT_REALLYKILL_CMD 0x244A
+			// para la animación de muerte y NotifyMonsterDeath para limpieza de cadáver + respawn).
+			// No borrar de zm.mobs para que el game loop pueda hacer respawn.
+			zm.mu.RLock()
+			alive := make([]*ZoneMonster, 0, len(zm.mobs))
+			for _, mob := range zm.mobs {
+				if mob != nil {
+					alive = append(alive, mob)
 				}
 			}
-			ctx.Player.CurrentMap.mu.Unlock()
+			zm.mu.RUnlock()
+
+			killed := 0
+			for _, mob := range alive {
+				if killMonsterByGM(zm, mob, ctx.Player) {
+					killed++
+				}
+			}
 			ctx.Int1 = killed
-			ctx.Reply = fmt.Sprintf("[GM] Cleared %d monsters from map", killed)
+			ctx.Reply = fmt.Sprintf("[GM] Killed %d monsters on %s", killed, zm.Name)
 			return nil
 		},
 	})
 
 	registerGMCommand([]string{"mobbreed"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&mobbreed <mobID> [count 1-20]",
+		Usage:   "&mobbreed <mobID|InxName> [count 1-20]",
 		Exec: func(ctx *gmContext) error {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
 			}
-			mobID, err := strconv.Atoi(ctx.Args[0])
-			if err != nil || mobID < 0 {
-				return errors.New("Invalid mobID.")
+			arg := strings.TrimSpace(ctx.Args[0])
+			var tmpl *MobTemplate
+			var mobID int
+			if id, err := strconv.Atoi(arg); err == nil {
+				if id < 0 {
+					return errors.New("Invalid mobID.")
+				}
+				mobID = id
+				if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
+					tmpl = ctx.Handler.dataStore.MobCatalog.ByID[uint16(mobID)]
+				}
+				if tmpl == nil {
+					tmpl = &MobTemplate{
+						ID:    uint16(mobID),
+						Name:  fmt.Sprintf("Mob%d", mobID),
+						Level: 1,
+						MaxHP: 100,
+					}
+				}
+			} else {
+				if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
+					low := strings.ToLower(arg)
+					tmpl = ctx.Handler.dataStore.MobCatalog.ByInx[low]
+					if tmpl == nil {
+						for _, cand := range ctx.Handler.dataStore.MobCatalog.ByID {
+							if cand != nil && strings.EqualFold(cand.Name, arg) {
+								tmpl = cand
+								break
+							}
+						}
+					}
+				}
+				if tmpl == nil {
+					return fmt.Errorf("Mob '%s' not found.", arg)
+				}
+				mobID = int(tmpl.ID)
 			}
 			count := 1
 			if len(ctx.Args) >= 2 {
@@ -52,22 +101,14 @@ func init() {
 			}
 			ctx.TargetID = mobID
 			ctx.Int1 = count
-			var tmpl *MobTemplate
-			if ctx.Handler.dataStore != nil && ctx.Handler.dataStore.MobCatalog != nil {
-				tmpl = ctx.Handler.dataStore.MobCatalog.ByID[uint16(mobID)]
-			}
-			if tmpl == nil {
-				tmpl = &MobTemplate{
-					ID:    uint16(mobID),
-					Name:  fmt.Sprintf("Mob%d", mobID),
-					Level: 1,
-					MaxHP: 100,
-				}
-			}
 			for i := 0; i < count; i++ {
-				_ = ctx.Player.CurrentMap.SpawnMobFromTemplate(tmpl, int32(ctx.Player.Char.XPos), int32(ctx.Player.Char.YPos), 0, "", 0, true)
+				_ = ctx.Player.CurrentMap.SpawnMobFromTemplate(tmpl, int32(ctx.Player.Char.XPos), int32(ctx.Player.Char.YPos), 0, "", -1, true)
 			}
-			ctx.Reply = fmt.Sprintf("[GM] Spawned mob %d x%d", mobID, count)
+			label := tmpl.InxName
+			if label == "" {
+				label = tmpl.Name
+			}
+			ctx.Reply = fmt.Sprintf("[GM] Spawned %s (ID=%d) x%d", label, mobID, count)
 			return nil
 		},
 	})
@@ -111,9 +152,14 @@ func init() {
 	})
 
 	registerGMCommand([]string{"performance"}, gmCommandSpec{
-		Usage: "&performance",
+		Usage: "&performance [map [mapName] | server]",
 		Exec: func(ctx *gmContext) error {
-			ctx.Reply, ctx.Int1 = ctx.Handler.gmPerformanceInfo(ctx.Player)
+			reply, metric, err := ctx.Handler.gmPerformanceInfo(ctx.Player, ctx.Args)
+			if err != nil {
+				return err
+			}
+			ctx.Reply = reply
+			ctx.Int1 = metric
 			return nil
 		},
 	})
@@ -157,9 +203,50 @@ func init() {
 	})
 
 	registerGMCommand([]string{"staticdamage"}, gmCommandSpec{
-		Usage: "&staticdamage",
+		Usage: "&staticdamage <amount|0=off>",
 		Exec: func(ctx *gmContext) error {
-			ctx.Int1, ctx.Reply = toggleGMPlayerFlag(ctx.Player.Char.ID, globalGMState.staticDamage, "StaticDamage")
+			// Paridad con Zone.exe AmpersandCommand::ac_staticdamage @ 0x0041DFD0:
+			// Sin argumento o <= 0 desactiva el daño fijo (m_StaticDamage = 0).
+			// Con argumento > 0 fija el daño exacto de todos los ataques y skills del GM.
+			dmg := 0
+			if len(ctx.Args) >= 1 {
+				v, err := strconv.Atoi(ctx.Args[0])
+				if err != nil {
+					return errors.New("Usage: &staticdamage <amount|0>")
+				}
+				if v > 0 {
+					dmg = v
+				}
+			}
+			setGMStaticDamage(ctx.Player.Char.ID, dmg)
+			ctx.Int1 = dmg
+			if dmg == 0 {
+				ctx.Reply = "[GM] StaticDamage disabled"
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] StaticDamage set to %d", dmg)
+			}
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"critical"}, gmCommandSpec{
+		Usage: "&critical <true|false>",
+		Exec: func(ctx *gmContext) error {
+			if len(ctx.Args) < 1 {
+				return errors.New("Usage: &critical <true|false>")
+			}
+			var enabled bool
+			switch strings.ToLower(strings.TrimSpace(ctx.Args[0])) {
+			case "true", "1", "on":
+				enabled = true
+			case "false", "0", "off":
+				enabled = false
+			default:
+				return errors.New("Usage: &critical <true|false>")
+			}
+			setGMForceCritical(ctx.Player.Char.ID, enabled)
+			ctx.Int1 = boolToInt(enabled)
+			ctx.Reply = fmt.Sprintf("[GM] ForceCritical: %v", enabled)
 			return nil
 		},
 	})
@@ -169,24 +256,27 @@ func init() {
 		Exec: func(ctx *gmContext) error {
 			ctx.Int1, ctx.Reply = toggleGMPlayerFlag(ctx.Player.Char.ID, globalGMState.deathAura, "DeathAura")
 			if ctx.Int1 == 1 && ctx.Player.CurrentMap != nil {
-				killed := 0
-				ctx.Player.CurrentMap.mu.Lock()
-				for hnd, m := range ctx.Player.CurrentMap.mobs {
-					if m != nil && !m.IsDead {
-						mx, my := m.GetPosition()
-						dx := float64(mx) - float64(ctx.Player.Char.XPos)
-						dy := float64(my) - float64(ctx.Player.Char.YPos)
-						if math.Hypot(dx, dy) <= 500 {
-							m.CurHP = 0
-							m.IsDead = true
-							delete(ctx.Player.CurrentMap.mobs, hnd)
-							killed++
-						}
+				zm := ctx.Player.CurrentMap
+				zm.mu.RLock()
+				candidates := make([]*ZoneMonster, 0, len(zm.mobs))
+				for _, m := range zm.mobs {
+					if m != nil {
+						candidates = append(candidates, m)
 					}
 				}
-				ctx.Player.CurrentMap.mu.Unlock()
+				zm.mu.RUnlock()
+
+				killed := 0
+				for _, m := range candidates {
+					mx, my := m.GetPosition()
+					dx := float64(mx) - float64(ctx.Player.Char.XPos)
+					dy := float64(my) - float64(ctx.Player.Char.YPos)
+					if math.Hypot(dx, dy) <= 500 && killMonsterByGM(zm, m, ctx.Player) {
+						killed++
+					}
+				}
 				ctx.Int1 = killed
-				ctx.Reply = fmt.Sprintf("[GM] DeathAura enabled (cleared %d nearby mobs)", killed)
+				ctx.Reply = fmt.Sprintf("[GM] DeathAura enabled (killed %d nearby mobs)", killed)
 			}
 			return nil
 		},
@@ -298,19 +388,202 @@ func (h *Handler) gmMapDistribution(player *ZonePlayer) (string, int) {
 		}
 	}
 	players := len(player.CurrentMap.GetPlayers())
-	return fmt.Sprintf("[GM] Dist[%s]: players=%d mobs_alive=%d mobs_total=%d", player.CurrentMap.MapID, players, alive, len(mobs)), alive
+	mapName := player.CurrentMap.Name
+	if mapName == "" {
+		mapName = player.CurrentMap.MapID
+	}
+	return fmt.Sprintf("Distribute: %s - Players [%d] - Mobs Alive [%d] - Mobs [%d]", mapName, players, alive, len(mobs)), alive
 }
 
-func (h *Handler) gmPerformanceInfo(player *ZonePlayer) (string, int) {
-	players, mobs := 0, 0
-	mapID := "none"
-	if player.CurrentMap != nil {
-		mapID = player.CurrentMap.MapID
-		players = len(player.CurrentMap.GetPlayers())
-		mobs = len(player.CurrentMap.GetAllMonsters())
+func formatRAMBytes(b uint64) string {
+	if b == 0 {
+		return "offline"
 	}
-	g := runtime.NumGoroutine()
-	return fmt.Sprintf("[GM] Perf[%s]: goroutines=%d players=%d mobs=%d", mapID, g, players, mobs), g
+	const gb = 1024 * 1024 * 1024
+	const mb = 1024 * 1024
+	if b >= gb {
+		return fmt.Sprintf("%.2f GB", float64(b)/float64(gb))
+	}
+	return fmt.Sprintf("%.1f MB", float64(b)/float64(mb))
+}
+
+func parseDigitsUint64(s string) uint64 {
+	var v uint64
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			v = v*10 + uint64(s[i]-'0')
+		}
+	}
+	return v
+}
+
+// queryServiceProcessRAM consulta la memoria residente (Working Set / RSS) de LoginService, WorldService, ZoneService y MySQL.
+func queryServiceProcessRAM() (loginBytes, worldBytes, zoneBytes, mysqlBytes uint64) {
+	if runtime.GOOS == "windows" {
+		out, err := exec.Command("tasklist", "/FO", "CSV", "/NH").Output()
+		if err == nil {
+			r := csv.NewReader(strings.NewReader(string(out)))
+			r.FieldsPerRecord = -1
+			if records, csvErr := r.ReadAll(); csvErr == nil {
+				for _, rec := range records {
+					if len(rec) < 5 {
+						continue
+					}
+					name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(rec[0]), ".exe"))
+					kb := parseDigitsUint64(rec[4])
+					bytesVal := kb * 1024
+					switch name {
+					case "loginservice":
+						loginBytes += bytesVal
+					case "worldservice":
+						worldBytes += bytesVal
+					case "zoneservice":
+						zoneBytes += bytesVal
+					case "mysqld", "mariadbd":
+						mysqlBytes += bytesVal
+					}
+				}
+			}
+		}
+	} else {
+		out, err := exec.Command("ps", "-eo", "comm,rss").Output()
+		if err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) < 2 {
+					continue
+				}
+				name := strings.ToLower(strings.TrimSpace(fields[0]))
+				kb := parseDigitsUint64(fields[1])
+				bytesVal := kb * 1024
+				switch name {
+				case "loginservice":
+					loginBytes += bytesVal
+				case "worldservice":
+					worldBytes += bytesVal
+				case "zoneservice":
+					zoneBytes += bytesVal
+				case "mysqld", "mariadbd":
+					mysqlBytes += bytesVal
+				}
+			}
+		}
+	}
+	// Si ZoneService corre bajo go run / go test (nombre de proceso distinto), reportar Sys de runtime.MemStats
+	if zoneBytes == 0 {
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		zoneBytes = ms.Sys
+	}
+	return loginBytes, worldBytes, zoneBytes, mysqlBytes
+}
+
+func (h *Handler) gmTotalPlayers() int {
+	h.mu.RLock()
+	totalPlayers := len(h.players)
+	h.mu.RUnlock()
+	if totalPlayers == 0 && h.mapManager != nil {
+		for _, m := range h.mapManager.GetAllMaps() {
+			if m != nil {
+				totalPlayers += len(m.GetPlayers())
+			}
+		}
+	}
+	return totalPlayers
+}
+
+func (h *Handler) gmMySQLPingAndStats() (pingStr string, stats sql.DBStats, connected bool) {
+	type dbProvider interface {
+		DB() *sql.DB
+	}
+	prov, ok := h.charRepo.(dbProvider)
+	if !ok || prov == nil || prov.DB() == nil {
+		return "N/A", sql.DBStats{}, false
+	}
+	db := prov.DB()
+	start := time.Now()
+	pingErr := db.Ping()
+	pingMs := float64(time.Since(start).Microseconds()) / 1000.0
+	if pingErr != nil {
+		return "ERR", db.Stats(), true
+	}
+	return fmt.Sprintf("%.2fms", pingMs), db.Stats(), true
+}
+
+func (h *Handler) gmMySQLPerfLine(mysqlRAM uint64) string {
+	pingStr, st, connected := h.gmMySQLPingAndStats()
+	if !connected {
+		return fmt.Sprintf("DB: MySQL [memory/offline] - RAM [%s]", formatRAMBytes(mysqlRAM))
+	}
+	return fmt.Sprintf("DB: MySQL [Ping %s] - Pool [%d/%d (InUse:%d Idle:%d Wait:%d)] - RAM [%s]",
+		pingStr, st.OpenConnections, st.MaxOpenConnections, st.InUse, st.Idle, st.WaitCount, formatRAMBytes(mysqlRAM))
+}
+
+func (h *Handler) gmPerformanceInfo(player *ZonePlayer, args []string) (string, int, error) {
+	// 1. Default (&performance sin argumentos): resumen global (RAM total 3 servicios + DB, Players, Ping DB)
+	if len(args) == 0 {
+		totalPlayers := h.gmTotalPlayers()
+		loginRAM, worldRAM, zoneRAM, mysqlRAM := queryServiceProcessRAM()
+		totalRAM := loginRAM + worldRAM + zoneRAM + mysqlRAM
+		pingStr, _, _ := h.gmMySQLPingAndStats()
+		return fmt.Sprintf("Performance: RAM [%s] - Players [%d] - Ping [%s]",
+			formatRAMBytes(totalRAM), totalPlayers, pingStr), totalPlayers, nil
+	}
+
+	sub := strings.ToLower(strings.TrimSpace(args[0]))
+
+	// 2. &performance server: desglose completo en 3 líneas
+	if sub == "server" {
+		g := runtime.NumGoroutine()
+		totalPlayers := h.gmTotalPlayers()
+
+		loginRAM, worldRAM, zoneRAM, mysqlRAM := queryServiceProcessRAM()
+		totalRAM := loginRAM + worldRAM + zoneRAM
+
+		line1 := fmt.Sprintf("Performance: Go [%d] - RAM [%s] - Players [%d]",
+			g, formatRAMBytes(totalRAM), totalPlayers)
+		line2 := fmt.Sprintf("RAM: LoginService [%s] - WorldService [%s] - ZoneService [%s]",
+			formatRAMBytes(loginRAM), formatRAMBytes(worldRAM), formatRAMBytes(zoneRAM))
+		line3 := h.gmMySQLPerfLine(mysqlRAM)
+
+		// Enviar 3 notices consecutivos (gm_registry envía ctx.Reply como el 3er notice)
+		h.sendPlayerNotice(player, line1)
+		h.sendPlayerNotice(player, line2)
+		return line3, g, nil
+	}
+
+	// 3. &performance map [mapName]: datos del mapa actual o del mapa indicado
+	if sub == "map" {
+		targetMap := player.CurrentMap
+		if len(args) >= 2 && strings.TrimSpace(args[1]) != "" {
+			wanted := strings.TrimSpace(args[1])
+			targetMap = nil
+			if h.mapManager != nil {
+				for _, m := range h.mapManager.GetAllMaps() {
+					if m != nil && (strings.EqualFold(m.MapID, wanted) || strings.EqualFold(m.Name, wanted)) {
+						targetMap = m
+						break
+					}
+				}
+			}
+			if targetMap == nil {
+				return "", 0, fmt.Errorf("Map '%s' is not loaded.", wanted)
+			}
+		}
+
+		players, mobs, npcs := 0, 0, 0
+		mapID := "none"
+		if targetMap != nil {
+			mapID = targetMap.MapID
+			players = len(targetMap.GetPlayers())
+			mobs = len(targetMap.GetAllMonsters())
+			npcs = len(targetMap.GetAllNPCs())
+		}
+		return fmt.Sprintf("Performance: Map [%s] - Players [%d] - Mobs [%d] - NPC [%d]",
+			mapID, players, mobs, npcs), players, nil
+	}
+
+	return "", 0, errors.New("Usage: &performance [map [mapName] | server]")
 }
 
 func (h *Handler) gmDistance(player *ZonePlayer, args []string) (string, int) {
@@ -339,11 +612,62 @@ func (h *Handler) gmScriptOrTimer(cmd string, player *ZonePlayer, args []string)
 		globalGMState.mu.Unlock()
 		return fmt.Sprintf("[GM] ScriptInterrupt paused=%v", st), boolToInt(st)
 	}
-	secs := 0
-	if len(args) >= 1 {
-		if v, err := strconv.Atoi(args[0]); err == nil && v >= 0 {
-			secs = v
+	// Paridad 1:1 con Zone.exe AmpersandCommand::ac_Timer @ 0x0041AD10:
+	// Construye PROTO_NC_MISC_RESTMINUTE_CMD (0x0810, 3 bytes: flag=1, second=uint16)
+	// y lo difunde a todo el mapa mediante so_AllInMap1 @ 0x0054B9E0.
+	// En Fiesta.bin (LinkFrameWork::vfunc_13 @ 0x00626490), flag==1 asigna
+	// dat_a8315c = second, que controla KQuestTimeWin (el mismo timer de KQ).
+	// Pasar 0 limpia/oculta el timer en todos los clientes del mapa.
+	if len(args) < 1 {
+		return "sec needed (Usage: &timer <seconds>)", 0
+	}
+	secs, err := strconv.Atoi(args[0])
+	if err != nil || secs < 0 || secs > 65535 {
+		return "sec needed (Usage: &timer <0-65535>)", 0
+	}
+	if player == nil || player.CurrentMap == nil {
+		return "[GM] No active map.", 0
+	}
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_RESTMINUTE_CMD)
+	pw.WriteByte(1)
+	pw.WriteUint16(uint16(secs))
+
+	sent := 0
+	for _, p := range player.CurrentMap.GetPlayers() {
+		if p != nil && p.Client != nil {
+			_ = p.Client.SendPacket(pw)
+			sent++
 		}
 	}
-	return fmt.Sprintf("[GM] Timer configured=%ds", secs), secs
+	if secs == 0 {
+		return fmt.Sprintf("[GM] Timer cleared (%d players on %s)", sent, player.CurrentMap.Name), 0
+	}
+	return fmt.Sprintf("[GM] Timer set=%ds (%d players on %s)", secs, sent, player.CurrentMap.Name), secs
+}
+
+// killMonsterByGM mata un monstruo con el flujo oficial completo:
+// marca CurHP=0 / IsDead=true, emite PROTO_NC_BAT_REALLYKILL_CMD (0x244A) para la animación
+// de muerte en los clientes, y dispara NotifyMonsterDeath para agendar borrado de cadáver y respawn.
+func killMonsterByGM(zm *ZoneMap, mob *ZoneMonster, killer *ZonePlayer) bool {
+	if zm == nil || mob == nil {
+		return false
+	}
+	mob.mu.Lock()
+	if mob.IsDead {
+		mob.mu.Unlock()
+		return false
+	}
+	mob.CurHP = 0
+	mob.IsDead = true
+	mobHandle := mob.Handle
+	mob.mu.Unlock()
+
+	var killerHandle uint16
+	if killer != nil {
+		killerHandle = killer.MapObjectID
+	}
+	emitReallyKill(zm, mobHandle, killerHandle)
+	zm.NotifyMonsterDeath(mob, killer)
+	return true
 }

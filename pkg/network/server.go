@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -17,6 +18,7 @@ type TCPServer struct {
 	onConnect     func(*Client)
 	onDisconnect  func(*Client)
 	packetHandler func(*Client, *protocol.Packet)
+	idleTimeout   time.Duration
 	wg            sync.WaitGroup
 	quit          chan struct{}
 }
@@ -34,6 +36,11 @@ func NewTCPServer(addr string, onConnect func(*Client), packetHandler func(*Clie
 // SetOnDisconnect sets a callback invoked when a client connection terminates.
 func (s *TCPServer) SetOnDisconnect(fn func(*Client)) {
 	s.onDisconnect = fn
+}
+
+// SetIdleTimeout configures a read timeout for inactive/half-open client connections.
+func (s *TCPServer) SetIdleTimeout(d time.Duration) {
+	s.idleTimeout = d
 }
 
 // Start begins listening and serving connections.
@@ -66,6 +73,11 @@ func (s *TCPServer) acceptLoop() {
 			}
 		}
 
+		if tcpConn, ok := conn.(*net.TCPConn); ok {
+			_ = tcpConn.SetKeepAlive(true)
+			_ = tcpConn.SetKeepAlivePeriod(15 * time.Second)
+		}
+
 		client, err := NewClient(conn, func(c *Client) {
 			s.clients.Delete(c.RemoteAddr())
 			log.Printf("[%s] client disconnected", c.RemoteAddr())
@@ -77,6 +89,9 @@ func (s *TCPServer) acceptLoop() {
 			log.Printf("[TCPServer] failed to initialize client crypto: %v", err)
 			_ = conn.Close()
 			continue
+		}
+		if s.idleTimeout > 0 {
+			client.SetIdleTimeout(s.idleTimeout)
 		}
 
 		s.clients.Store(client.RemoteAddr(), client)

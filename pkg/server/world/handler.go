@@ -128,14 +128,21 @@ func (h *Handler) ActivePlayersCount() int {
 	return len(h.activeClients)
 }
 
-// OnClientDisconnect limpia la sesión activa en el mapa de concurrencia.
+// OnClientDisconnect limpia la sesión activa en memoria y en tActiveAccountSession.
 func (h *Handler) OnClientDisconnect(client *network.Client) {
 	if client.AccountID > 0 {
+		removed := false
 		h.mu.Lock()
 		if h.activeClients[client.AccountID] == client {
 			delete(h.activeClients, client.AccountID)
+			removed = true
 		}
 		h.mu.Unlock()
+		if removed {
+			if sessionRepo := h.getSessionRepo(); sessionRepo != nil {
+				_, _ = sessionRepo.CloseSessionAndGetPlayMin(client.AccountID)
+			}
+		}
 	}
 }
 
@@ -866,18 +873,23 @@ func (h *Handler) handleWorldClientKey(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	// 3. Expulsión limpia de sesión previa duplicada (KICKOFFFROMWORLD_CMD / CONNECTCUT_CMD)
+	// 3. Expulsión limpia de sesión previa duplicada fuera del mutex (evita deadlock con OnClientDisconnect)
+	var prevClient *network.Client
 	h.mu.Lock()
-	if prevClient, exists := h.activeClients[userNo]; exists && prevClient != nil && prevClient != client {
+	if existing, exists := h.activeClients[userNo]; exists && existing != nil && existing != client {
+		prevClient = existing
+		delete(h.activeClients, userNo)
+	}
+	h.activeClients[userNo] = client
+	h.mu.Unlock()
+
+	if prevClient != nil {
 		log.Printf("[World][%s] Sesión previa activa detectada para UserNo %d, expulsando de WorldServer",
 			client.RemoteAddr(), userNo)
 		_ = prevClient.SendPacket(protocol.New_PROTO_NC_USER_KICKOFFFROMWORLD_CMD(uint32(userNo)))
 		_ = prevClient.SendPacket(protocol.New_PROTO_NC_USER_CONNECTCUT_CMD(1))
 		prevClient.Close()
-		delete(h.activeClients, userNo)
 	}
-	h.activeClients[userNo] = client
-	h.mu.Unlock()
 
 	client.AccountID = userNo
 	client.Username = username

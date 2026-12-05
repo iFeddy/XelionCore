@@ -33,6 +33,17 @@ type ZoneNPC struct {
 	GateToWhere string
 }
 
+// GateLinkArg devuelve la clave de LinkTable.json (RoleArg) con fallback a GateToWhere.
+func (n *ZoneNPC) GateLinkArg() string {
+	if n == nil {
+		return ""
+	}
+	if n.RoleArg != "" {
+		return n.RoleArg
+	}
+	return n.GateToWhere
+}
+
 // GetHandle implementa GridEntity para ZoneNPC.
 func (n *ZoneNPC) GetHandle() uint16 {
 	return n.Handle
@@ -76,6 +87,35 @@ func (n *ZoneNPC) WriteRegenMob(pw *protocol.PacketWriter) {
 	pw.WriteByte(0)        // 0x94: bRegenAni (1B)
 }
 
+// DropAttrLootingBit es el bit 3 (0x08) de PROTO_NC_BRIEFINFO_DROPEDITEM_CMD.attr
+// verificado en Zone.exe ShineDropItem::so_drpitm_CanLootingBitSet @ 0x0052A4A0 (al << 3; and al, 8).
+const DropAttrLootingBit byte = 0x08
+
+// CanPlayerLoot evalúa si el jugador p puede recoger este drop en el instante now
+// (Zone.exe ShineDropItem::so_drpitm_CanLooting @ 0x0052A4E0).
+func (d *ZoneDroppedItem) CanPlayerLoot(p *ZonePlayer, now time.Time) bool {
+	if d == nil {
+		return false
+	}
+	if d.AllCanLoot || d.OwnerCharID == 0 {
+		return true
+	}
+	if !d.OwnerExpiresAt.IsZero() && !now.Before(d.OwnerExpiresAt) {
+		return true
+	}
+	return p != nil && p.Char != nil && d.OwnerCharID == p.Char.ID
+}
+
+// AttrForViewer calcula el byte attr (offset 0x0E) personalizado por destinatario:
+// bits 0..2 = rareness, bit 3 (0x08) = looting (1 si p puede recogerlo, 0 si no).
+func (d *ZoneDroppedItem) AttrForViewer(p *ZonePlayer, now time.Time) byte {
+	attr := d.Attr & 0x07
+	if d.CanPlayerLoot(p, now) {
+		attr |= DropAttrLootingBit
+	}
+	return attr
+}
+
 // WriteDropEntry serializa las 15 bytes oficiales de PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) y entradas de ITEMONFIELD_CMD (0x1C0B).
 func (d *ZoneDroppedItem) WriteDropEntry(pw *protocol.PacketWriter) {
 	pw.WriteUint16(d.Handle)        // 0x00: handle (2B)
@@ -84,6 +124,33 @@ func (d *ZoneDroppedItem) WriteDropEntry(pw *protocol.PacketWriter) {
 	pw.WriteInt32(d.Y)              // 0x08: location.y (4B)
 	pw.WriteUint16(d.DropMobHandle) // 0x0C: dropmobhandle (2B)
 	pw.WriteByte(d.Attr)            // 0x0E: attr (1B)
+}
+
+// WriteDropEntryForViewer serializa los 15 bytes de 0x1C0A/0x1C0B calculando el bit looting (0x08) para el jugador p.
+func (d *ZoneDroppedItem) WriteDropEntryForViewer(pw *protocol.PacketWriter, p *ZonePlayer, now time.Time) {
+	pw.WriteUint16(d.Handle)              // 0x00: handle (2B)
+	pw.WriteUint16(d.ItemID)              // 0x02: itemid (2B)
+	pw.WriteInt32(d.X)                    // 0x04: location.x (4B)
+	pw.WriteInt32(d.Y)                    // 0x08: location.y (4B)
+	pw.WriteUint16(d.DropMobHandle)       // 0x0C: dropmobhandle (2B)
+	pw.WriteByte(d.AttrForViewer(p, now)) // 0x0E: attr (1B: rareness[0..2] | looting[3])
+}
+
+// BroadcastDropToAOI envía PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A) personalizado por jugador en AOI
+// (replicando ShineDropItem::so_drpitm_CanLootingBitSet @ 0x0052A420).
+func (m *ZoneMap) BroadcastDropToAOI(di *ZoneDroppedItem, now time.Time) {
+	if m == nil || m.grid == nil || di == nil {
+		return
+	}
+	players := m.grid.GetSurroundingPlayers(int(di.X), int(di.Y))
+	for _, viewer := range players {
+		if viewer == nil || viewer.Client == nil || viewer.HideExceptMe {
+			continue
+		}
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
+		di.WriteDropEntryForViewer(pw, viewer, now)
+		_ = viewer.Client.SendPacket(pw)
+	}
 }
 
 // ZoneMoverBrief modela una entrada PROTO_NC_BRIEFINFO_REGENMOVER_CMD (139B) para lotes PROTO_NC_BRIEFINFO_MOVER_CMD (0x1C1B).
@@ -176,6 +243,7 @@ type ZoneDroppedItem struct {
 	OwnerExpiresAt time.Time
 	AllCanLoot     bool
 	IsCenDrop      bool
+	UpgradeLevel   byte
 	StatOptions    []item.ItemStatOption
 	CreatedAt      time.Time
 }
@@ -216,36 +284,38 @@ type ActiveMagicField struct {
 
 // ZoneMap manages the players and entities inside a single map instance with spatial grid AOI.
 type ZoneMap struct {
-	mu           sync.RWMutex
-	ID           uint16
-	MapID        string
-	Name         string
-	ShortName    string
-	Width        int
-	Height       int
-	nextObjID    uint16
-	players          map[uint16]*ZonePlayer
-	npcs             map[uint16]*ZoneNPC
-	mobs             map[uint16]*ZoneMonster
-	monstersSnapshot []*ZoneMonster
-	monstersDirty    bool
-	gates            []*ZoneNPC
-	droppedItems     map[uint16]*ZoneDroppedItem
-	magicFields      []*ActiveMagicField
-	tents            map[uint16]uint16 // MapObjectID -> tentID
-	grid             *SpatialGrid
-	blockInfo        *blockinfo.MapBlockInformation
-	doors            *blockinfo.MapDoorArray
-	gameLoop         *MapGameLoop
-	FieldEntry       *field.FieldEntry
-	dataStore        *DataStore
-	handler          *Handler
-	mobCatalog       *MobCatalog
-	regenGroups      map[string]*MobRegenGroup
-	luaEngine        *lua.Engine
-	loadedAIScripts  map[string]bool
-	worldBridge      *ZoneWorldBridge
-	aiTimersSec      map[int]int64
+	mu                 sync.RWMutex
+	ID                 uint16
+	MapID              string
+	Name               string
+	ShortName          string
+	Width              int
+	Height             int
+	nextObjID          uint16
+	nextDropHandle     uint16
+	players            map[uint16]*ZonePlayer
+	npcs               map[uint16]*ZoneNPC
+	mobs               map[uint16]*ZoneMonster
+	monstersSnapshot   []*ZoneMonster
+	monstersDirty      bool
+	gates              []*ZoneNPC
+	droppedItems       map[uint16]*ZoneDroppedItem
+	magicFields        []*ActiveMagicField
+	tents              map[uint16]uint16 // MapObjectID -> tentID
+	grid               *SpatialGrid
+	blockInfo          *blockinfo.MapBlockInformation
+	doors              *blockinfo.MapDoorArray
+	gameLoop           *MapGameLoop
+	FieldEntry         *field.FieldEntry
+	dataStore          *DataStore
+	handler            *Handler
+	mobCatalog         *MobCatalog
+	regenGroups        map[string]*MobRegenGroup
+	luaEngine          *lua.Engine
+	loadedAIScripts    map[string]bool
+	worldBridge        *ZoneWorldBridge
+	aiTimersSec        map[int]int64
+	FieldDropRateBonus int // FieldMap::fm_GetFieldBonus (escala /1000, ej. +200 = +20%)
 
 	// Campos de subsistemas de la Fase 15 (Instancias Lua, KQ, Guild Tournament y Bodas)
 	IsInstance         bool
@@ -278,10 +348,11 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 	zm := &ZoneMap{
 		ID:           id,
 		MapID:        mapID,
-		Name:         name,
-		ShortName:    mapID,
-		nextObjID:    1,
-		players:      make(map[uint16]*ZonePlayer),
+		Name:           name,
+		ShortName:      mapID,
+		nextObjID:      1,
+		nextDropHandle: DropItemHandleMin,
+		players:        make(map[uint16]*ZonePlayer),
 		npcs:         make(map[uint16]*ZoneNPC),
 		mobs:         make(map[uint16]*ZoneMonster),
 		droppedItems: make(map[uint16]*ZoneDroppedItem),
@@ -537,10 +608,19 @@ func (mm *MapManager) loadMapNPCs(zMap *ZoneMap) {
 		handle := zMap.nextObjID
 		zMap.nextObjID++
 
-		isGate := n.Role == "Gate" || n.Role == "IDGate" || strings.Contains(strings.ToLower(n.MobName), "gate")
+		isGate := n.Role == "Gate" || n.Role == "IDGate" || n.Role == "ModeIDGate" || n.Role == "RandomGate"
 		gateToWhere := ""
 		if isGate {
-			gateToWhere = n.RoleArg
+			if link, ok := mm.npcStore.GetLinkByArg(n.RoleArg); ok {
+				if mc := strings.TrimSpace(link.MapClient); mc != "" {
+					gateToWhere = mc
+				} else if ms := strings.TrimSpace(link.MapServer); ms != "" {
+					gateToWhere = ms
+				}
+			}
+			if gateToWhere == "" {
+				gateToWhere = n.RoleArg
+			}
 		}
 
 		zNPC := &ZoneNPC{
@@ -736,8 +816,9 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		chunk := itemsInAOI[i:end]
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD)
 		pw.WriteByte(byte(len(chunk)))
+		now := time.Now()
 		for _, di := range chunk {
-			di.WriteDropEntry(pw)
+			di.WriteDropEntryForViewer(pw, p, now)
 		}
 		_ = p.Client.SendPacket(pw)
 	}
@@ -754,11 +835,45 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 	m.NotifyPlayerMapLogin(p)
 }
 
+// DropItemHandleMin..DropItemHandleMax define el rango oficial de handles de ítems tirados en el suelo
+// verificado en Zone.exe (0x2904 = 10500) y en Fiesta.bin @ 0x0072ADD0 (rango [0x2904, 0x34BC) -> tipo 1 DropItem).
+// El cliente solo elimina un drop del DropItemManager (0xA8D0D0) al recibir PROTO_NC_MAP_LOGOUT_CMD (0x1805)
+// si el handle cae dentro de este rango.
+const (
+	DropItemHandleMin uint16 = 0x2904 // 10500
+	DropItemHandleMax uint16 = 0x34BC // 13500 (exclusivo: 10500..13499)
+)
+
+// allocDropHandleLocked asigna un handle único en [DropItemHandleMin, DropItemHandleMax) manteniendo m.mu bloqueado.
+func (m *ZoneMap) allocDropHandleLocked() uint16 {
+	if m.nextDropHandle < DropItemHandleMin || m.nextDropHandle >= DropItemHandleMax {
+		m.nextDropHandle = DropItemHandleMin
+	}
+	span := int(DropItemHandleMax - DropItemHandleMin)
+	for i := 0; i < span; i++ {
+		h := m.nextDropHandle
+		m.nextDropHandle++
+		if m.nextDropHandle >= DropItemHandleMax {
+			m.nextDropHandle = DropItemHandleMin
+		}
+		if _, exists := m.droppedItems[h]; !exists {
+			return h
+		}
+	}
+	// Fallback si los 3000 slots simultáneos estuvieran ocupados
+	h := m.nextDropHandle
+	m.nextDropHandle++
+	if m.nextDropHandle >= DropItemHandleMax {
+		m.nextDropHandle = DropItemHandleMin
+	}
+	return h
+}
+
 // SpawnDroppedItem spawns an item on the ground and broadcasts PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes) to AOI.
 func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y int32, dropMobHandle uint16, ownerCharID int) *ZoneDroppedItem {
 	m.mu.Lock()
-	handle := m.nextObjID
-	m.nextObjID++
+	handle := m.allocDropHandleLocked()
+	now := time.Now()
 	di := &ZoneDroppedItem{
 		Handle:        handle,
 		ItemID:        itemID,
@@ -767,9 +882,10 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 		X:             x,
 		Y:             y,
 		DropMobHandle: dropMobHandle,
-		Attr:          0x01,
+		Attr:          0x00,
 		OwnerCharID:   ownerCharID,
-		CreatedAt:     time.Now(),
+		AllCanLoot:    ownerCharID == 0,
+		CreatedAt:     now,
 	}
 	if m.droppedItems == nil {
 		m.droppedItems = make(map[uint16]*ZoneDroppedItem)
@@ -779,16 +895,15 @@ func (m *ZoneMap) SpawnDroppedItem(itemID uint16, lot uint32, flags int, x, y in
 
 	m.grid.AddEntity(di)
 
-	// PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes)
-	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-	di.WriteDropEntry(pw)
-	m.grid.BroadcastAOI(pw, int(x), int(y), 0)
+	// PROTO_NC_BRIEFINFO_DROPEDITEM_CMD (0x1C0A, 15 bytes) personalizado por jugador en AOI
+	m.BroadcastDropToAOI(di, now)
 
 	return di
 }
 
-// ConsumeDroppedItem removes a dropped item from the map and broadcasts PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD (0x1C0E) to AOI.
-func (m *ZoneMap) ConsumeDroppedItem(handle uint16) (*ZoneDroppedItem, bool) {
+// ConsumeDroppedItem removes a dropped item from the map and broadcasts PROTO_NC_MAP_LOGOUT_CMD (0x1805) to AOI
+// (Zone.exe ShineObjectClass::ShineDropItem::so_LogoutPacketBroadcast @ 0x00553B30).
+func (m *ZoneMap) ConsumeDroppedItem(handle uint16, excludeHandle uint16) (*ZoneDroppedItem, bool) {
 	m.mu.Lock()
 	di, ok := m.droppedItems[handle]
 	if ok {
@@ -802,33 +917,40 @@ func (m *ZoneMap) ConsumeDroppedItem(handle uint16) (*ZoneDroppedItem, bool) {
 
 	m.grid.RemoveEntity(handle)
 
-	delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+	delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
 	delPkt.WriteUint16(handle)
-	m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), 0)
+	m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), excludeHandle)
 
 	return di, true
 }
 
-// CleanupExpiredDrops libera la propiedad temporal vencida y elimina ítems del suelo cuya antigüedad supera maxAge.
+// CleanupExpiredDrops libera la propiedad temporal vencida (re-notificando Attr=0x08 en AOI)
+// y elimina ítems del suelo cuya antigüedad supera maxAge (enviando 0x1805 PROTO_NC_MAP_LOGOUT_CMD).
 func (m *ZoneMap) CleanupExpiredDrops(maxAge time.Duration) {
 	m.mu.Lock()
 	var expired []*ZoneDroppedItem
+	var unlocked []*ZoneDroppedItem
 	now := time.Now()
 	for h, di := range m.droppedItems {
-		if di.OwnerCharID != 0 && !di.OwnerExpiresAt.IsZero() && now.After(di.OwnerExpiresAt) {
-			di.OwnerCharID = 0
-			di.AllCanLoot = true
-		}
 		if now.Sub(di.CreatedAt) >= maxAge {
 			expired = append(expired, di)
 			delete(m.droppedItems, h)
+			continue
+		}
+		if di.OwnerCharID != 0 && !di.OwnerExpiresAt.IsZero() && !now.Before(di.OwnerExpiresAt) {
+			di.OwnerCharID = 0
+			di.AllCanLoot = true
+			unlocked = append(unlocked, di)
 		}
 	}
 	m.mu.Unlock()
 
+	for _, di := range unlocked {
+		m.BroadcastDropToAOI(di, now)
+	}
 	for _, di := range expired {
 		m.grid.RemoveEntity(di.Handle)
-		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+		delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGOUT_CMD)
 		delPkt.WriteUint16(di.Handle)
 		m.grid.BroadcastAOI(delPkt, int(di.X), int(di.Y), 0)
 	}
@@ -951,8 +1073,9 @@ func (m *ZoneMap) SendDroppedItems(p *ZonePlayer) {
 		chunk := items[i:end]
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_ITEMONFIELD_CMD)
 		pw.WriteByte(byte(len(chunk)))
+		now := time.Now()
 		for _, di := range chunk {
-			di.WriteDropEntry(pw)
+			di.WriteDropEntryForViewer(pw, p, now)
 		}
 		_ = p.Client.SendPacket(pw)
 	}
@@ -966,7 +1089,11 @@ func (m *ZoneMap) SendNPCs(p *ZonePlayer) {
 		npcList = append(npcList, npc)
 	}
 	m.mu.RUnlock()
+	m.SendNPCList(p, npcList)
+}
 
+// SendNPCList transmite una lista específica de NPCs/Gates usando PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 por paquete.
+func (m *ZoneMap) SendNPCList(p *ZonePlayer, npcList []*ZoneNPC) {
 	if len(npcList) == 0 || p == nil || p.Client == nil {
 		return
 	}
@@ -1107,10 +1234,15 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 
 	if crossCell {
 		// A. Nuevas entidades que entraron al rango de visión
+		// Nota: *ZoneNPC se envía con visibilidad de mapa completo en SendNPCs() al entrar al mapa
+		// y no se borra por movimiento AOI (evitando que desaparezcan íconos del minimapa).
 		enteredEnts := m.grid.GetEntitiesInCells(entered)
 		var enteredMobs []*ZoneMonster
 		for _, e := range enteredEnts {
 			if e.GetHandle() == p.MapObjectID {
+				continue
+			}
+			if _, isNPC := e.(*ZoneNPC); isNPC {
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok && p.Client != nil {
@@ -1127,7 +1259,7 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				enteredMobs = append(enteredMobs, mob)
 			} else if di, ok := e.(*ZoneDroppedItem); ok && p.Client != nil {
 				pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-				di.WriteDropEntry(pw)
+				di.WriteDropEntryForViewer(pw, p, time.Now())
 				_ = p.Client.SendPacket(pw)
 			}
 		}
@@ -1135,10 +1267,13 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 			m.SendMobs(p, enteredMobs)
 		}
 
-		// B. Entidades que salieron del rango de visión
+		// B. Entidades que salieron del rango de visión (excluir *ZoneNPC para mantenerlos en minimapa)
 		leftEnts := m.grid.GetEntitiesInCells(left)
 		for _, e := range leftEnts {
 			if e.GetHandle() == p.MapObjectID {
+				continue
+			}
+			if _, isNPC := e.(*ZoneNPC); isNPC {
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok {
@@ -1153,7 +1288,11 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 					_ = other.Client.SendPacket(delSelf)
 				}
 			} else if p.Client != nil {
-				delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+				op := protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD
+				if _, isDrop := e.(*ZoneDroppedItem); isDrop {
+					op = protocol.PROTO_NC_MAP_LOGOUT_CMD
+				}
+				delPkt := protocol.NewPacketWriter(op)
 				delPkt.WriteUint16(e.GetHandle())
 				_ = p.Client.SendPacket(delPkt)
 			}
@@ -1182,6 +1321,11 @@ func (m *ZoneMap) MovePlayer(p *ZonePlayer, oldX, oldY, newX, newY int, walk boo
 	}
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	if dx, dy := newX-srvFromX, newY-srvFromY; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
+		p.Char.TCharacterState.Rotation = p.Rotation
+	}
 	p.Char.XPos = newX
 	p.Char.YPos = newY
 
@@ -1207,6 +1351,11 @@ func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk 
 	}
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	if dx, dy := toX-srvFromX, toY-srvFromY; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
+		p.Char.TCharacterState.Rotation = p.Rotation
+	}
 	p.Char.XPos = toX
 	p.Char.YPos = toY
 
@@ -1273,6 +1422,7 @@ func (m *ZoneMap) EmoticonPlayer(p *ZonePlayer, emoticonID byte) {
 	pw.WriteUint16(p.MapObjectID)
 	pw.WriteByte(emoticonID)
 	m.grid.BroadcastAOI(pw, p.Char.XPos, p.Char.YPos, 0)
+	m.TriggerNearbyMobEmoticon(p, emoticonID)
 }
 
 // EmoticonStopPlayer transmite PROTO_NC_ACT_SOMEONEEMOTICONSTOP_CMD (0x2023) de 5 bytes a la vecindad AOI.
@@ -1302,8 +1452,8 @@ func (m *ZoneMap) NormalChatWithLinks(p *ZonePlayer, text string, color byte, li
 	pw.WriteUint16(p.MapObjectID)
 	pw.WriteByte(byte(len(text)))
 	pw.WriteByte(flag)
-	pw.WriteByte(0) // nChatFontColorID
-	pw.WriteByte(0) // nChatBalloonColorID
+	pw.WriteByte(p.Char.ChatFontColorID)    // nChatFontColorID
+	pw.WriteByte(p.Char.ChatBalloonColorID) // nChatBalloonColorID
 	pw.WriteString(text, len(text))
 	if linkCount > 0 && len(linkData) > 0 {
 		pw.WriteBytes(linkData)

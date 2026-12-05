@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
+	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -82,6 +83,7 @@ func init() {
 				return nil
 			}
 
+			oldExp := ctx.Player.Char.TCharacterState.Exp
 			ctx.Player.Char.Level = targetLv
 			ctx.Player.Char.TCharacter.Level = targetLv
 			if cs != nil {
@@ -94,28 +96,48 @@ func init() {
 			if ctx.Handler.classStore != nil {
 				if lp, ok := ctx.Handler.classStore.GetParam(JobToClassName(ctx.Player.Char.Job), int(targetLv)); ok && lp != nil {
 					ctx.Player.LevelParam = *lp
-					if cs != nil {
-						free := cs.GetFreeStatBonus(
-							ctx.Player.Char.TCharacter.Strength,
-							ctx.Player.Char.TCharacter.Intelligence,
-							ctx.Player.Char.TCharacter.Dexterity,
-							ctx.Player.Char.TCharacter.Constitute,
-							ctx.Player.Char.TCharacter.MentalPower,
-						)
-						if lp.MaxHP+free.MaxHP > 0 {
-							ctx.Player.MaxHP = lp.MaxHP + free.MaxHP
-						}
-						if lp.MaxSP+free.MaxSP > 0 {
-							ctx.Player.MaxSP = lp.MaxSP + free.MaxSP
-						}
-					}
 				}
 			}
-			ctx.Player.RecalculateEquipmentStats(ctx.Handler.itemStore)
-			ctx.Player.Char.CurHP = ctx.Player.MaxHP
-			ctx.Player.Char.CurSP = ctx.Player.MaxSP
+			ctx.Handler.recalcPlayerEquipStatsFromDB(ctx.Player)
+			ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+			ctx.Player.Char.CurHP = int(ctx.Player.EffectiveMaxHP())
+			ctx.Player.Char.CurSP = int(ctx.Player.EffectiveMaxSP())
+
+			if ctx.Handler.charRepo != nil {
+				_ = ctx.Handler.charRepo.SaveCharLevelExp(ctx.Player.Char.ID, int16(ctx.Player.Char.Level), ctx.Player.Char.TCharacterState.Exp)
+			}
 
 			if ctx.Player.Client != nil {
+				// Sincronizar curExp en cliente (Fiesta.bin [0xa8c040+0x47f]) mediante 0x240B (EXPGAIN) o 0x2411 (EXPLOST)
+				// para que la barra quede exactamente en 0% (prevExp del nivel destino) tanto al subir como al bajar.
+				newExp := ctx.Player.Char.TCharacterState.Exp
+				if newExp > oldExp {
+					rem := uint64(newExp - oldExp)
+					for rem > 0 {
+						chunk := uint32(0xFFFFFFFF)
+						if rem < uint64(chunk) {
+							chunk = uint32(rem)
+						}
+						gainPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_EXPGAIN_CMD)
+						gainPkt.WriteUint32(chunk)
+						gainPkt.WriteUint16(0xFFFF)
+						_ = ctx.Player.Client.SendPacket(gainPkt)
+						rem -= uint64(chunk)
+					}
+				} else if newExp < oldExp {
+					rem := uint64(oldExp - newExp)
+					for rem > 0 {
+						chunk := uint32(0xFFFFFFFF)
+						if rem < uint64(chunk) {
+							chunk = uint32(rem)
+						}
+						lostPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_EXPLOST_CMD)
+						lostPkt.WriteUint32(chunk)
+						_ = ctx.Player.Client.SendPacket(lostPkt)
+						rem -= uint64(chunk)
+					}
+				}
+
 				lvCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_LEVELUP_CMD)
 				lvCmd.WriteByte(ctx.Player.Char.Level)
 				lvCmd.WriteUint16(0)
@@ -123,11 +145,103 @@ func init() {
 				_ = ctx.Player.Client.SendPacket(lvCmd)
 
 				ctx.Handler.syncPlayerVitals(ctx.Player)
+				// Zone.exe @ 0x0058BD10: notificar puntos de atributo disponibles tras cambiar nivel (0x105B)
+				ctx.Handler.sendRemainStatPoints(ctx.Player)
 			}
 
 			ctx.Int1 = int(targetLv)
 			ctx.BigInt1 = ctx.Player.Char.TCharacterState.Exp
 			ctx.Reply = fmt.Sprintf("[GM] Level set: Lv.%d -> Lv.%d", curLv, targetLv)
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"setjob"}, gmCommandSpec{
+		MinArgs: 1,
+		Usage:   "&setjob <classID|acPrefix>",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			newClass, ok := ParseClassArg(ctx.Args[0])
+			if !ok {
+				return fmt.Errorf("Unknown class '%s' (use ID 1..27 or acPrefix e.g. cfig, war, gla, kni, hcle, pal, harc, sco, wmag, enc, chs, cru, sav).", ctx.Args[0])
+			}
+			oldClass := ctx.Player.Char.Job
+			if err := ctx.Handler.promotePlayerClass(ctx.Player, newClass); err != nil {
+				return err
+			}
+			ctx.Int1 = int(oldClass)
+			ctx.Int2 = int(newClass)
+			ctx.Reply = fmt.Sprintf("[GM] Class promoted: %s(%d) -> %s(%d) [RemainStatPoints=%d]",
+				JobToClassName(oldClass), oldClass, JobToClassName(newClass), newClass, ctx.Handler.calcRemainStatPoints(ctx.Player))
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"statpoints"}, gmCommandSpec{
+		MinArgs: 1,
+		Usage:   "&statpoints <num|reset>",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			arg := strings.ToLower(strings.TrimSpace(ctx.Args[0]))
+			if arg == "reset" {
+				oldSnap := snapshotPlayerParams(ctx.Player)
+				prevSpent := [5]int{
+					ctx.Player.Char.TCharacter.Strength,
+					ctx.Player.Char.TCharacter.Constitute,
+					ctx.Player.Char.TCharacter.Dexterity,
+					ctx.Player.Char.TCharacter.Intelligence,
+					ctx.Player.Char.TCharacter.MentalPower,
+				}
+				ctx.Player.BonusStatPoints = 0
+				ctx.Player.Char.TCharacter.RedistributePoint = 0
+				ctx.Player.Char.TCharacter.Strength = 0
+				ctx.Player.Char.TCharacter.Constitute = 0
+				ctx.Player.Char.TCharacter.Dexterity = 0
+				ctx.Player.Char.TCharacter.Intelligence = 0
+				ctx.Player.Char.TCharacter.MentalPower = 0
+				ctx.Player.Str = 0
+				ctx.Player.End = 0
+				ctx.Player.Dex = 0
+				ctx.Player.Int = 0
+				ctx.Player.Spr = 0
+
+				if ctx.Handler.charRepo != nil {
+					_ = ctx.Handler.charRepo.SaveCharFreeStats(ctx.Player.Char.ID, 0, 0, 0, 0, 0, 0)
+				}
+				ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+
+				// Actualizar .base de los 5 stats primarios (0x1034) y refrescar derivados + Estado Libre (0x1035)
+				for s := uint8(0); s < 5; s++ {
+					sendPlayerPrimaryBaseParam(ctx.Player, s)
+					for k := 0; k < prevSpent[s]; k++ {
+						if ctx.Player.Client != nil {
+							decAck := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_DECPOINTSUC_ACK)
+							decAck.WriteUint8(s)
+							_ = ctx.Player.Client.SendPacket(decAck)
+						}
+					}
+				}
+				sendPlayerParamDiffs(ctx.Player, oldSnap)
+				sendPlayerFreeStatParams(ctx.Player)
+				ctx.Handler.sendPlayerHPUpdate(ctx.Player)
+				ctx.Handler.sendPlayerSPUpdate(ctx.Player)
+
+				// Restablecer puntos restantes según ExpTable[level].classStatPoints[job] (calcRemainStatPoints)
+				ctx.Handler.sendRemainStatPoints(ctx.Player)
+				rem := ctx.Handler.calcRemainStatPoints(ctx.Player)
+				ctx.Int1 = int(rem)
+				ctx.Reply = fmt.Sprintf("[GM] Stat points reset to %d (%s Lv.%d).", rem, JobToClassName(ctx.Player.Char.Job), ctx.Player.Char.Level)
+				return nil
+			}
+
+			addNum, err := strconv.Atoi(arg)
+			if err != nil || addNum <= 0 {
+				return errors.New("Invalid statpoints argument. Use &statpoints <positive_num|reset>.")
+			}
+			ctx.Player.BonusStatPoints += addNum
+			ctx.Handler.sendRemainStatPoints(ctx.Player)
+			ctx.Int1 = addNum
+			ctx.Reply = fmt.Sprintf("[GM] Added +%d stat points -> Remain: %d", addNum, ctx.Handler.calcRemainStatPoints(ctx.Player))
 			return nil
 		},
 	})
@@ -220,42 +334,115 @@ func init() {
 			ctx.TargetID = itemID
 			ctx.Int1 = count
 
-			ip := "127.0.0.1"
-			if ctx.Player.Client != nil {
-				ip = ctx.Player.Client.RemoteIP()
+			if ctx.Handler.charRepo == nil {
+				return errors.New("CharacterRepository unavailable.")
 			}
-			if ctx.Handler.charRepo != nil {
-				groupNo, grpErr := ctx.Handler.charRepo.CreateGMItemRewardGroup(
-					ctx.Player.Char.Name,
-					ip,
-					fmt.Sprintf("GM makeitem %d x%d", itemID, count),
-				)
-				if grpErr != nil {
-					return fmt.Errorf("GM reward group failed: %v", grpErr)
+
+			maxLot := uint32(1)
+			if ctx.Handler.itemStore != nil {
+				if info, ok := ctx.Handler.itemStore.GetItemInfo(uint16(itemID)); ok && info != nil && info.MaxLot > 0 {
+					maxLot = info.MaxLot
 				}
-				ctx.BigInt1 = groupNo
-				ctx.ItemKey = gmItemKeySeq.Add(1)
-				if _, grantErr := ctx.Handler.charRepo.GrantGMItemReward(groupNo, ctx.Player.Char.ID, 9, itemID, ctx.ItemKey); grantErr != nil {
-					return fmt.Errorf("GM reward grant failed: %v", grantErr)
+			}
+
+			remaining := uint32(count)
+			createdCount := uint32(0)
+			var lastItem *database.Item
+			for remaining > 0 {
+				chunk := remaining
+				if chunk > maxLot {
+					chunk = maxLot
 				}
-				if count > 1 {
-					_ = ctx.Handler.charRepo.UpdateItemFlags(ctx.ItemKey, count)
-				}
-				if invItems, invErr := ctx.Handler.charRepo.GetItemsByStorage(ctx.Player.Char.ID, 9); invErr == nil && len(invItems) > 0 {
-					for _, it := range invItems {
-						if it != nil {
-							ctx.Handler.sendCellChangeFull(ctx.Player.Client, 9, it.Storage, it, 0xFFFF)
-						}
+				newIt, ok := ctx.Handler.addItemToInventory(ctx.Player, uint16(itemID), chunk, nil)
+				if !ok || newIt == nil {
+					if createdCount == 0 {
+						return errors.New("Inventory is full (no empty slot available).")
 					}
-				} else {
-					ctx.Handler.sendCellChangeFull(ctx.Player.Client, 9, 0, ctx.Handler.findItemAt(ctx.Player.Char.ID, 9, 0), 0xFFFF)
+					break
+				}
+				lastItem = newIt
+				createdCount += chunk
+				remaining -= chunk
+			}
+
+			if lastItem != nil {
+				ctx.ItemKey = lastItem.ItemKey
+			}
+			ctx.Int1 = int(createdCount)
+			if itemInx != "" {
+				ctx.Reply = fmt.Sprintf("[GM] Created item %s (%d) x%d (slot=%d, key=%d)", itemInx, itemID, createdCount, lastItem.Storage, ctx.ItemKey)
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] Created item %d x%d (slot=%d, key=%d)", itemID, createdCount, lastItem.Storage, ctx.ItemKey)
+			}
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"makeritem"}, gmCommandSpec{
+		MinArgs: 1,
+		Usage:   "&makeritem <itemID|InxName>",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Handler.itemStore == nil {
+				return errors.New("ItemStore unavailable.")
+			}
+			if ctx.Handler.charRepo == nil {
+				return errors.New("CharacterRepository unavailable.")
+			}
+
+			rawItem := strings.TrimSpace(ctx.Args[0])
+			var info *item.ItemInfo
+			if id, err := strconv.Atoi(rawItem); err == nil && id > 0 {
+				var ok bool
+				info, ok = ctx.Handler.itemStore.GetItemInfo(uint16(id))
+				if !ok || info == nil {
+					return fmt.Errorf("Item ID %d not found.", id)
+				}
+			} else {
+				var ok bool
+				info, ok = ctx.Handler.itemStore.GetItemInfoByName(rawItem)
+				if !ok || info == nil || info.ID == 0 {
+					return fmt.Errorf("Item '%s' not found.", rawItem)
 				}
 			}
-			if itemInx != "" {
-				ctx.Reply = fmt.Sprintf("[GM] Granted item %s (%d) x%d (group=%d, key=%d)", itemInx, itemID, count, ctx.BigInt1, ctx.ItemKey)
-			} else {
-				ctx.Reply = fmt.Sprintf("[GM] Granted item %d x%d (group=%d, key=%d)", itemID, count, ctx.BigInt1, ctx.ItemKey)
+
+			// Verificar que haya un slot vacío en el inventario antes de crear el ítem
+			if _, ok := ctx.Handler.findFreeInvenSlot(ctx.Player.Char.ID); !ok {
+				return errors.New("Inventory is full (no empty slot available).")
 			}
+
+			// Tirar opciones aleatorias oficiales exactas (RandomOptionCount.shn + RandomOption.shn + RandomOptionTable.json)
+			opts := ctx.Handler.RollItemRandomOptions(info.InxName)
+
+			newIt, ok := ctx.Handler.addItemToInventory(ctx.Player, info.ID, 1, opts)
+			if !ok || newIt == nil {
+				return errors.New("Failed to create item in inventory (inventory may be full).")
+			}
+
+			ctx.TargetID = int(info.ID)
+			ctx.ItemKey = newIt.ItemKey
+			ctx.Int1 = len(opts)
+
+			optNames := map[uint8]string{
+				0: "STR", 1: "END", 2: "DEX", 3: "INT", 4: "SPR",
+				5: "MinWC", 6: "MaxWC", 7: "AC", 8: "TH", 9: "TB",
+				10: "MR", 11: "MH", 12: "MB", 13: "MaxHP", 14: "MaxSP",
+			}
+			parts := make([]string, 0, len(opts))
+			for _, o := range opts {
+				name := optNames[o.Type]
+				if name == "" {
+					name = fmt.Sprintf("Opt%d", o.Type)
+				}
+				parts = append(parts, fmt.Sprintf("%s+%d", name, o.Value))
+			}
+
+			optSummary := "none"
+			if len(parts) > 0 {
+				optSummary = strings.Join(parts, ", ")
+			}
+			ctx.Reply = fmt.Sprintf("[GM] Created %s (%d) in slot %d with RandomOptions [%s] (key=%d)",
+				info.InxName, info.ID, newIt.Storage, optSummary, newIt.ItemKey)
 			return nil
 		},
 	})
@@ -337,32 +524,62 @@ func init() {
 
 	registerGMCommand([]string{"sethp"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&sethp <amount>",
+		Usage:   "&sethp <amount|0=reset>",
 		Exec: func(ctx *gmContext) error {
 			hpVal, err := strconv.Atoi(ctx.Args[0])
 			if err != nil || hpVal < 0 {
-				return errors.New("Invalid HP amount.")
+				return errors.New("Invalid MaxHP amount.")
 			}
-			ctx.Player.Char.CurHP = hpVal
-			ctx.Int1 = hpVal
+			oldSnap := snapshotPlayerParams(ctx.Player)
+			ctx.Player.GMMaxHP = hpVal
+			if hpVal > 0 {
+				ctx.Player.MaxHP = hpVal
+			} else {
+				ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+			}
+			effMaxHP := int(ctx.Player.EffectiveMaxHP())
+			if ctx.Player.Char.CurHP > effMaxHP {
+				ctx.Player.Char.CurHP = effMaxHP
+			}
+			ctx.Int1 = effMaxHP
+			sendPlayerParamDiffs(ctx.Player, oldSnap)
 			ctx.Handler.sendPlayerHPUpdate(ctx.Player)
-			ctx.Reply = fmt.Sprintf("[GM] HP set to %d", hpVal)
+			if hpVal == 0 {
+				ctx.Reply = fmt.Sprintf("[GM] MaxHP reset to %d", effMaxHP)
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] MaxHP set to %d", effMaxHP)
+			}
 			return nil
 		},
 	})
 
 	registerGMCommand([]string{"setsp"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&setsp <amount>",
+		Usage:   "&setsp <amount|0=reset>",
 		Exec: func(ctx *gmContext) error {
 			spVal, err := strconv.Atoi(ctx.Args[0])
 			if err != nil || spVal < 0 {
-				return errors.New("Invalid SP amount.")
+				return errors.New("Invalid MaxSP amount.")
 			}
-			ctx.Player.Char.CurSP = spVal
-			ctx.Int1 = spVal
+			oldSnap := snapshotPlayerParams(ctx.Player)
+			ctx.Player.GMMaxSP = spVal
+			if spVal > 0 {
+				ctx.Player.MaxSP = spVal
+			} else {
+				ctx.Player.RecalculateBaseVitals(ctx.Handler.dataStore)
+			}
+			effMaxSP := int(ctx.Player.EffectiveMaxSP())
+			if ctx.Player.Char.CurSP > effMaxSP {
+				ctx.Player.Char.CurSP = effMaxSP
+			}
+			ctx.Int1 = effMaxSP
+			sendPlayerParamDiffs(ctx.Player, oldSnap)
 			ctx.Handler.sendPlayerSPUpdate(ctx.Player)
-			ctx.Reply = fmt.Sprintf("[GM] SP set to %d", spVal)
+			if spVal == 0 {
+				ctx.Reply = fmt.Sprintf("[GM] MaxSP reset to %d", effMaxSP)
+			} else {
+				ctx.Reply = fmt.Sprintf("[GM] MaxSP set to %d", effMaxSP)
+			}
 			return nil
 		},
 	})
@@ -370,10 +587,8 @@ func init() {
 	registerGMCommand([]string{"fullpoint"}, gmCommandSpec{
 		Usage: "&fullpoint",
 		Exec: func(ctx *gmContext) error {
-			ctx.Player.Char.CurHP = ctx.Player.MaxHP
-			ctx.Player.Char.CurSP = ctx.Player.MaxSP
-			ctx.Handler.sendPlayerHPUpdate(ctx.Player)
-			ctx.Handler.sendPlayerSPUpdate(ctx.Player)
+			ctx.Player.Char.CurHP = int(ctx.Player.EffectiveMaxHP())
+			ctx.Player.Char.CurSP = int(ctx.Player.EffectiveMaxSP())
 			ctx.Handler.syncPlayerVitals(ctx.Player)
 			ctx.Reply = "[GM] Full HP/SP restored."
 			return nil
@@ -479,7 +694,10 @@ func init() {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
 			}
-			ctx.Reply = fmt.Sprintf("[GM] Map=%s X=%d Y=%d AdminLv=%d", ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, ctx.Player.Char.AdminLevel)
+			deg := (int(ctx.Player.Rotation) * 2) % 360
+			cardinals := [8]string{"E", "NE", "N", "NW", "W", "SW", "S", "SE"}
+			card := cardinals[((deg+22)/45)%8]
+			ctx.Reply = fmt.Sprintf("[GM] Map=%s X=%d Y=%d Dir=%d° (%s)", ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, deg, card)
 			return nil
 		},
 	})
@@ -539,19 +757,19 @@ func (h *Handler) sendPlayerSPUpdate(player *ZonePlayer) {
 	_ = player.Client.SendPacket(spCmd)
 }
 
-// syncPlayerVitals actualiza primero los techos MaxHP/MaxSP (índices 32 y 33 de CHAR_PARAMETER_DATA)
-// y luego rellena las barras actuales de HP y SP con orden incremental.
+// syncPlayerVitals actualiza primero los techos MaxHP/MaxSP vía PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035)
+// (Fiesta.bin 0x00499810 -> sub_662de0 + refresco UI en 0x00597490) y luego las barras actuales de HP y SP.
 func (h *Handler) syncPlayerVitals(player *ZonePlayer) {
 	if player == nil || player.Client == nil || player.Char == nil {
 		return
 	}
 
-	pkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_BASEPARAMCHANGE_CMD)
+	pkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD)
 	pkt.WriteByte(2)
 	pkt.WriteByte(0x10) // MaxHP
-	pkt.WriteUint32(uint32(player.MaxHP))
+	pkt.WriteUint32(player.EffectiveMaxHP())
 	pkt.WriteByte(0x11) // MaxSP
-	pkt.WriteUint32(uint32(player.MaxSP))
+	pkt.WriteUint32(player.EffectiveMaxSP())
 	_ = player.Client.SendPacket(pkt)
 
 	h.sendPlayerHPUpdate(player)
