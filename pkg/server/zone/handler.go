@@ -3975,12 +3975,14 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 
 	usedItemID := srcItem.ItemID
 	usedItemName := ""
+	var usedItemInfo *item.ItemInfo
 	if h.itemStore != nil {
 		info, ok := h.itemStore.GetItemInfo(usedItemID)
 		if !ok || info == nil {
 			sendUseErr(0x0703, usedItemID)
 			return
 		}
+		usedItemInfo = info
 		usedItemName = info.InxName
 		// 0x00541960..0x0054197F: DemandLv > Level -> 0x0708
 		if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
@@ -4047,14 +4049,11 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 					h.removePlayerAbStatesBySubState(player, 0x21)
 				case 3: // 0x0059C95C: smo_CureCurse(0x22, val)
 					h.removePlayerAbStatesBySubState(player, 0x22)
-				case 4: // 0x0059C968: AbState apply (as_FromIndex)
+				case 4: // 0x0059C968: AbState apply (as_FromIndex) con duración oficial de AbState.shn
 					if eff.UseAbstateIndex > 0 {
-						player.AddAbState(&ActiveAbState{
-							ID:        uint16(eff.UseAbstateIndex),
-							Level:     1,
-							Duration:  60 * time.Second,
-							ExpiresAt: time.Now().Add(60 * time.Second),
-						})
+						abID := uint16(eff.UseAbstateIndex)
+						abName, abDur := h.resolveAbStateDuration(abID)
+						h.applyOneAbStateToPlayer(player, abID, abName, 1, abDur, true, nil)
 					}
 				case 7: // 0x0059C860..0x0059C88E: Full HP & SP (push 0x1869F = 99999)
 					player.Char.CurHP = player.MaxHP
@@ -4071,6 +4070,15 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 			applyEff(eff.UseEffectB, eff.UseValueB)
 			applyEff(eff.UseEffectC, eff.UseValueC)
 		}
+	}
+
+	// Subclases UseEffect::UseItem* (StatClear, SkillErase, AmountHP/MP, StateItem, ChargedBuff, SkillScroll, HorseFood)
+	specHP, specSP, specWarpMap, specWarpX, specWarpY := h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
+	if specHP {
+		hpChanged = true
+	}
+	if specSP {
+		spChanged = true
 	}
 
 	if hpChanged {
@@ -4115,8 +4123,10 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	compCmd.WriteUint16(usedItemID)
 	_ = client.SendPacket(compCmd)
 
-	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0): si el ítem está en RecallCoord.json, teletransportar al destino oficial
-	if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
+	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0) o UseSilverWings/MemoryFeather
+	if specWarpMap != "" {
+		h.WarpPlayer(player, specWarpMap, specWarpX, specWarpY, 0)
+	} else if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
 		if rc, ok := h.dataStore.MiscStore.GetRecallCoord(usedItemName); ok && rc != nil && rc.MapName != "" {
 			h.WarpPlayer(player, rc.MapName, rc.X, rc.Y, 0)
 		}
