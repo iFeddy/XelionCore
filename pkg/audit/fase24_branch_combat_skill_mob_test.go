@@ -113,7 +113,7 @@ func TestFase24_CombatMathAndAutonomousTimersParity(t *testing.T) {
 	}
 	ownerDrop.CreatedAt = time.Now().Add(-3 * time.Minute)
 	zm.CleanupExpiredDrops(2 * time.Minute)
-	if _, ok := zm.ConsumeDroppedItem(ownerDrop.Handle); ok {
+	if _, ok := zm.ConsumeDroppedItem(ownerDrop.Handle, 0); ok {
 		t.Fatalf("Drop con antigüedad > maxAge debía eliminarse del mapa")
 	}
 

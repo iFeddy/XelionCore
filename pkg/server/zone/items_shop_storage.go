@@ -477,7 +477,12 @@ func (h *Handler) handleItemRepurchaseReq(client *network.Client, pkt *protocol.
 		for _, n := range player.CurrentMap.GetAllNPCs() {
 			if n != nil && n.MobID == player.OpenNPCMobID {
 				role := strings.TrimSpace(n.Role)
-				if role != "" && !strings.EqualFold(role, "Item") && !strings.EqualFold(role, "Weapon") {
+				roleArg := strings.TrimSpace(n.RoleArg)
+				checkVal := roleArg
+				if checkVal == "" || checkVal == "-" {
+					checkVal = role
+				}
+				if checkVal != "" && !strings.EqualFold(checkVal, "Item") && !strings.EqualFold(checkVal, "Weapon") {
 					sendAck(errItemRepurchaseBadMerchant)
 					return
 				}
