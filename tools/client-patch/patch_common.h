@@ -19,9 +19,39 @@ BOOL XelionPatchCall32(uintptr_t callAddr, void* newTarget);
 // Writes raw bytes to an address in the process image (handling VirtualProtect + ICache flush).
 BOOL XelionPatchBytes(uintptr_t targetAddr, const void* data, size_t len);
 
+// Shared helpers exported by patch_vanity.c (AstraClient UI & Zone network)
+void  XelionSetWidgetVisible(void* w, int visible);
+void  XelionSetWidgetDrawOnly(void* w, int visible);
+void  XelionSetEquipSlotVisible(void* w, int visible);
+void  XelionSetRefCountedItem(void** slotPtr, void* newObj);
+void  XelionSendZonePacket(void* gameMgr, uint16_t opcode, const void* payload, uint32_t len);
+void  XelionSendItemReloc(void* gameMgr, uint16_t fromLoc, uint16_t toLoc);
+void* XelionGetInvWin(void);
+void* XelionGetGameMgr(void);
+
 // Module entrypoints (add new patch_*.c modules here)
 void PatchBeautyShop_Install(void);
 void PatchFont_Install(void);
 void PatchVanity_Install(void);
+void PatchVoidStorage_Install(void);
+void PatchMailbox_Install(void);
+
+// Shared InventoryWin / ItemMgr callbacks invoked by patch_vanity.c
+void PatchVoidStorage_OnInvCreate(void* invWin, void* chrInvNif, int frameBaseX, int frameBaseY);
+void PatchVoidStorage_OnRefreshEquipPanel(void* invWin);
+int  PatchVoidStorage_OnCommand(void* invWin, uint32_t cmdId);
+int  PatchVoidStorage_OnSlotUpdate(void* slotWidget);
+int  PatchVoidStorage_OnSlotDblClick(void* invWin, int slotId);
+int  PatchVoidStorage_OnSlotClick(void* invWin, int slotId);
+int  PatchVoidStorage_OnLoadClientItems(const uint8_t* pkt);
+void PatchVoidStorage_OnClearAll(void);
+
+void PatchMailbox_OnInvCreate(void* invWin, void* chrInvNif, int frameBaseX, int frameBaseY);
+void PatchMailbox_OnRefreshEquipPanel(void* invWin);
+int  PatchMailbox_OnCommand(void* invWin, uint32_t cmdId);
+int  PatchMailbox_OnSlotUpdate(void* slotWidget);
+int  PatchMailbox_OnSlotDblClick(void* invWin, int slotId);
+int  PatchMailbox_OnSlotClick(void* invWin, int slotId);
+void PatchMailbox_OnClearAll(void);
 
 #endif // XELION_PATCH_COMMON_H

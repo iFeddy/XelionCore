@@ -278,6 +278,20 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleItemPick(client, pkt)
 	case protocol.PROTO_NC_ITEM_AUTO_ARRANGE_INVEN_REQ:
 		h.handleAutoArrangeInven(client, pkt)
+	case protocol.PROTO_NC_MAIL_OPEN_REQ:
+		h.handleMailOpenReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_LIST_REQ:
+		h.handleMailListReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_TAB_REQ:
+		h.handleMailTabReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_READ_REQ:
+		h.handleMailReadReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_SEND_REQ:
+		h.handleMailSendReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_CLAIM_REQ:
+		h.handleMailClaimReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_DELETE_REQ:
+		h.handleMailDeleteReq(client, pkt)
 	case protocol.PROTO_NC_TRADE_PROPOSE_REQ:
 		h.handleTradeProposeReq(client, pkt)
 	case protocol.PROTO_NC_TRADE_PROPOSE_ASKNO_ACK:
@@ -1106,15 +1120,34 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	}
 
 	sendItemBox := func(box uint8, items []*database.Item, sendIfEmpty bool) {
-		if len(items) == 0 && !sendIfEmpty {
+		if len(items) == 0 {
+			if !sendIfEmpty {
+				return
+			}
+			itemPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_ITEM_CMD)
+			itemPkt.WriteByte(0)   // numofitem = 0
+			itemPkt.WriteByte(box) // box
+			itemPkt.WriteByte(1)   // flag = 1
+			_ = p.Client.SendPacket(itemPkt)
 			return
 		}
-		itemPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_ITEM_CMD)
-		if len(items) > 0 {
-			itemPkt.WriteByte(byte(len(items))) // numofitem
+		// Chunk en bloques <= 144 para que numofitem (uint8) nunca desborde (ej. Box 18 hasta 288 slots).
+		const maxPerPkt = 144
+		for start := 0; start < len(items); start += maxPerPkt {
+			end := start + maxPerPkt
+			if end > len(items) {
+				end = len(items)
+			}
+			chunk := items[start:end]
+			itemPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_ITEM_CMD)
+			itemPkt.WriteByte(byte(len(chunk))) // numofitem
 			itemPkt.WriteByte(box)              // box
-			itemPkt.WriteByte(1)                // flag = 1
-			for _, it := range items {
+			flag := byte(1)
+			if end < len(items) {
+				flag = 0
+			}
+			itemPkt.WriteByte(flag)
+			for _, it := range chunk {
 				loc := (uint16(box) << 10) | (uint16(it.Storage) & 0x03FF)
 				attrBuf := h.buildItemAttrFromDB(it)
 				dataSize := byte(2 + 2 + len(attrBuf))
@@ -1123,12 +1156,8 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 				itemPkt.WriteUint16(it.ItemID) // ItemID
 				itemPkt.WriteBytes(attrBuf)    // attr: dynamic payload emulating iac_fill2buffer
 			}
-		} else {
-			itemPkt.WriteByte(0)   // numofitem = 0
-			itemPkt.WriteByte(box) // box = 15 (ActionItem)
-			itemPkt.WriteByte(1)   // flag = 1
+			_ = p.Client.SendPacket(itemPkt)
 		}
-		_ = p.Client.SendPacket(itemPkt)
 	}
 
 	// 11. 0x1047 (Box 8: Equip) - Solo si len > 0 (ordenado ascendente: clásicos 0..29 antes de Vanity 30..44)
@@ -1142,6 +1171,8 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	sendItemBox(12, itemsByBox[12], false)
 	// 14. 0x1047 (Box 15: ActionItem) - Siempre (incluso vacío)
 	sendItemBox(15, itemsByBox[15], true)
+	// 14b. 0x1047 (Box 18: Void Storage / CSInvent) - Solo si len > 0
+	sendItemBox(18, itemsByBox[18], false)
 
 	// 15. 0x1049 - PROTO_NC_CHAR_CLIENT_CHARTITLE_CMD (Siempre, wire len = 8, payload = 6)
 	var unlockedTitles []*database.CharacterTitleData
@@ -2929,6 +2960,8 @@ func bagMaxSlots(box uint8) int16 {
 		return 576 // 16 páginas * 36 slots (so_accountstoragefill 0x44C530)
 	case 4:
 		return 144
+	case 18:
+		return 288 // Void Storage / Extra CS Inventory (2 tabs * 144 slots)
 	case 0, 2, 3, 13, 14, 15, 16:
 		return 256
 	default:
@@ -2938,7 +2971,7 @@ func bagMaxSlots(box uint8) int16 {
 
 func isRelocFromBox(box uint8) bool {
 	switch box {
-	case 0, 2, 3, 4, 6, 9, 13, 14, 15, 16:
+	case 0, 2, 3, 4, 6, 9, 13, 14, 15, 16, 18:
 		return true
 	default:
 		return false
@@ -2947,7 +2980,7 @@ func isRelocFromBox(box uint8) bool {
 
 func isRelocToBox(box uint8) bool {
 	switch box {
-	case 0, 3, 6, 9, 13, 14, 16:
+	case 0, 3, 6, 9, 13, 14, 16, 18:
 		return true
 	default:
 		return false
@@ -2956,7 +2989,7 @@ func isRelocToBox(box uint8) bool {
 
 func isSplitFromBox(box uint8) bool {
 	switch box {
-	case 0, 4, 6, 9:
+	case 0, 4, 6, 9, 18:
 		return true
 	default:
 		return false
@@ -2965,7 +2998,7 @@ func isSplitFromBox(box uint8) bool {
 
 func isSplitToBox(box uint8) bool {
 	switch box {
-	case 0, 6, 9:
+	case 0, 6, 9, 18:
 		return true
 	default:
 		return false

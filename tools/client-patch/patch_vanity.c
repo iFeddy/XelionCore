@@ -218,6 +218,46 @@ static void SetRefCountedItem(void** dst, void* newObj) {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Shared helpers exported to patch_voidstorage.c and patch_mailbox.c
+// -----------------------------------------------------------------------------
+void XelionSetWidgetVisible(void* w, int visible) { SetWidgetVisible(w, visible); }
+void XelionSetWidgetDrawOnly(void* w, int visible) { SetWidgetDrawOnly(w, visible); }
+void XelionSetEquipSlotVisible(void* w, int visible) { SetEquipSlotVisible(w, visible); }
+void XelionSetRefCountedItem(void** slotPtr, void* newObj) { SetRefCountedItem(slotPtr, newObj); }
+void* XelionGetInvWin(void) { return g_InvWin; }
+void* XelionGetGameMgr(void) {
+    if (!g_InvWin) return NULL;
+    return *(void**)((char*)g_InvWin + 0x128);
+}
+
+void XelionSendZonePacket(void* gameMgr, uint16_t opcode, const void* payload, uint32_t len) {
+    if (!gameMgr) gameMgr = XelionGetGameMgr();
+    if (!gameMgr) return;
+    void* zoneSock = *(void**)((char*)gameMgr + 0x908);
+    if (!zoneSock) return;
+    typedef void (__thiscall *fn_SockWrite_t)(void* sock, const void* buf, uint32_t len);
+    const fn_SockWrite_t fnAppend = (fn_SockWrite_t)0x008c79d0;
+    const fn_SockWrite_t fnFlush  = (fn_SockWrite_t)0x008c7a40;
+    uint16_t op = opcode;
+    if (payload && len > 0) {
+        fnAppend(zoneSock, &op, 2);
+        fnFlush(zoneSock, payload, len);
+    } else {
+        fnFlush(zoneSock, &op, 2);
+    }
+}
+
+void XelionSendItemReloc(void* gameMgr, uint16_t fromLoc, uint16_t toLoc) {
+    if (!gameMgr) gameMgr = XelionGetGameMgr();
+    if (!gameMgr) return;
+    typedef void (__thiscall *fn_SendItemReloc_t)(void* mgr, const uint16_t* fromP, const uint16_t* toP);
+    const fn_SendItemReloc_t fnReloc = (fn_SendItemReloc_t)0x0049e8a0;
+    uint16_t f = fromLoc;
+    uint16_t t = toLoc;
+    fnReloc(gameMgr, &f, &t);
+}
+
 static void ApplyVanityVisibility(void* invWin) {
     if (!invWin) return;
 
@@ -488,6 +528,8 @@ static void __thiscall Hook_InventoryWin_CreateTail(void* invWin, int tabIdx) {
             }
 
             ApplyVanityVisibility(invWin);
+            PatchVoidStorage_OnInvCreate(invWin, nifPtr, g_FrameBaseX, g_FrameBaseY);
+            PatchMailbox_OnInvCreate(invWin, nifPtr, g_FrameBaseX, g_FrameBaseY);
         }
     }
 
@@ -501,6 +543,8 @@ static void __thiscall Hook_InventoryWin_CreateTail(void* invWin, int tabIdx) {
 static void __thiscall Hook_RefreshEquipPanel(void* invWin) {
     g_OrigRefreshEquipPanel(invWin);
     ApplyVanityVisibility(invWin);
+    PatchVoidStorage_OnRefreshEquipPanel(invWin);
+    PatchMailbox_OnRefreshEquipPanel(invWin);
 }
 
 // -----------------------------------------------------------------------------
@@ -551,6 +595,14 @@ static void __thiscall Hook_SlotUpdate(void* slotW, float dt) {
         g_SlotBaseUpdate(slotW, dt);
         return;
     }
+    if (PatchVoidStorage_OnSlotUpdate(slotW)) {
+        g_SlotBaseUpdate(slotW, dt);
+        return;
+    }
+    if (PatchMailbox_OnSlotUpdate(slotW)) {
+        g_SlotBaseUpdate(slotW, dt);
+        return;
+    }
     g_OrigSlotUpdate(slotW, dt);
 }
 
@@ -573,6 +625,10 @@ static void __thiscall Hook_ItemMgr_SetEquipItem(void* itemMgr, void* itemObj, i
 // Filter slots 30..44 cleanly into g_MyVanityItemObjs and forward 0..29 to orig.
 // -----------------------------------------------------------------------------
 static int __thiscall Hook_LoadClientItems(void* itemMgr, const uint8_t* pkt, const uint8_t* pkt2) {
+    if (pkt && pkt[1] == 18) {
+        int consumed = PatchVoidStorage_OnLoadClientItems(pkt);
+        if (consumed > 0) return consumed;
+    }
     if (pkt && pkt[1] == 8) {
         uint8_t count = pkt[0];
         uint8_t flag  = pkt[2];
@@ -636,6 +692,8 @@ static void __thiscall Hook_ItemMgr_ClearAll(void* itemMgr) {
     for (int i = 0; i < VANITY_SLOT_COUNT; i++) {
         SetRefCountedItem(&g_MyVanityItemObjs[i], NULL);
     }
+    PatchVoidStorage_OnClearAll();
+    PatchMailbox_OnClearAll();
     g_ItemMgrClearAll(itemMgr);
 }
 
@@ -648,6 +706,8 @@ static void __thiscall Hook_OnCommand(void* invWin, uint32_t cmdId, uint32_t par
         ApplyVanityVisibility(invWin);
         return;
     }
+    if (PatchVoidStorage_OnCommand(invWin, cmdId)) return;
+    if (PatchMailbox_OnCommand(invWin, cmdId)) return;
     g_OrigOnCommand(invWin, cmdId, param);
 }
 
@@ -655,6 +715,8 @@ static void __thiscall Hook_OnCommand(void* invWin, uint32_t cmdId, uint32_t par
 // Hook 6: InventoryWin::OnEquipDblClick (0x005171d0)
 // -----------------------------------------------------------------------------
 static void __thiscall Hook_OnEquipDblClick(void* invWin, int equipSlot) {
+    if (PatchVoidStorage_OnSlotDblClick(invWin, equipSlot)) return;
+    if (PatchMailbox_OnSlotDblClick(invWin, equipSlot)) return;
     if (equipSlot >= VANITY_SLOT_MIN && equipSlot <= VANITY_SLOT_MAX) {
         void* localPlayer = *(void**)0x00a8bcc4;
         if (!localPlayer || *((uint8_t*)localPlayer + 0x780) == 5) {
@@ -688,6 +750,8 @@ static void __thiscall Hook_OnEquipDblClick(void* invWin, int equipSlot) {
 // Supports native Drag-and-Drop out of slots 30..44 (0x00518e24..0x00518e71).
 // -----------------------------------------------------------------------------
 static void __thiscall Hook_OnEquipClick(void* invWin, int equipSlot) {
+    if (PatchVoidStorage_OnSlotClick(invWin, equipSlot)) return;
+    if (PatchMailbox_OnSlotClick(invWin, equipSlot)) return;
     if (equipSlot >= VANITY_SLOT_MIN && equipSlot <= VANITY_SLOT_MAX) {
         void* w = g_MyVanityWidgets[equipSlot - VANITY_SLOT_MIN];
         if (!w) return;
