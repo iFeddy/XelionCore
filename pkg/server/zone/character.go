@@ -32,9 +32,109 @@ const (
 	Slot_Boots         byte = 21
 	Slot_CostumeBoots  byte = 22
 	Slot_Earings       byte = 23
+	Slot_Mask          byte = 24
+	Slot_Minimon1      byte = 25
 	Slot_Glasses       byte = 26
-	Slot_Pet           byte = 28
+	Slot_Hat           byte = 27
+	Slot_Pet           byte = 28 // Minimon2
+	Slot_AccShield     byte = 29
+	Slot_CosEffect     byte = 17
+
+	// 10.7.2 Omamori talisman & Vanity / Permanent Costume overlay slots (Box 8, 30..44)
+	Slot_Omamori        byte = 30
+	Slot_VanityHat      byte = 31 // mirrors 27 (Hat)
+	Slot_VanityGlasses  byte = 32 // mirrors 26 (Glasses)
+	Slot_VanityMask     byte = 33 // mirrors 24 (Mask)
+	Slot_VanityBack     byte = 34 // mirrors 9  (Wing/Back)
+	Slot_VanityArmor    byte = 35 // mirrors 8  (CostumeArmor)
+	Slot_VanityPants    byte = 36 // mirrors 20 (CostumePants)
+	Slot_VanityBoots    byte = 37 // mirrors 22 (CostumeBoots)
+	Slot_VanityMinimon1 byte = 38 // mirrors 25 (Minimon1)
+	Slot_VanityTail     byte = 39 // mirrors 18 (Tail)
+	Slot_VanityMinimon2 byte = 40 // mirrors 28 (Minimon2)
+	Slot_VanityEffect   byte = 41 // mirrors 17 (CosEffect)
+	Slot_VanityBow      byte = 42 // mirrors 11 (CostumeShield / CosBow)
+	Slot_VanityWeapon   byte = 43 // mirrors 13 (CostumeWeapon)
+	Slot_VanityShield   byte = 44 // mirrors 29 (AccShield)
 )
+
+// IsVanitySlot indica si el slot de equipamiento (Box 8) corresponde a la capa visual Vanity (31..44).
+func IsVanitySlot(slot byte) bool {
+	return slot >= Slot_VanityHat && slot <= Slot_VanityShield
+}
+
+// VanityToClassicSlot retorna el slot clásico espejo de un slot Vanity (31..44), o 0 si no aplica.
+// Mapeo verificado 1:1 en .rdata de fiesta-10.7.2/Fiesta.exe (0x00B3D8F0..0x00B3D910, 0x006337B3..0x006337C5).
+func VanityToClassicSlot(slot byte) byte {
+	switch slot {
+	case Slot_VanityHat:
+		return Slot_Hat
+	case Slot_VanityGlasses:
+		return Slot_Glasses
+	case Slot_VanityMask:
+		return Slot_Mask
+	case Slot_VanityBack:
+		return Slot_Wing
+	case Slot_VanityArmor:
+		return Slot_CostumeArmor
+	case Slot_VanityPants:
+		return Slot_CostumePants
+	case Slot_VanityBoots:
+		return Slot_CostumeBoots
+	case Slot_VanityMinimon1:
+		return Slot_Minimon1
+	case Slot_VanityTail:
+		return Slot_Tail
+	case Slot_VanityMinimon2:
+		return Slot_Pet
+	case Slot_VanityEffect:
+		return Slot_CosEffect
+	case Slot_VanityBow:
+		return Slot_CostumeShield
+	case Slot_VanityWeapon:
+		return Slot_CostumeWeapon
+	case Slot_VanityShield:
+		return Slot_AccShield
+	default:
+		return 0
+	}
+}
+
+// ClassicToVanitySlot retorna el slot Vanity espejo de un slot de costume clásico, o 0 si no aplica.
+func ClassicToVanitySlot(slot byte) byte {
+	switch slot {
+	case Slot_Hat:
+		return Slot_VanityHat
+	case Slot_Glasses:
+		return Slot_VanityGlasses
+	case Slot_Mask:
+		return Slot_VanityMask
+	case Slot_Wing:
+		return Slot_VanityBack
+	case Slot_CostumeArmor:
+		return Slot_VanityArmor
+	case Slot_CostumePants:
+		return Slot_VanityPants
+	case Slot_CostumeBoots:
+		return Slot_VanityBoots
+	case Slot_Minimon1:
+		return Slot_VanityMinimon1
+	case Slot_Tail:
+		return Slot_VanityTail
+	case Slot_Pet:
+		return Slot_VanityMinimon2
+	case Slot_CosEffect:
+		return Slot_VanityEffect
+	case Slot_CostumeShield:
+		return Slot_VanityBow
+	case Slot_CostumeWeapon:
+		return Slot_VanityWeapon
+	case Slot_AccShield:
+		return Slot_VanityShield
+	default:
+		return 0
+	}
+}
 
 // JobToClassName mapea el ID oficial de las 27 clases del juego a su definición en data/World/ClassParam/.
 func JobToClassName(job byte) string {
@@ -968,6 +1068,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			if eq == nil || eq.ItemID == 0 || eq.ItemID == 0xFFFF {
 				continue
 			}
+			// Los slots Vanity (31..44) son puramente cosméticos (no otorgan stats);
+			// el slot 30 (Omamori / Talismán) sí aplica sus atributos normalmente.
+			if IsVanitySlot(byte(eq.Storage)) {
+				continue
+			}
 			info, ok := itemStore.GetItemInfo(eq.ItemID)
 			if ok && info != nil {
 				p.EquipMinWC += info.MinWC
@@ -1004,7 +1109,7 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	}
 
 	for slot, itemID := range p.Char.Equips {
-		if itemID == 0 || itemID == 0xFFFF {
+		if itemID == 0 || itemID == 0xFFFF || IsVanitySlot(slot) {
 			continue
 		}
 		if info, ok := itemStore.GetItemInfo(itemID); ok && info != nil {
@@ -1042,29 +1147,51 @@ func (p *ZonePlayer) WriteLook(pw *protocol.PacketWriter) {
 	pw.WriteByte(p.Char.Face)
 }
 
+// getEffectiveVisualEquip retorna el ItemID visible para un slot clásico de costume,
+// dando prioridad al slot Vanity (31..44) si el jugador tiene uno equipado.
+func (p *ZonePlayer) getEffectiveVisualEquip(classicSlot byte, fallbackSlots ...byte) uint16 {
+	if p == nil || p.Char == nil {
+		return 0
+	}
+	if vanitySlot := ClassicToVanitySlot(classicSlot); vanitySlot != 0 {
+		if id := p.Char.GetEquip(vanitySlot); id != 0 && id != 0xFFFF {
+			return id
+		}
+	}
+	if id := p.Char.GetEquip(classicSlot); id != 0 && id != 0xFFFF {
+		return id
+	}
+	for _, fb := range fallbackSlots {
+		if id := p.Char.GetEquip(fb); id != 0 && id != 0xFFFF {
+			return id
+		}
+	}
+	return 0
+}
+
 // WriteEquipment serializa el equipamiento según PROTO_EQUIPMENT (43 bytes oficiales en PDB).
 // Empaqueta los niveles de mejora (0..15) de las 5 partes visuales en 3 bytes contiguos.
 func (p *ZonePlayer) WriteEquipment(pw *protocol.PacketWriter) {
-	pw.WriteUint16(p.Char.GetEquip(Slot_Helm))          // Equ_Head
-	pw.WriteUint16(0)                                   // Equ_Mouth
-	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon))        // Equ_RightHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_Armor))         // Equ_Body
-	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon2))       // Equ_LeftHand (Shield/Dual)
-	pw.WriteUint16(p.Char.GetEquip(Slot_Pants))         // Equ_Pant
-	pw.WriteUint16(p.Char.GetEquip(Slot_Boots))         // Equ_Boot
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeBoots))  // Equ_AccBoot
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumePants))  // Equ_AccPant
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeArmor))  // Equ_AccBody
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeHelm))   // Equ_AccHeadA
-	pw.WriteUint16(0)                                   // Equ_MiniMon_R
-	pw.WriteUint16(p.Char.GetEquip(Slot_Glasses))       // Equ_Eye
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeShield)) // Equ_AccLeftHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeWeapon)) // Equ_AccRightHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_Wing))          // Equ_AccBack
-	pw.WriteUint16(0)                                   // Equ_CosEff
-	pw.WriteUint16(p.Char.GetEquip(Slot_Tail))          // Equ_AccHip
-	pw.WriteUint16(p.Char.GetEquip(Slot_Pet))           // Equ_Minimon
-	pw.WriteUint16(0)                                   // Equ_AccShield
+	pw.WriteUint16(p.Char.GetEquip(Slot_Helm))                                      // Equ_Head
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Mask))                            // Equ_Mouth
+	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon))                                    // Equ_RightHand
+	pw.WriteUint16(p.Char.GetEquip(Slot_Armor))                                     // Equ_Body
+	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon2))                                   // Equ_LeftHand (Shield/Dual)
+	pw.WriteUint16(p.Char.GetEquip(Slot_Pants))                                     // Equ_Pant
+	pw.WriteUint16(p.Char.GetEquip(Slot_Boots))                                     // Equ_Boot
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeBoots))                    // Equ_AccBoot
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumePants))                    // Equ_AccPant
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeArmor))                    // Equ_AccBody
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Hat, Slot_CostumeHelm))           // Equ_AccHeadA
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Pet))                             // Equ_MiniMon_R (slot 28 / Vanity 40)
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Glasses))                         // Equ_Eye
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeShield))                   // Equ_AccLeftHand
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeWeapon))                   // Equ_AccRightHand
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Wing))                            // Equ_AccBack
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CosEffect))                       // Equ_CosEff
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Tail))                            // Equ_AccHip
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Minimon1))                        // Equ_Minimon (slot 25 / Vanity 38)
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_AccShield))                       // Equ_AccShield
 
 	// Serialización exacta de los 3 bytes de upgrade visual de Zone.pdb
 	var rh, lh, body, pants, boots byte

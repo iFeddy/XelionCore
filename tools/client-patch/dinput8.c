@@ -37,6 +37,7 @@ HRESULT WINAPI Proxy_DirectInput8Create(
 static void InstallAllPatches(void) {
     PatchBeautyShop_Install();
     PatchFont_Install();
+    PatchVanity_Install();
     // Register future patch_*.c modules here:
     // PatchCamera_Install();
     // PatchUI_Install();

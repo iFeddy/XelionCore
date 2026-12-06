@@ -1131,7 +1131,10 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 		_ = p.Client.SendPacket(itemPkt)
 	}
 
-	// 11. 0x1047 (Box 8: Equip) - Solo si len > 0
+	// 11. 0x1047 (Box 8: Equip) - Solo si len > 0 (ordenado ascendente: clásicos 0..29 antes de Vanity 30..44)
+	sort.Slice(itemsByBox[8], func(i, j int) bool {
+		return itemsByBox[8][i].Storage < itemsByBox[8][j].Storage
+	})
 	sendItemBox(8, itemsByBox[8], false)
 	// 12. 0x1047 (Box 9: Inven) - Solo si len > 0
 	sendItemBox(9, itemsByBox[9], false)
@@ -2822,43 +2825,81 @@ func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
 //   - Slot 12 (Weapon):        PROTO_NC_BRIEFINFO_CHANGEWEAPON_CMD (0x1C05, 9B)  [0x0063F820]
 //   - Slot 11 (CostumeShield): PROTO_NC_BRIEFINFO_CHANGEDECORATE_CMD (0x1C02, 5B) [0x0063F910]
 //   - Otros slots:             PROTO_NC_BRIEFINFO_CHANGEUPGRADE_CMD (0x1C03, 6B)  [0x0063F8D0]
+// Respeta prioridad visual Vanity (31..44) sobre el slot clásico espejo; el slot 30 (Omamori) no tiene malla 3D.
 func (h *Handler) broadcastEquipAppearance(player *ZonePlayer, equipSlot byte, itemID uint16, upgrade byte) {
 	if player == nil || player.CurrentMap == nil {
 		return
 	}
-	if equipSlot == slotWeapon {
+	if equipSlot == Slot_Omamori {
+		return
+	}
+	wireSlot := equipSlot
+	if IsVanitySlot(equipSlot) {
+		wireSlot = VanityToClassicSlot(equipSlot)
+		if wireSlot == 0 {
+			return
+		}
+	} else if vanitySlot := ClassicToVanitySlot(equipSlot); vanitySlot != 0 && player.Char != nil {
+		if vid := player.Char.GetEquip(vanitySlot); vid != 0 && vid != 0xFFFF {
+			// Un Vanity equipado mantiene prioridad visual frente al costume clásico
+			return
+		}
+	}
+	if wireSlot == slotWeapon {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_CHANGEWEAPON_CMD)
 		pw.WriteUint16(player.MapObjectID) // handle
 		pw.WriteUint16(itemID)             // item
 		pw.WriteByte(upgrade)              // upgrade
-		pw.WriteByte(equipSlot)            // nSlotNum
+		pw.WriteByte(wireSlot)             // nSlotNum
 		pw.WriteUint16(0xFFFF)             // currentmobid
 		pw.WriteByte(0)                    // currentkilllevel
 		player.CurrentMap.Broadcast(pw, 0)
-	} else if equipSlot == Slot_CostumeShield {
+	} else if wireSlot == Slot_CostumeShield {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_CHANGEDECORATE_CMD)
 		pw.WriteUint16(player.MapObjectID) // handle
 		pw.WriteUint16(itemID)             // item
-		pw.WriteByte(equipSlot)            // nSlotNum
+		pw.WriteByte(wireSlot)             // nSlotNum
 		player.CurrentMap.Broadcast(pw, 0)
 	} else {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_CHANGEUPGRADE_CMD)
 		pw.WriteUint16(player.MapObjectID) // handle
 		pw.WriteUint16(itemID)             // item
 		pw.WriteByte(upgrade)              // upgrade
-		pw.WriteByte(equipSlot)            // nSlotNum
+		pw.WriteByte(wireSlot)             // nSlotNum
 		player.CurrentMap.Broadcast(pw, 0)
 	}
 }
 
 // broadcastUnequipAppearance transmite PROTO_NC_BRIEFINFO_UNEQUIP_CMD (0x1C04, 3B) al mapa.
+// Si se desequipa un Vanity (31..44) y existe un costume clásico en el slot espejo, restaura visualmente el clásico.
 func (h *Handler) broadcastUnequipAppearance(player *ZonePlayer, equipSlot byte) {
 	if player == nil || player.CurrentMap == nil {
 		return
 	}
+	if equipSlot == Slot_Omamori {
+		return
+	}
+	wireSlot := equipSlot
+	if IsVanitySlot(equipSlot) {
+		wireSlot = VanityToClassicSlot(equipSlot)
+		if wireSlot == 0 {
+			return
+		}
+		if player.Char != nil {
+			if classicID := player.Char.GetEquip(wireSlot); classicID != 0 && classicID != 0xFFFF {
+				h.broadcastEquipAppearance(player, wireSlot, classicID, 0)
+				return
+			}
+		}
+	} else if vanitySlot := ClassicToVanitySlot(equipSlot); vanitySlot != 0 && player.Char != nil {
+		if vid := player.Char.GetEquip(vanitySlot); vid != 0 && vid != 0xFFFF {
+			// El Vanity sigue visible; no desequipar la malla 3D
+			return
+		}
+	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_UNEQUIP_CMD)
 	pw.WriteUint16(player.MapObjectID) // handle
-	pw.WriteByte(equipSlot)            // slot
+	pw.WriteByte(wireSlot)             // slot
 	player.CurrentMap.Broadcast(pw, 0)
 }
 
@@ -2881,7 +2922,7 @@ func checkItemStateMask(p *ZonePlayer, mask uint8) bool {
 func bagMaxSlots(box uint8) int16 {
 	switch box {
 	case 8:
-		return 32
+		return 45 // 0..29 clásicos + 30 (Omamori) + 31..44 (Vanity / Permanent Costume)
 	case 9:
 		return 96
 	case 6:
