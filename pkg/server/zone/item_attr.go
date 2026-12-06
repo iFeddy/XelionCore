@@ -580,14 +580,13 @@ func (h *Handler) buildItemPacketInformWithLoc(box uint8, slot int16, it *databa
 	return out
 }
 
-// buildFixed103ItemInfo rellena el buffer fijo de 103 bytes usado en Trade/Booth/Repurchase
-// (`ItemInfo [103]byte` = 1B datasize + 2B itemID + up to 100B attr).
+// buildFixed103ItemInfo rellena el buffer fijo de 103 bytes usado en Repurchase (`SHINE_ITEM_STRUCT`)
+// según so_ply_SellItemList_Insert (Zone.exe VA 0x00537B24..0x00537B51 -> iti_fill2buffer_union: 2B itemID + attr sin byte datasize).
 func (h *Handler) buildFixed103ItemInfo(it *database.Item) [103]byte {
 	var out [103]byte
-	raw := h.buildItemPacketInform(it)
+	raw := h.buildItemInlineAttr(it)
 	if len(raw) > 103 {
 		raw = raw[:103]
-		raw[0] = 102
 	}
 	copy(out[:], raw)
 	return out

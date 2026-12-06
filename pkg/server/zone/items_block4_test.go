@@ -10,7 +10,7 @@ import (
 )
 
 func TestBlock4_UseAbortEndureUtilitiesClassChangeMapLinkReviveDice(t *testing.T) {
-	h, zMap, player, conn := setupItemBlockTestEnv(t)
+	h, _, player, conn := setupItemBlockTestEnv(t)
 	ds, err := LoadAllData("../../../data")
 	if err != nil {
 		t.Fatalf("LoadAllData: %v", err)
@@ -129,6 +129,10 @@ func TestBlock4_UseAbortEndureUtilitiesClassChangeMapLinkReviveDice(t *testing.T
 	if wlItem.Flags != 1 {
 		t.Fatalf("expected WorldLink scroll to be consumed (2->1), got %d", wlItem.Flags)
 	}
+	if player.CurrentMap == nil || player.CurrentMap.MapID != "RouCos01" {
+		t.Fatalf("expected player warped to RouCos01, got %v", player.CurrentMap)
+	}
+	player.CurrentMap.AddPlayer(player)
 	clearCapture(conn)
 
 	// 5. REVIVEITEMUSE_CMD: sin LifeDust -> 0x482B con 0x071E; con LifeDust -> 0x481E + 0x481F + AbState 0x123
@@ -170,7 +174,7 @@ func TestBlock4_UseAbortEndureUtilitiesClassChangeMapLinkReviveDice(t *testing.T
 	}
 	clearCapture(conn)
 
-	drop := zMap.SpawnDroppedItem(42, 1, 1, 0, 0, 0, player.Char.ID)
+	drop := player.CurrentMap.SpawnDroppedItem(42, 1, 1, 0, 0, 0, player.Char.ID)
 	diceOK := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_REQ)
 	diceOK.WriteUint16(drop.Handle)
 	diceOK.WriteByte(1)

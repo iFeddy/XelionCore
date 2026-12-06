@@ -233,23 +233,25 @@ type Store struct {
 	itemClasses   map[uint16]uint8
 	itemsByID     map[uint16]*ItemInfo
 	itemsByName   map[string]*ItemInfo
-	useEffects    map[string]*ItemUseEffect
-	useClasses    map[uint32]map[string]bool
-	classPrefixes map[byte]string
+	useEffects     map[string]*ItemUseEffect
+	useClasses     map[uint32]map[string]bool
+	useClassesByID map[uint32]map[byte]bool
+	classPrefixes  map[byte]string
 }
 
 // NewStore initializes a new empty Item store.
 func NewStore() *Store {
 	return &Store{
-		useFunctions:  make(map[string]ItemUseFunction),
-		randomOptions: make(map[string]RandomOptionEntry),
-		containers:    make(map[string]TreasureContainer),
-		itemClasses:   make(map[uint16]uint8),
-		itemsByID:     make(map[uint16]*ItemInfo),
-		itemsByName:   make(map[string]*ItemInfo),
-		useEffects:    make(map[string]*ItemUseEffect),
-		useClasses:    make(map[uint32]map[string]bool),
-		classPrefixes: make(map[byte]string),
+		useFunctions:   make(map[string]ItemUseFunction),
+		randomOptions:  make(map[string]RandomOptionEntry),
+		containers:     make(map[string]TreasureContainer),
+		itemClasses:    make(map[uint16]uint8),
+		itemsByID:      make(map[uint16]*ItemInfo),
+		itemsByName:    make(map[string]*ItemInfo),
+		useEffects:     make(map[string]*ItemUseEffect),
+		useClasses:     make(map[uint32]map[string]bool),
+		useClassesByID: make(map[uint32]map[byte]bool),
+		classPrefixes:  make(map[byte]string),
 	}
 }
 
@@ -501,14 +503,21 @@ func (s *Store) LoadInventoryDataFromSHN(itemInfoServer, itemSort, useClassInfo,
 		}
 	}
 	useClasses := make(map[uint32]map[string]bool, useClassInfo.RecordCount)
+	useClassesByID := make(map[uint32]map[byte]bool, useClassInfo.RecordCount)
 	for i := range useClassInfo.Rows {
 		row := &useClassInfo.Rows[i]
 		useClass := uint32(row.GetInt("UseClass"))
 		allowed := make(map[string]bool, len(classColumns))
-		for _, class := range classColumns {
-			allowed[strings.ToLower(class)] = row.GetByte(class) != 0
+		allowedByID := make(map[byte]bool, len(classColumns))
+		for idx, class := range classColumns {
+			canUse := row.GetByte(class) != 0
+			allowed[strings.ToLower(class)] = canUse
+			// En UseClassTypeInfo.shn las columnas son posicionales por ClassID (1=Fig, 2=Cfig, ..., 19=Warl, ..., 27=Sav).
+			// ClassName.shn trunca acPrefix a 3 caracteres ("Cfi", "Hcl", "Har", "Wma", "War"), por lo que el índice posicional es la única fuente exacta.
+			allowedByID[byte(idx+1)] = canUse
 		}
 		useClasses[useClass] = allowed
+		useClassesByID[useClass] = allowedByID
 	}
 
 	classPrefixes := make(map[byte]string, classNameInfo.RecordCount)
@@ -533,6 +542,7 @@ func (s *Store) LoadInventoryDataFromSHN(itemInfoServer, itemSort, useClassInfo,
 		}
 	}
 	s.useClasses = useClasses
+	s.useClassesByID = useClassesByID
 	s.classPrefixes = classPrefixes
 	return nil
 }
@@ -547,6 +557,11 @@ func (s *Store) CanUseItemByClassID(itemID uint16, classID byte) (bool, bool) {
 	info, ok := s.itemsByID[itemID]
 	if !ok {
 		return false, false
+	}
+	if byID, ok := s.useClassesByID[info.UseClass]; ok {
+		if allowed, ok := byID[classID]; ok {
+			return allowed, true
+		}
 	}
 	prefix, ok := s.classPrefixes[classID]
 	if !ok {

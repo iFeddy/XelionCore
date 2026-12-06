@@ -1,7 +1,6 @@
 package zone
 
 import (
-	"fmt"
 	"math/rand"
 	"strings"
 	"time"
@@ -827,7 +826,7 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 	}
 	// gds_NC_ITEMDB_MAPLINK_ITEM_CONSUME_ACK (0x004699AD): éxito envía lvFrom=0, lvTo=0
 	sendAck(0x3748, 0, 0)
-	h.triggerGateWarp(player, fmt.Sprintf("Map:%s,%d,%d", fld.MapID, rx, ry))
+	h.WarpPlayer(player, fld.MapID, rx, ry, 0)
 }
 
 // openTreasureChestItem abre un cofre o MysteryVault según TreasureReward.json o MysteryVaultServer.shn.

@@ -381,6 +381,12 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 
 	sellTotal := unitSell * uint64(lot)
 	itemOpts, _ := h.charRepo.GetItemOptions(srcItem.ItemKey)
+	snapItem := &database.Item{
+		ItemKey: srcItem.ItemKey,
+		ItemID:  srcItem.ItemID,
+		Flags:   int32(lot),
+	}
+	infoBytes := h.buildFixed103ItemInfo(snapItem)
 
 	if lot == curLot {
 		if err := h.charRepo.SellItemAll(srcItem.ItemKey, player.Char.ID, int64(sellTotal)); err != nil {
@@ -428,11 +434,6 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 		}
 	}
 
-	snapItem := &database.Item{
-		ItemID: srcItem.ItemID,
-		Flags:  int32(lot),
-	}
-	infoBytes := h.buildFixed103ItemInfo(snapItem)
 	ins := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SELL_ITEM_INSERT_CMD)
 	ins.WriteUint16(repHandle)
 	ins.WriteBytes(infoBytes[:])

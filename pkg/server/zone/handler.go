@@ -4114,6 +4114,13 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
 	compCmd.WriteUint16(usedItemID)
 	_ = client.SendPacket(compCmd)
+
+	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0): si el ítem está en RecallCoord.json, teletransportar al destino oficial
+	if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
+		if rc, ok := h.dataStore.MiscStore.GetRecallCoord(usedItemName); ok && rc != nil && rc.MapName != "" {
+			h.WarpPlayer(player, rc.MapName, rc.X, rc.Y, 0)
+		}
+	}
 }
 
 func (h *Handler) removePlayerAbStatesBySubState(player *ZonePlayer, subState uint16) {
