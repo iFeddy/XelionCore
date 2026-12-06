@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/iFeddy/XelionCore/pkg/data/item"
+	"github.com/iFeddy/XelionCore/pkg/data/shn"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -160,5 +161,112 @@ func TestVanityEquipUnequipAndVisualPriority(t *testing.T) {
 	h.handleItemUnequip(player.Client, protocol.NewPacket(uneqOma.Data()))
 	if player.EquipAC != 10 {
 		t.Fatalf("EquipAC after Omamori unequip = %d, want 10", player.EquipAC)
+	}
+}
+
+func TestVanityWeaponCompatAndFullBodyConflict(t *testing.T) {
+	h, _, player, _ := setupItemBlockTestEnv(t)
+	repo := h.charRepo
+	itemStore := h.itemStore
+	viewSHN, err := shn.ReadFile("../../../data/ItemViewInfo.shn")
+	if err != nil {
+		t.Fatalf("ItemViewInfo.shn: %v", err)
+	}
+	typeSHN, err := shn.ReadFile("../../../data/ItemViewEquipTypeInfo.shn")
+	if err != nil {
+		t.Fatalf("ItemViewEquipTypeInfo.shn: %v", err)
+	}
+	h.dataStore = &DataStore{
+		SHNTables: map[string]*shn.File{
+			"ItemViewInfo":          viewSHN,
+			"ItemViewEquipTypeInfo": typeSHN,
+		},
+	}
+	player.Char.Level = 120
+	player.Char.Job = 1 // Fighter (can equip StealSword 2H)
+
+	mustInfo := func(inx string) *item.ItemInfo {
+		info, ok := itemStore.GetItemInfoByName(inx)
+		if !ok || info == nil {
+			t.Fatalf("item %q not found in ItemInfo.shn", inx)
+		}
+		return info
+	}
+
+	w2H := mustInfo("StealSword")        // Equip=12, TwoHand=true, WeaponType=21
+	cos1H := mustInfo("CosW_BunSword")   // Equip=43, TwoHand=false, WeaponType=1
+	cos2H := mustInfo("CosW_Bun2H")      // Equip=43, TwoHand=true, WeaponType=21
+	nightmare := mustInfo("COS_Nightmare01_P")
+	pants := mustInfo("Cos_SportsP01_1")
+	boots := mustInfo("Cos_SportsS01_1")
+
+	_ = repo.CreateItem(&database.Item{ItemKey: 7101, Owner: player.Char.ID, StorageType: 8, Storage: int16(Slot_Weapon), ItemID: w2H.ID, Flags: 1})
+	_ = repo.CreateItem(&database.Item{ItemKey: 7102, Owner: player.Char.ID, StorageType: 9, Storage: 0, ItemID: cos1H.ID, Flags: 1})
+	_ = repo.CreateItem(&database.Item{ItemKey: 7103, Owner: player.Char.ID, StorageType: 9, Storage: 1, ItemID: cos2H.ID, Flags: 1})
+	_ = repo.CreateItem(&database.Item{ItemKey: 7104, Owner: player.Char.ID, StorageType: 9, Storage: 2, ItemID: nightmare.ID, Flags: 1})
+	_ = repo.CreateItem(&database.Item{ItemKey: 7105, Owner: player.Char.ID, StorageType: 9, Storage: 3, ItemID: pants.ID, Flags: 1})
+	_ = repo.CreateItem(&database.Item{ItemKey: 7106, Owner: player.Char.ID, StorageType: 9, Storage: 4, ItemID: boots.ID, Flags: 1})
+	h.syncPlayerEquipsAndStats(player)
+
+	equipInv := func(slot byte) {
+		req := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_REQ)
+		req.WriteByte(slot)
+		h.handleItemEquip(player.Client, protocol.NewPacket(req.Data()))
+	}
+
+	// 1. 1H weapon costume must be rejected while wearing 2H sword
+	equipInv(0)
+	if got := player.Char.GetEquip(Slot_VanityWeapon); got != 0 && got != 0xFFFF {
+		t.Fatalf("expected 1H weapon costume rejected with 2H sword, got slot 43 = %d", got)
+	}
+	if it := h.findItemAt(player.Char.ID, 9, 0); it == nil || it.ItemID != cos1H.ID {
+		t.Fatalf("expected 1H weapon costume to remain in inven slot 0")
+	}
+
+	// 2. 2H weapon costume must succeed while wearing 2H sword
+	equipInv(1)
+	if got := player.Char.GetEquip(Slot_VanityWeapon); got != cos2H.ID {
+		t.Fatalf("expected 2H weapon costume %d in slot 43, got %d", cos2H.ID, got)
+	}
+
+	// 3. Equip full-body Nightmare (slot 35), then equip Pants (slot 36) -> Nightmare must return to inventory!
+	equipInv(2)
+	if got := player.Char.GetEquip(Slot_VanityArmor); got != nightmare.ID {
+		t.Fatalf("expected Nightmare %d in slot 35, got %d", nightmare.ID, got)
+	}
+	equipInv(3)
+	if got := player.Char.GetEquip(Slot_VanityPants); got != pants.ID {
+		t.Fatalf("expected Pants %d in slot 36, got %d", pants.ID, got)
+	}
+	if got := player.Char.GetEquip(Slot_VanityArmor); got != 0 && got != 0xFFFF {
+		t.Fatalf("expected Nightmare auto-unequipped from slot 35 when equipping Pants, got %d", got)
+	}
+
+	// 4. Equip Boots (slot 37) alongside Pants (slot 36), then re-equip Nightmare -> BOTH Pants & Boots must return to inventory!
+	equipInv(4)
+	if got := player.Char.GetEquip(Slot_VanityBoots); got != boots.ID {
+		t.Fatalf("expected Boots %d in slot 37, got %d", boots.ID, got)
+	}
+	// Find which inventory slot Nightmare returned to
+	var nmSlot int16 = -1
+	allItems, _ := repo.GetCharacterItems(player.Char.ID)
+	for _, it := range allItems {
+		if it != nil && it.StorageType == 9 && it.ItemID == nightmare.ID {
+			nmSlot = it.Storage
+			break
+		}
+	}
+	if nmSlot < 0 {
+		t.Fatalf("expected Nightmare back in inventory after equipping Pants")
+	}
+	equipInv(byte(nmSlot))
+	if got := player.Char.GetEquip(Slot_VanityArmor); got != nightmare.ID {
+		t.Fatalf("expected Nightmare %d re-equipped in slot 35, got %d", nightmare.ID, got)
+	}
+	if got := player.Char.GetEquip(Slot_VanityPants); got != 0 && got != 0xFFFF {
+		t.Fatalf("expected Pants auto-unequipped from slot 36 when equipping Nightmare, got %d", got)
+	}
+	if got := player.Char.GetEquip(Slot_VanityBoots); got != 0 && got != 0xFFFF {
+		t.Fatalf("expected Boots auto-unequipped from slot 37 when equipping Nightmare, got %d", got)
 	}
 }

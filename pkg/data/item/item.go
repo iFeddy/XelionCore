@@ -184,9 +184,10 @@ type ItemInfo struct {
 	Type      uint32
 	Class     uint8
 	MaxLot    uint32
-	Equip     uint8
-	TwoHand   bool
-	AtkSpeed  uint32
+	Equip      uint8
+	TwoHand    bool
+	WeaponType uint8
+	AtkSpeed   uint32
 	DemandLv  uint32
 	Grade     uint32
 	MinWC     uint32
@@ -397,9 +398,10 @@ func (s *Store) LoadItemInfoFromSHN(file *shn.File) error {
 			Type:      uint32(row.GetInt("Type")),
 			Class:     cls,
 			MaxLot:    uint32(row.GetInt("MaxLot")),
-			Equip:     uint8(row.GetInt("Equip")),
-			TwoHand:   row.GetByte("TwoHand") != 0,
-			AtkSpeed:  uint32(row.GetInt("AtkSpeed")),
+			Equip:      uint8(row.GetInt("Equip")),
+			TwoHand:    row.GetByte("TwoHand") != 0,
+			WeaponType: row.GetByte("WeaponType"),
+			AtkSpeed:   uint32(row.GetInt("AtkSpeed")),
 			DemandLv:  uint32(row.GetInt("DemandLv")),
 			Grade:     uint32(row.GetInt("Grade")),
 			MinWC:     uint32(row.GetInt("MinWC")),

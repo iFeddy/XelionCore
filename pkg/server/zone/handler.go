@@ -3467,37 +3467,152 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 		return
 	}
 
-	// 0x0052BC68..0x0052BFF1: conflictos de 2H / offhand (eec_ConflictWithNewEquip -> 0x028E si sin slot libre)
-	var conflictSlot byte
-	var conflictItem *database.Item
+	// Validación de compatibilidad de Weapon Costume (13/43/42/11/29/44) contra arma/escudo real equipado:
+	// No permite equipar skin de arma 1H si tenés arma 2H (o tipo de arma distinto), ni escudo skin sin escudo.
+	if h.itemStore != nil {
+		if srcInfo, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && srcInfo != nil {
+			if !h.isWeaponCostumeCompatible(player, equipSlot, srcInfo) {
+				ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
+				ack.WriteUint16(0x0285)
+				_ = client.SendPacket(ack)
+				return
+			}
+		}
+	}
+
+	// 0x0052BC68..0x0052BFF1: conflictos de 2H / offhand y trajes de cuerpo completo <-> pantalones/botas
+	// (eec_ConflictWithNewEquip -> 0x028E si no hay slots libres suficientes en inventario)
+	type equipConflict struct {
+		slot byte
+		item *database.Item
+	}
+	var conflicts []equipConflict
+	addConflict := func(slot byte) {
+		if slot == equipSlot {
+			return
+		}
+		for _, c := range conflicts {
+			if c.slot == slot {
+				return
+			}
+		}
+		if it := h.findItemAt(player.Char.ID, 8, int16(slot)); it != nil {
+			conflicts = append(conflicts, equipConflict{slot: slot, item: it})
+		}
+	}
+
 	if h.itemStore != nil {
 		if srcInfo, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && srcInfo != nil {
 			if equipSlot == Slot_Weapon && srcInfo.TwoHand {
-				if off := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon2)); off != nil {
-					conflictSlot = Slot_Weapon2
-					conflictItem = off
-				}
+				addConflict(Slot_Weapon2)
 			} else if equipSlot == Slot_Weapon2 {
 				if mainW := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon)); mainW != nil {
 					if mInfo, mok := h.itemStore.GetItemInfo(mainW.ItemID); mok && mInfo != nil && mInfo.TwoHand {
-						conflictSlot = Slot_Weapon
-						conflictItem = mainW
+						addConflict(Slot_Weapon)
+					}
+				}
+			}
+
+			// Si se cambia el arma principal en Slot_Weapon (12), desequipar skins de arma incompatibles (13 / 43)
+			if equipSlot == Slot_Weapon {
+				for _, skinSlot := range []byte{Slot_CostumeWeapon, Slot_VanityWeapon} {
+					if skinIt := h.findItemAt(player.Char.ID, 8, int16(skinSlot)); skinIt != nil {
+						if skinInfo, sok := h.itemStore.GetItemInfo(skinIt.ItemID); sok && skinInfo != nil {
+							if (skinInfo.WeaponType > 0 && skinInfo.WeaponType != srcInfo.WeaponType) || skinInfo.TwoHand != srcInfo.TwoHand {
+								addConflict(skinSlot)
+							}
+						}
+					}
+				}
+			}
+
+			// Exclusión mutua de disfraces de cuerpo completo (ItemViewEquipTypeInfo.shn: CosArmor/CosPants/CosBoots):
+			// - Grupo Overlay/Style: Slot_VanityArmor (35) <-> Slot_VanityPants (36) + Slot_VanityBoots (37)
+			// - Grupo Clásico:       Slot_CostumeArmor (8) <-> Slot_CostumePants (20) + Slot_CostumeBoots (22)
+			checkFullBodyGroup := func(armorSlot, pantsSlot, bootsSlot byte) {
+				if equipSlot != armorSlot && equipSlot != pantsSlot && equipSlot != bootsSlot {
+					return
+				}
+				srcA, srcP, srcB := h.getCostumeViewCoverage(srcItem.ItemID)
+				if equipSlot == armorSlot {
+					if srcP {
+						addConflict(pantsSlot)
+					}
+					if srcB {
+						addConflict(bootsSlot)
+					}
+				} else if equipSlot == pantsSlot {
+					if armIt := h.findItemAt(player.Char.ID, 8, int16(armorSlot)); armIt != nil {
+						if _, aP, _ := h.getCostumeViewCoverage(armIt.ItemID); aP {
+							addConflict(armorSlot)
+						}
+					}
+					if srcB {
+						addConflict(bootsSlot)
+					}
+				} else if equipSlot == bootsSlot {
+					if armIt := h.findItemAt(player.Char.ID, 8, int16(armorSlot)); armIt != nil {
+						if _, _, aB := h.getCostumeViewCoverage(armIt.ItemID); aB {
+							addConflict(armorSlot)
+						}
+					}
+					if pantIt := h.findItemAt(player.Char.ID, 8, int16(pantsSlot)); pantIt != nil {
+						if _, _, pB := h.getCostumeViewCoverage(pantIt.ItemID); pB {
+							addConflict(pantsSlot)
+						}
+					}
+					_ = srcA
+				}
+			}
+			checkFullBodyGroup(Slot_VanityArmor, Slot_VanityPants, Slot_VanityBoots)
+			checkFullBodyGroup(Slot_CostumeArmor, Slot_CostumePants, Slot_CostumeBoots)
+
+			// Matriz oficial completa de conflictos de ItemServerEquipTypeInfo.shn (ISET_Index):
+			// Cubre máscaras que tapan ojos+boca+cabeza (ISET 29/30), minimons dobles (ISET 3),
+			// armas 2H que bloquean offhand/escudos (ISET 22/23/28), sets clásicos, etc.
+			isRingPair := func(a, b byte) bool {
+				return (a == Slot_Ring && b == Slot_Ring2) || (a == Slot_Ring2 && b == Slot_Ring)
+			}
+			srcOccupied := h.getServerEquipOccupiedSlots(srcItem.ItemID, IsVanitySlot(equipSlot))
+			for _, occSlot := range srcOccupied {
+				if occSlot == equipSlot || isRingPair(equipSlot, occSlot) {
+					continue
+				}
+				addConflict(occSlot)
+			}
+			if allEq, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+				for _, eqIt := range allEq {
+					if eqIt == nil || eqIt.StorageType != 8 {
+						continue
+					}
+					eqSlot := byte(eqIt.Storage)
+					if eqSlot == equipSlot || isRingPair(equipSlot, eqSlot) {
+						continue
+					}
+					if IsVanitySlot(eqSlot) != IsVanitySlot(equipSlot) {
+						continue
+					}
+					for _, occSlot := range h.getServerEquipOccupiedSlots(eqIt.ItemID, IsVanitySlot(eqSlot)) {
+						if occSlot == equipSlot {
+							addConflict(eqSlot)
+							break
+						}
 					}
 				}
 			}
 		}
 	}
 
-	var conflictFreeSlot int16 = -1
-	if conflictItem != nil {
-		fs, hasFree := h.findFreeInvenSlotExcluding(player.Char.ID, int16(invenSlot))
+	var conflictFreeSlots []int16
+	if len(conflicts) > 0 {
+		freeSlots, hasFree := h.findFreeInvenSlotsExcluding(player.Char.ID, int16(invenSlot), len(conflicts))
 		if !hasFree {
 			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-			ack.WriteUint16(0x028E) // Sin espacio para desequipar slot conflictivo (0x0052BFDE)
+			ack.WriteUint16(0x028E) // Sin espacio para desequipar slot(s) conflictivo(s) (0x0052BFDE)
 			_ = client.SendPacket(ack)
 			return
 		}
-		conflictFreeSlot = fs
+		conflictFreeSlots = freeSlots
 	}
 
 	// 0x0052BBC4 / 0x0052C2E3: Bind-on-Equip (IA_IsDataPutOnBelonged)
@@ -3509,12 +3624,13 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 	invenLoc := (uint16(9) << 10) | (uint16(invenSlot) & 0x03FF)
 	equipLoc := (uint16(8) << 10) | (uint16(equipSlot) & 0x03FF)
 
-	if conflictItem != nil && conflictFreeSlot >= 0 {
-		_ = h.charRepo.SetItemStorage(conflictItem.ItemKey, 9, conflictFreeSlot)
-		conflictItem.StorageType = 9
-		conflictItem.Storage = conflictFreeSlot
-		h.sendCellChange(client, 8, int16(conflictSlot), nil, 0xFFFF)
-		h.sendCellChange(client, 9, conflictFreeSlot, conflictItem, 0xFFFF)
+	for i, c := range conflicts {
+		fs := conflictFreeSlots[i]
+		_ = h.charRepo.SetItemStorage(c.item.ItemKey, 9, fs)
+		c.item.StorageType = 9
+		c.item.Storage = fs
+		h.sendCellChange(client, 8, int16(c.slot), nil, 0xFFFF)
+		h.sendCellChange(client, 9, fs, c.item, 0xFFFF)
 	}
 
 	if dstEquip == nil {
@@ -3554,10 +3670,191 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 	_ = client.SendPacket(ack)
 
 	h.syncPlayerEquipsAndStats(player)
-	if conflictItem != nil {
-		h.broadcastUnequipAppearance(player, conflictSlot)
+	for _, c := range conflicts {
+		h.broadcastUnequipAppearance(player, c.slot)
 	}
 	h.broadcastEquipAppearance(player, equipSlot, srcItem.ItemID, upgrade)
+}
+
+func (h *Handler) isWeaponCostumeCompatible(player *ZonePlayer, equipSlot byte, srcInfo *item.ItemInfo) bool {
+	if player == nil || player.Char == nil || srcInfo == nil || h.itemStore == nil {
+		return true
+	}
+	switch equipSlot {
+	case Slot_CostumeWeapon, Slot_VanityWeapon:
+		mainW := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon))
+		if mainW == nil {
+			return false
+		}
+		mInfo, ok := h.itemStore.GetItemInfo(mainW.ItemID)
+		if !ok || mInfo == nil {
+			return false
+		}
+		if srcInfo.WeaponType > 0 && mInfo.WeaponType != srcInfo.WeaponType {
+			return false
+		}
+		if srcInfo.TwoHand != mInfo.TwoHand {
+			return false
+		}
+		return true
+	case Slot_CostumeShield, Slot_VanityBow, Slot_AccShield, Slot_VanityShield:
+		offW := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon2))
+		if offW == nil {
+			return false
+		}
+		oInfo, ok := h.itemStore.GetItemInfo(offW.ItemID)
+		if !ok || oInfo == nil {
+			return false
+		}
+		if srcInfo.WeaponType > 0 && oInfo.WeaponType != srcInfo.WeaponType {
+			return false
+		}
+		return true
+	default:
+		return true
+	}
+}
+
+func (h *Handler) getCostumeViewCoverage(itemID uint16) (armor, pants, boots bool) {
+	if h.dataStore == nil {
+		return false, false, false
+	}
+	viewFile := h.dataStore.GetSHN("ItemViewInfo")
+	typeFile := h.dataStore.GetSHN("ItemViewEquipTypeInfo")
+	if viewFile == nil || typeFile == nil {
+		return false, false, false
+	}
+	var inxName string
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(itemID); ok && info != nil {
+			inxName = info.InxName
+		}
+	}
+	var ivetIdx int = -1
+	for i := range viewFile.Rows {
+		row := &viewFile.Rows[i]
+		if row.GetUint16("ID") == itemID || (inxName != "" && strings.EqualFold(strings.TrimSpace(row.GetString("InxName")), inxName)) {
+			ivetIdx = int(row.GetUint32("IVET_Index"))
+			break
+		}
+	}
+	if ivetIdx < 0 || ivetIdx >= len(typeFile.Rows) {
+		return false, false, false
+	}
+	trow := &typeFile.Rows[ivetIdx]
+	return trow.GetByte("CosArmor") != 0, trow.GetByte("CosPants") != 0, trow.GetByte("CosBoots") != 0
+}
+
+// isetColumnSlot mapea las 25 columnas oficiales de ItemServerEquipTypeInfo.shn a sus slots Box 8.
+var isetColumnSlot = []struct {
+	col  string
+	slot byte
+}{
+	{"Equ_Neckles", Slot_Necklace},
+	{"Equ_Head", Slot_Helm},
+	{"Equ_Ear", Slot_Earings},
+	{"Equ_RightHand", Slot_Weapon},
+	{"Equ_Body", Slot_Armor},
+	{"Equ_LeftHand", Slot_Weapon2},
+	{"Equ_RingA", Slot_Ring},
+	{"Equ_Pant", Slot_Pants},
+	{"Equ_RingB", Slot_Ring2},
+	{"Equ_Boot", Slot_Boots},
+	{"Equ_AccBoot", Slot_CostumeBoots},
+	{"Equ_AccPant", Slot_CostumePants},
+	{"Equ_AccBody", Slot_CostumeArmor},
+	{"Equ_AccMouth", Slot_Mask},
+	{"Equ_AccEye", Slot_Glasses},
+	{"Equ_AccHead", Slot_Hat},
+	{"Equ_AccLeftHand", Slot_CostumeShield},
+	{"Equ_AccRightHand", Slot_CostumeWeapon},
+	{"Equ_AccBack", Slot_Wing},
+	{"Equ_CosEff", Slot_CosEffect},
+	{"Equ_AccHip", Slot_Tail},
+	{"Equ_MiniMon", Slot_Minimon1},
+	{"Equ_MiniMon_R", Slot_Pet},
+	{"Equ_AccShield", Slot_AccShield},
+	{"Equ_Bracelet", 14},
+}
+
+// getServerEquipOccupiedSlots resuelve los slots ocupados por un ítem según ItemInfoServer.shn -> ItemServerEquipTypeInfo.shn.
+// Si forOverlay es true, proyecta los slots cosméticos clásicos al espacio Overlay (31..44).
+func (h *Handler) getServerEquipOccupiedSlots(itemID uint16, forOverlay bool) []byte {
+	if h.dataStore == nil {
+		return nil
+	}
+	iisFile := h.dataStore.GetSHN("ItemInfoServer")
+	isetFile := h.dataStore.GetSHN("ItemServerEquipTypeInfo")
+	if iisFile == nil || isetFile == nil {
+		return nil
+	}
+	var inxName string
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(itemID); ok && info != nil {
+			inxName = info.InxName
+		}
+	}
+	var isetIdx uint32
+	found := false
+	for i := range iisFile.Rows {
+		row := &iisFile.Rows[i]
+		if row.GetUint16("ID") == itemID || (inxName != "" && strings.EqualFold(strings.TrimSpace(row.GetString("InxName")), inxName)) {
+			isetIdx = row.GetUint32("ISET_Index")
+			found = true
+			break
+		}
+	}
+	if !found || isetIdx == 0 {
+		return nil
+	}
+	for i := range isetFile.Rows {
+		row := &isetFile.Rows[i]
+		if row.GetUint32("ISET_Index") != isetIdx {
+			continue
+		}
+		var slots []byte
+		for _, m := range isetColumnSlot {
+			if row.GetByte(m.col) != 0 {
+				if forOverlay {
+					if ovr := ClassicToVanitySlot(m.slot); ovr != 0 {
+						slots = append(slots, ovr)
+					}
+				} else {
+					slots = append(slots, m.slot)
+				}
+			}
+		}
+		return slots
+	}
+	return nil
+}
+
+func (h *Handler) findFreeInvenSlotsExcluding(charID int, excludeSlot int16, needed int) ([]int16, bool) {
+	if needed <= 0 {
+		return nil, true
+	}
+	if h.charRepo == nil {
+		return nil, false
+	}
+	items, err := h.charRepo.GetCharacterItems(charID)
+	if err != nil {
+		return nil, false
+	}
+	maxSlots := bagMaxSlots(9)
+	used := make([]bool, maxSlots)
+	for _, it := range items {
+		if it != nil && it.StorageType == 9 && it.Storage >= 0 && it.Storage < maxSlots {
+			used[it.Storage] = true
+		}
+	}
+	var free []int16
+	for s := int16(0); s < maxSlots && len(free) < needed; s++ {
+		if s == excludeSlot || used[s] {
+			continue
+		}
+		free = append(free, s)
+	}
+	return free, len(free) == needed
 }
 
 func (h *Handler) canEquipItem(player *ZonePlayer, it *database.Item) bool {
