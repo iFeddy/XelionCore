@@ -386,6 +386,7 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 		ItemID:  srcItem.ItemID,
 		Flags:   int32(lot),
 	}
+	inlineAttr := h.buildItemInlineAttr(snapItem)
 	infoBytes := h.buildFixed103ItemInfo(snapItem)
 
 	if lot == curLot {
@@ -417,11 +418,12 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 	}
 	repHandle := maxH + 1
 	repEntry := &RepurchaseEntry{
-		Handle:  repHandle,
-		ItemID:  srcItem.ItemID,
-		Lot:     lot,
-		Price:   sellTotal,
-		Options: itemOpts,
+		Handle:     repHandle,
+		ItemID:     srcItem.ItemID,
+		Lot:        lot,
+		Price:      sellTotal,
+		Options:    itemOpts,
+		InlineAttr: inlineAttr,
 	}
 	player.RepurchaseItems = append(player.RepurchaseItems, repEntry)
 	if len(player.RepurchaseItems) > 42 {
@@ -433,6 +435,7 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 			_ = client.SendPacket(delCmd)
 		}
 	}
+	h.saveRepurchaseList(player.Char.ID, player.RepurchaseItems)
 
 	ins := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SELL_ITEM_INSERT_CMD)
 	ins.WriteUint16(repHandle)
@@ -575,6 +578,7 @@ func (h *Handler) handleItemRepurchaseReq(client *network.Client, pkt *protocol.
 	}
 
 	player.RepurchaseItems = append(player.RepurchaseItems[:idx], player.RepurchaseItems[idx+1:]...)
+	h.saveRepurchaseList(player.Char.ID, player.RepurchaseItems)
 	player.Char.TCharacterState.Money -= int64(found.Price)
 	h.syncPlayerMoney(player)
 
@@ -1028,4 +1032,68 @@ func (h *Handler) handleGuildAcademyRewardStorageCloseCmd(client *network.Client
 	}
 	_, _ = pkt.Reader.ReadByte()
 	player.AcademyStorageOpen = false
+}
+
+// saveRepurchaseList persiste en caché de zona la lista de recompra del personaje para sobrevivir relog/cambio de mapa.
+func (h *Handler) saveRepurchaseList(charID int, list []*RepurchaseEntry) {
+	if charID <= 0 {
+		return
+	}
+	cp := make([]*RepurchaseEntry, len(list))
+	copy(cp, list)
+	h.repurchaseMu.Lock()
+	if h.repurchaseCache == nil {
+		h.repurchaseCache = make(map[int][]*RepurchaseEntry)
+	}
+	h.repurchaseCache[charID] = cp
+	h.repurchaseMu.Unlock()
+}
+
+// restoreAndSendRepurchaseList implementa so_ply_SendSellItemInfo_Client (Zone.exe VA 0x00537970)
+// y simg_FillBuffer_Client (VA 0x0050E6B0..0x0050E878):
+//   - Restaura player.RepurchaseItems desde caché de zona si está vacío
+//   - Si hay ítems, emite PROTO_NC_ITEM_SELL_ITEM_LIST_CMD (0x305B):
+//     [1B NumOfSellItem] + por cada entrada: [1B datasize = 2+len(inlineAttr)][2B nHandle][inlineAttr]
+func (h *Handler) restoreAndSendRepurchaseList(player *ZonePlayer) {
+	if player == nil || player.Char == nil || player.Client == nil {
+		return
+	}
+	if len(player.RepurchaseItems) == 0 {
+		h.repurchaseMu.RLock()
+		cached := h.repurchaseCache[player.Char.ID]
+		h.repurchaseMu.RUnlock()
+		if len(cached) > 0 {
+			player.RepurchaseItems = make([]*RepurchaseEntry, len(cached))
+			copy(player.RepurchaseItems, cached)
+		}
+	}
+	if len(player.RepurchaseItems) == 0 {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_SELL_ITEM_LIST_CMD)
+	count := len(player.RepurchaseItems)
+	if count > 42 {
+		count = 42
+	}
+	pw.WriteByte(byte(count))
+	for i := 0; i < count; i++ {
+		rp := player.RepurchaseItems[i]
+		if rp == nil {
+			continue
+		}
+		inline := rp.InlineAttr
+		if len(inline) == 0 {
+			inline = h.buildItemInlineAttr(&database.Item{
+				ItemID: rp.ItemID,
+				Flags:  int32(rp.Lot),
+			})
+		}
+		if len(inline) > 103 {
+			inline = inline[:103]
+		}
+		pw.WriteByte(byte(2 + len(inline)))
+		pw.WriteUint16(rp.Handle)
+		pw.WriteBytes(inline)
+	}
+	_ = player.Client.SendPacket(pw)
 }

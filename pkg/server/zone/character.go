@@ -393,11 +393,12 @@ type ActivePetState struct {
 
 // RepurchaseEntry guarda un ítem vendido recientemente para PROTO_NC_ITEM_REPURCHASE_REQ (0x3059).
 type RepurchaseEntry struct {
-	Handle  uint16
-	ItemID  uint16
-	Lot     uint32
-	Price   uint64
-	Options map[int16]int64
+	Handle     uint16
+	ItemID     uint16
+	Lot        uint32
+	Price      uint64
+	Options    map[int16]int64
+	InlineAttr []byte
 }
 
 // PendingRandomOption almacena la tirada de opciones aleatorias pendiente de aceptar (0x3053 -> 0x3061).

@@ -42,6 +42,8 @@ type Handler struct {
 	gameLogDispatcher *database.GameLogDispatcher
 	s2s               *S2SCoordinator
 	kqRuntime         *ZoneKQRuntime
+	repurchaseMu      sync.RWMutex
+	repurchaseCache   map[int][]*RepurchaseEntry
 }
 
 // SetGameLogDispatcher configura el despachador de logs de auditoría para ZoneService.
@@ -1187,6 +1189,8 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	h.sendRemainStatPoints(player)
 	// Zone.exe @ 0x00504029..0x00504146: poblar Ventana de Estado Libre (0x12..0x1B vía 0x1035)
 	sendPlayerFreeStatParams(player)
+	// Zone.exe so_ply_SendSellItemInfo_Client (0x00537970): restaurar lista de recompra (0x305B)
+	h.restoreAndSendRepurchaseList(player)
 
 	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
 	h.onPlayerMapLoginCompleteKQ(player)

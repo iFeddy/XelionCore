@@ -149,5 +149,26 @@ func TestBlock2_BuySellRepurchaseStorageChargedReward(t *testing.T) {
 		t.Fatalf("reward inven open dead err = 0x%04X, want 0x1203", code)
 	}
 	player.State = 1
+
+	// 10. Repurchase al reloguear: 0x305B (PROTO_NC_ITEM_SELL_ITEM_LIST_CMD) en formato simg_FillBuffer_Client (0x0050E84F)
+	h.saveRepurchaseList(player.Char.ID, []*RepurchaseEntry{
+		{Handle: 7, ItemID: 253, Lot: 1, Price: 500},
+	})
+	player.RepurchaseItems = nil
+	clearCapture(conn)
+	h.restoreAndSendRepurchaseList(player)
+	listPkts := conn.findByOpcode(protocol.PROTO_NC_ITEM_SELL_ITEM_LIST_CMD)
+	if len(listPkts) != 1 {
+		t.Fatalf("expected 1 PROTO_NC_ITEM_SELL_ITEM_LIST_CMD (0x305B), got %d", len(listPkts))
+	}
+	pl := listPkts[0].Payload
+	if len(pl) < 6 || pl[0] != 1 {
+		t.Fatalf("0x305B invalid header: len=%d count=%d", len(pl), pl[0])
+	}
+	gotHandle := uint16(pl[2]) | (uint16(pl[3]) << 8)
+	gotItemID := uint16(pl[4]) | (uint16(pl[5]) << 8)
+	if gotHandle != 7 || gotItemID != 253 {
+		t.Fatalf("0x305B entry mismatch: handle=%d itemID=%d, want 7/253", gotHandle, gotItemID)
+	}
 	_ = database.Item{}
 }
