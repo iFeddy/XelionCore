@@ -41,6 +41,8 @@ static void InstallAllPatches(void) {
     PatchVoidStorage_Install();
     PatchMailbox_Install();
     PatchLogin_Install();
+    PatchWindow_Install();
+    PatchLoading_Install();
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
