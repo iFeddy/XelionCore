@@ -43,6 +43,7 @@ static void InstallAllPatches(void) {
     PatchLogin_Install();
     PatchWindow_Install();
     PatchLoading_Install();
+    PatchHud_Install();
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {

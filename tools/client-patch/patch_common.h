@@ -38,6 +38,7 @@ void PatchMailbox_Install(void);
 void PatchLogin_Install(void);
 void PatchWindow_Install(void);
 void PatchLoading_Install(void);
+void PatchHud_Install(void);
 void PatchSplash_ShowOnWindow(HWND hwnd);
 HWND XelionGetMainHwnd(void);
 
