@@ -61,10 +61,10 @@
   },
   {
     "argument": "GateRouCos011",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 5983,
-    "y": 4622,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 10383,
+    "y": 8085,
     "direct": -75,
     "party": 1,
     "enabled": true
@@ -101,10 +101,10 @@
   },
   {
     "argument": "GateRouCos021",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 6477,
-    "y": 10435,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 2900,
+    "y": 9900,
     "direct": -51,
     "party": 1,
     "enabled": true
@@ -221,10 +221,10 @@
   },
   {
     "argument": "GateRouCos033",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 7222,
-    "y": 4610,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 4150,
+    "y": 3300,
     "direct": 0,
     "party": 1,
     "enabled": true
@@ -1241,10 +1241,10 @@
   },
   {
     "argument": "Fbattle012",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 7538,
-    "y": 5610,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 4350,
+    "y": 5219,
     "direct": 0,
     "party": 1,
     "enabled": true
@@ -2271,20 +2271,20 @@
   },
   {
     "argument": "Event001",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 6445,
-    "y": 8630,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 7597,
+    "y": 4492,
     "direct": 0,
     "party": 1,
     "enabled": true
   },
   {
     "argument": "Event002",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 6445,
-    "y": 8630,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 7597,
+    "y": 4492,
     "direct": 0,
     "party": 1,
     "enabled": true
@@ -2411,10 +2411,10 @@
   },
   {
     "argument": "Rou",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 5604,
-    "y": 6519,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 7597,
+    "y": 4492,
     "direct": 90,
     "party": 1,
     "enabled": true
@@ -2661,10 +2661,10 @@
   },
   {
     "argument": "Rou",
-    "mapServer": "RouN",
-    "mapClient": "RouN",
-    "x": 5604,
-    "y": 6519,
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 7597,
+    "y": 4492,
     "direct": 90,
     "party": 1,
     "enabled": true

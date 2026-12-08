@@ -35,6 +35,7 @@ void PatchFont_Install(void);
 void PatchVanity_Install(void);
 void PatchVoidStorage_Install(void);
 void PatchMailbox_Install(void);
+void PatchLogin_Install(void);
 
 // Shared InventoryWin / ItemMgr callbacks invoked by patch_vanity.c
 void PatchVoidStorage_OnInvCreate(void* invWin, void* chrInvNif, int frameBaseX, int frameBaseY);

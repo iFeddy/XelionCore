@@ -1050,8 +1050,8 @@ func (h *Handler) handleCreateCharacter(client *network.Client, pkt *protocol.Pa
 			startMap = f.MapID
 		}
 	}
-	startX := 6888
-	startY := 7045
+	startX := 7597
+	startY := 4492
 	hp := 100
 	sp := 100
 	hpSoul := int16(15)
