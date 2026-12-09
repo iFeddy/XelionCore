@@ -124,7 +124,7 @@ bin/Client/rescore/
 ## 3. Fases de Implementación (`U1` a `U6`)
 
 ### Fase U1 — Descarga del SDK Ultralight Latest (`win-x64`) y Contrato IPC Compartido
-1. Crear `tools/ultralight-host/download_sdk.ps1` para descargar y descomprimir el último SDK `win-x64` de Ultralight (`https://ultralig.ht` / release 1.4.0+) en `tools/ultralight-host/sdk/` y verificar que existan `include/Ultralight/CAPI.h`, `lib/*.lib`, `bin/*.dll` y `resources/`.
+1. Crear `tools/ultralight-host/download_sdk.ps1` para descargar y descomprimir el último SDK `win-x64` de Ultralight (`https://ultralig.ht` / `2.0.0-beta.3`) en `tools/ultralight-host/sdk/` y verificar que existan `include/Ultralight/CAPI.h`, `lib/*.lib`, `bin/*.dll` y `resources/`.
 2. Actualizar `.gitignore` con las rutas de SDK, `node_modules`, `dist` y `bin/Client/rescore/`.
 3. Crear `tools/client-patch/patch_ultralight_ipc.h` (`#pragma pack(push, 1)`):
    * `XelionFBHeader`: `uint32_t magic`, `uint32_t version`, `uint32_t generation`, `uint32_t width`, `uint32_t height`, `uint32_t stride`, `volatile uint32_t activeSlot` (`0` o `1`), `volatile uint32_t frameSeq`, `int32_t dirtyX/Y/W/H`, `uint32_t slotOffset[2]`.

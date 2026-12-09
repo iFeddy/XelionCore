@@ -1,6 +1,6 @@
 # Descarga y extrae el SDK oficial de Ultralight (win-x64) en tools/ultralight-host/sdk/
 param(
-    [string]$Version = "1.4.0",
+    [string]$Version = "2.0.0-beta.3",
     [switch]$Force
 )
 
