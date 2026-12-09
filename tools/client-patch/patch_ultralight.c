@@ -717,29 +717,15 @@ static BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
     return TRUE;
 }
 
-static size_t DetectX86PrologueStealLen(uintptr_t addr) {
-    const uint8_t* p = (const uint8_t*)addr;
-    // Standard Windows hotpatchable prologue: mov edi, edi; push ebp; mov ebp, esp (5 bytes)
-    if (p[0] == 0x8B && p[1] == 0xFF && p[2] == 0x55 && p[3] == 0x8B && p[4] == 0xEC) {
-        return 5;
+static void* HookDX9VtableSlot(void** vtbl, size_t index, void* hookFn) {
+    DWORD oldProt = 0;
+    if (!VirtualProtect(&vtbl[index], sizeof(void*), PAGE_READWRITE, &oldProt)) {
+        return NULL;
     }
-    // Windows 10/11 d3d9.dll SEH prologue: push imm8; push imm32 (7 bytes)
-    if (p[0] == 0x6A && p[2] == 0x68) {
-        return 7;
-    }
-    // push imm32 (5 bytes)
-    if (p[0] == 0x68) {
-        return 5;
-    }
-    // push ebp; mov ebp, esp; push imm8 (5 bytes)
-    if (p[0] == 0x55 && p[1] == 0x8B && p[2] == 0xEC && p[3] == 0x6A) {
-        return 5;
-    }
-    // push ebp; mov ebp, esp; sub esp, imm8 (6 bytes)
-    if (p[0] == 0x55 && p[1] == 0x8B && p[2] == 0xEC && p[3] == 0x83 && p[4] == 0xEC) {
-        return 6;
-    }
-    return 5;
+    void* orig = vtbl[index];
+    vtbl[index] = hookFn;
+    VirtualProtect(&vtbl[index], sizeof(void*), oldProt, &oldProt);
+    return orig;
 }
 
 static BOOL HookDX9Vtable(void) {
@@ -784,19 +770,13 @@ static BOOL HookDX9Vtable(void) {
     BOOL ok = FALSE;
     if (SUCCEEDED(hr) && dummyDev != NULL) {
         void** vtbl = *(void***)dummyDev;
-        uintptr_t resetAddr = (uintptr_t)vtbl[16];
-        uintptr_t endSceneAddr = (uintptr_t)vtbl[42];
-
-        size_t resetSteal = DetectX86PrologueStealLen(resetAddr);
-        size_t endSceneSteal = DetectX86PrologueStealLen(endSceneAddr);
-
-        g_origReset = (PFN_Reset)XelionInstallDetour(resetAddr, (void*)Hook_Reset, resetSteal);
-        g_origEndScene = (PFN_EndScene)XelionInstallDetour(endSceneAddr, (void*)Hook_EndScene, endSceneSteal);
+        g_origReset = (PFN_Reset)HookDX9VtableSlot(vtbl, 16, (void*)Hook_Reset);
+        g_origEndScene = (PFN_EndScene)HookDX9VtableSlot(vtbl, 42, (void*)Hook_EndScene);
 
         if (g_origReset && g_origEndScene) {
-            XelionLog("[Ultralight] Hooked DX9 Reset @ 0x%08X (steal=%u) & EndScene @ 0x%08X (steal=%u)",
-                      (unsigned)resetAddr, (unsigned)resetSteal,
-                      (unsigned)endSceneAddr, (unsigned)endSceneSteal);
+            XelionLog("[Ultralight] VTable-hooked DX9 Reset @ 0x%08X & EndScene @ 0x%08X",
+                      (unsigned)(uintptr_t)g_origReset,
+                      (unsigned)(uintptr_t)g_origEndScene);
             ok = TRUE;
         }
         dummyDev->lpVtbl->Release(dummyDev);

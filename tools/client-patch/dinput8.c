@@ -20,6 +20,17 @@ static PFN_DIDevice8_GetDeviceState g_origGetDeviceState = NULL;
 static volatile LONG g_dinputHooked = 0;
 static volatile LONG g_deviceHooked = 0;
 
+static void* HookComVtableSlot(void** vtable, size_t index, void* hookFn) {
+    DWORD oldProt = 0;
+    if (!VirtualProtect(&vtable[index], sizeof(void*), PAGE_READWRITE, &oldProt)) {
+        return NULL;
+    }
+    void* orig = vtable[index];
+    vtable[index] = hookFn;
+    VirtualProtect(&vtable[index], sizeof(void*), oldProt, &oldProt);
+    return orig;
+}
+
 static HRESULT WINAPI Hook_DIDevice8_GetDeviceState(void* self, DWORD cbData, LPVOID lpvData) {
     HRESULT hr = g_origGetDeviceState(self, cbData, lpvData);
     // Standard DirectInput8 keyboard state buffer is 256 bytes (c_dfDIKeyboard).
@@ -38,11 +49,11 @@ static HRESULT WINAPI Hook_DInput8_CreateDevice(
         if (InterlockedCompareExchange(&g_deviceHooked, 1, 0) == 0) {
             void** vtable = *(void***)(*lplpDirectInputDevice);
             // IDirectInputDevice8::GetDeviceState is vtable index 9
-            uintptr_t target = (uintptr_t)vtable[9];
-            g_origGetDeviceState = (PFN_DIDevice8_GetDeviceState)XelionInstallDetour(
-                target, (void*)Hook_DIDevice8_GetDeviceState, 5);
+            g_origGetDeviceState = (PFN_DIDevice8_GetDeviceState)HookComVtableSlot(
+                vtable, 9, (void*)Hook_DIDevice8_GetDeviceState);
             if (g_origGetDeviceState) {
-                XelionLog("[DInput8] Hooked IDirectInputDevice8::GetDeviceState @ 0x%08X", (unsigned)target);
+                XelionLog("[DInput8] VTable-hooked IDirectInputDevice8::GetDeviceState @ 0x%08X",
+                          (unsigned)(uintptr_t)g_origGetDeviceState);
             }
         }
     }
@@ -75,11 +86,11 @@ HRESULT WINAPI Proxy_DirectInput8Create(
         if (InterlockedCompareExchange(&g_dinputHooked, 1, 0) == 0) {
             void** vtable = *(void***)(*ppvOut);
             // IDirectInput8::CreateDevice is vtable index 3
-            uintptr_t target = (uintptr_t)vtable[3];
-            g_origCreateDevice = (PFN_DInput8_CreateDevice)XelionInstallDetour(
-                target, (void*)Hook_DInput8_CreateDevice, 5);
+            g_origCreateDevice = (PFN_DInput8_CreateDevice)HookComVtableSlot(
+                vtable, 3, (void*)Hook_DInput8_CreateDevice);
             if (g_origCreateDevice) {
-                XelionLog("[DInput8] Hooked IDirectInput8::CreateDevice @ 0x%08X", (unsigned)target);
+                XelionLog("[DInput8] VTable-hooked IDirectInput8::CreateDevice @ 0x%08X",
+                          (unsigned)(uintptr_t)g_origCreateDevice);
             }
         }
     }
