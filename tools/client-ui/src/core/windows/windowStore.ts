@@ -14,7 +14,7 @@ export const useWindowStore = defineStore('windows', {
   state: () => ({
     openWindows: [] as OpenWindowState[],
     nextZ: 100,
-    devDockVisible: import.meta.env.DEV,
+    devDockVisible: true,
   }),
 
   actions: {

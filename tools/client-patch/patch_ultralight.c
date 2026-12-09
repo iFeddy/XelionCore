@@ -374,6 +374,9 @@ static void ReleaseDX9Resources(void) {
     g_lastUploadedSeq = 0;
 }
 
+static BOOL g_loggedFirstEndScene = FALSE;
+static BOOL g_loggedFirstDraw = FALSE;
+
 static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     if (!g_locksInit || dev == NULL) return;
 
@@ -391,6 +394,12 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     BOOL isBackBuffer = (rt0 == backBuf);
     rt0->lpVtbl->Release(rt0);
     backBuf->lpVtbl->Release(backBuf);
+
+    if (!g_loggedFirstEndScene) {
+        g_loggedFirstEndScene = TRUE;
+        XelionLog("[Ultralight] First EndScene reached (dev=0x%08X, isBackBuffer=%d)",
+                  (unsigned)(uintptr_t)dev, (int)isBackBuffer);
+    }
     if (!isBackBuffer) {
         return;
     }
@@ -407,7 +416,9 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     uint32_t fbSeq = g_fbHdr->frameSeq;
 
     if (g_stateBlock == NULL) {
-        if (FAILED(dev->lpVtbl->CreateStateBlock(dev, D3DSBT_ALL, &g_stateBlock))) {
+        HRESULT sbHr = dev->lpVtbl->CreateStateBlock(dev, D3DSBT_ALL, &g_stateBlock);
+        if (FAILED(sbHr)) {
+            XelionLog("[Ultralight] CreateStateBlock failed: 0x%08X", (unsigned)sbHr);
             LeaveCriticalSection(&g_fbLock);
             return;
         }
@@ -418,9 +429,11 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
             g_overlayTex->lpVtbl->Release(g_overlayTex);
             g_overlayTex = NULL;
         }
-        if (FAILED(dev->lpVtbl->CreateTexture(
-                dev, fbW, fbH, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8,
-                D3DPOOL_DEFAULT, &g_overlayTex, NULL))) {
+        HRESULT texHr = dev->lpVtbl->CreateTexture(
+            dev, fbW, fbH, 1, D3DUSAGE_DYNAMIC, D3DFMT_A8R8G8B8,
+            D3DPOOL_DEFAULT, &g_overlayTex, NULL);
+        if (FAILED(texHr)) {
+            XelionLog("[Ultralight] CreateTexture(%ux%u) failed: 0x%08X", fbW, fbH, (unsigned)texHr);
             LeaveCriticalSection(&g_fbLock);
             return;
         }
@@ -513,6 +526,12 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     dev->lpVtbl->DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(OverlayVertex));
 
     g_stateBlock->lpVtbl->Apply(g_stateBlock);
+
+    if (!g_loggedFirstDraw) {
+        g_loggedFirstDraw = TRUE;
+        XelionLog("[Ultralight] First overlay quad drawn (%ux%u, frameSeq=%u)",
+                  g_texW, g_texH, g_lastUploadedSeq);
+    }
 }
 
 static HRESULT WINAPI Hook_EndScene(IDirect3DDevice9* dev) {
@@ -644,6 +663,7 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             case WM_KEYDOWN:
             case WM_SYSKEYDOWN:
                 if (wParam == VK_F9) {
+                    XelionLog("[Ultralight] F9 pressed -> sending dev:toggle");
                     PatchUltralight_SendGameToJS("dev:toggle", "{}");
                     return 0;
                 }
@@ -756,32 +776,47 @@ static BOOL HookDX9Vtable(void) {
     pp.hDeviceWindow = dummyHwnd ? dummyHwnd : g_gameHwnd;
     pp.BackBufferFormat = D3DFMT_UNKNOWN;
 
-    IDirect3DDevice9* dummyDev = NULL;
-    HRESULT hr = d3d->lpVtbl->CreateDevice(
-        d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, pp.hDeviceWindow,
-        D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_DISABLE_DRIVER_MANAGEMENT,
-        &pp, &dummyDev);
-    if (FAILED(hr)) {
-        hr = d3d->lpVtbl->CreateDevice(
-            d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_REF, pp.hDeviceWindow,
-            D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &dummyDev);
-    }
+    // Try HARDWARE_VERTEXPROCESSING first (what NiDX9Renderer uses), then SOFTWARE_VERTEXPROCESSING,
+    // and hook each distinct vtable pointer so both HAL device classes are covered.
+    DWORD behaviorList[2] = {
+        D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_DISABLE_DRIVER_MANAGEMENT,
+        D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_DISABLE_DRIVER_MANAGEMENT
+    };
+    void** hookedVtbls[2] = { NULL, NULL };
+    int hookedCount = 0;
 
-    BOOL ok = FALSE;
-    if (SUCCEEDED(hr) && dummyDev != NULL) {
+    for (int i = 0; i < 2; ++i) {
+        IDirect3DDevice9* dummyDev = NULL;
+        HRESULT hr = d3d->lpVtbl->CreateDevice(
+            d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, pp.hDeviceWindow,
+            behaviorList[i], &pp, &dummyDev);
+        if (FAILED(hr) || dummyDev == NULL) {
+            continue;
+        }
         void** vtbl = *(void***)dummyDev;
-        g_origReset = (PFN_Reset)HookDX9VtableSlot(vtbl, 16, (void*)Hook_Reset);
-        g_origEndScene = (PFN_EndScene)HookDX9VtableSlot(vtbl, 42, (void*)Hook_EndScene);
-
-        if (g_origReset && g_origEndScene) {
-            XelionLog("[Ultralight] VTable-hooked DX9 Reset @ 0x%08X & EndScene @ 0x%08X",
-                      (unsigned)(uintptr_t)g_origReset,
-                      (unsigned)(uintptr_t)g_origEndScene);
-            ok = TRUE;
+        BOOL already = FALSE;
+        for (int j = 0; j < hookedCount; ++j) {
+            if (hookedVtbls[j] == vtbl) already = TRUE;
+        }
+        if (!already) {
+            void* origReset = HookDX9VtableSlot(vtbl, 16, (void*)Hook_Reset);
+            void* origEndScene = HookDX9VtableSlot(vtbl, 42, (void*)Hook_EndScene);
+            if (origReset && origEndScene) {
+                if (!g_origReset) g_origReset = (PFN_Reset)origReset;
+                if (!g_origEndScene) g_origEndScene = (PFN_EndScene)origEndScene;
+                hookedVtbls[hookedCount++] = vtbl;
+                XelionLog("[Ultralight] VTable-hooked DX9[%d] vtbl=0x%08X Reset=0x%08X EndScene=0x%08X",
+                          i, (unsigned)(uintptr_t)vtbl,
+                          (unsigned)(uintptr_t)origReset,
+                          (unsigned)(uintptr_t)origEndScene);
+            }
         }
         dummyDev->lpVtbl->Release(dummyDev);
-    } else {
-        XelionLog("[Ultralight] Dummy CreateDevice failed: 0x%08X", (unsigned)hr);
+    }
+
+    BOOL ok = (hookedCount > 0);
+    if (!ok) {
+        XelionLog("[Ultralight] Dummy CreateDevice failed for both HW and SW VP.");
     }
 
     if (dummyHwnd) DestroyWindow(dummyHwnd);
