@@ -23,5 +23,13 @@ BOOL XelionPatchBytes(uintptr_t targetAddr, const void* data, size_t len);
 void PatchBeautyShop_Install(void);
 void PatchFont_Install(void);
 void PatchLogin_Install(void);
+void PatchUltralight_Install(void);
+
+// Ultralight UI runtime helpers (implemented in patch_ultralight.c)
+BOOL PatchUltralight_HasKeyboardFocus(void);
+BOOL PatchUltralight_SendGameToJS(const char* eventName, const char* jsonPayload);
+
+// Main-thread JS -> Game event bridge (implemented in bridge_packets.c)
+void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload);
 
 #endif // XELION_PATCH_COMMON_H
