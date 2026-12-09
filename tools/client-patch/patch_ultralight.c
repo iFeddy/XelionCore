@@ -1,9 +1,10 @@
 // XelionCore — Ultralight 2.0 Out-of-Process Overlay Module (Win32 x86)
 //
-// Hooks DirectX 9 EndScene (vtable[42]) and Reset (vtable[16]) safely for
-// Gamebryo 2.0.2 (NiDX9Renderer), subclasses the game HWND for alpha hit-tested
-// mouse/wheel/keyboard input, launches rescore\xelion-ui-host.exe in a Job Object,
-// and bridges JS <-> Game events onto the main render thread.
+// Hooks Direct3DCreate9 via Fiesta.exe's GetProcAddress IAT to intercept the
+// exact IDirect3DDevice9 instance created by Gamebryo 2.0.2 (NiDX9Renderer),
+// vtable-hooks Reset (16) and EndScene (42), subclasses the game HWND for
+// alpha hit-tested input, launches rescore\xelion-ui-host.exe in a Job Object,
+// and communicates over a full-duplex OVERLAPPED Named Pipe + Shared Memory.
 
 #include "patch_common.h"
 #include "patch_ultralight_ipc.h"
@@ -23,7 +24,12 @@
 #define WM_MOUSEHWHEEL 0x020E
 #endif
 
+typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE hModule, LPCSTR lpProcName);
 typedef IDirect3D9* (WINAPI *PFN_Direct3DCreate9)(UINT SDKVersion);
+typedef HRESULT (WINAPI *PFN_D3D9_CreateDevice)(
+    IDirect3D9* self, UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow,
+    DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters,
+    IDirect3DDevice9** ppReturnedDeviceInterface);
 typedef HRESULT (WINAPI *PFN_EndScene)(IDirect3DDevice9* dev);
 typedef HRESULT (WINAPI *PFN_Reset)(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pPresentationParameters);
 
@@ -50,6 +56,9 @@ static BOOL g_locksInit = FALSE;
 static HWND g_gameHwnd = NULL;
 static WNDPROC g_origWndProc = NULL;
 
+static PFN_GetProcAddress g_origGetProcAddress = NULL;
+static PFN_Direct3DCreate9 g_origDirect3DCreate9 = NULL;
+static PFN_D3D9_CreateDevice g_origCreateDevice = NULL;
 static PFN_EndScene g_origEndScene = NULL;
 static PFN_Reset g_origReset = NULL;
 
@@ -60,14 +69,19 @@ static uint32_t g_texH = 0;
 static uint32_t g_lastUploadedGen = 0;
 static uint32_t g_lastUploadedSeq = 0;
 static uint32_t g_requestedGen = 1;
+static BOOL g_loggedFirstEndScene = FALSE;
+static BOOL g_loggedFirstDraw = FALSE;
 
 static HANDLE g_hFbMap = NULL;
 static uint8_t* g_fbBase = NULL;
 static XelionFBHeader* g_fbHdr = NULL;
 
 static HANDLE g_hPipe = INVALID_HANDLE_VALUE;
+static HANDLE g_hReadEvent = NULL;
+static HANDLE g_hWriteEvent = NULL;
 static HANDLE g_hJob = NULL;
 static HANDLE g_hHostProc = NULL;
+static volatile LONG g_hostLaunched = 0;
 static volatile LONG g_pipeConnected = 0;
 static volatile LONG g_uiHasKeyboardFocus = 0;
 static volatile LONG g_uiMouseCaptured = 0;
@@ -84,17 +98,29 @@ BOOL PatchUltralight_HasKeyboardFocus(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Named Pipe helpers
+// Full-Duplex OVERLAPPED Named Pipe I/O (zero read/write deadlock)
 // ---------------------------------------------------------------------------
 static BOOL PipeWriteAll(HANDLE hPipe, const void* data, size_t len) {
-    if (hPipe == INVALID_HANDLE_VALUE || hPipe == NULL) return FALSE;
+    if (hPipe == INVALID_HANDLE_VALUE || hPipe == NULL || g_hWriteEvent == NULL) return FALSE;
     const uint8_t* ptr = (const uint8_t*)data;
     size_t remaining = len;
     while (remaining > 0) {
+        OVERLAPPED ov;
+        memset(&ov, 0, sizeof(ov));
+        ov.hEvent = g_hWriteEvent;
+        ResetEvent(g_hWriteEvent);
+
         DWORD written = 0;
-        if (!WriteFile(hPipe, ptr, (DWORD)remaining, &written, NULL) || written == 0) {
-            return FALSE;
+        BOOL ok = WriteFile(hPipe, ptr, (DWORD)remaining, &written, &ov);
+        if (!ok) {
+            if (GetLastError() != ERROR_IO_PENDING) {
+                return FALSE;
+            }
+            if (!GetOverlappedResult(hPipe, &ov, &written, TRUE)) {
+                return FALSE;
+            }
         }
+        if (written == 0) return FALSE;
         ptr += written;
         remaining -= written;
     }
@@ -102,14 +128,26 @@ static BOOL PipeWriteAll(HANDLE hPipe, const void* data, size_t len) {
 }
 
 static BOOL PipeReadAll(HANDLE hPipe, void* data, size_t len) {
-    if (hPipe == INVALID_HANDLE_VALUE || hPipe == NULL) return FALSE;
+    if (hPipe == INVALID_HANDLE_VALUE || hPipe == NULL || g_hReadEvent == NULL) return FALSE;
     uint8_t* ptr = (uint8_t*)data;
     size_t remaining = len;
     while (remaining > 0) {
+        OVERLAPPED ov;
+        memset(&ov, 0, sizeof(ov));
+        ov.hEvent = g_hReadEvent;
+        ResetEvent(g_hReadEvent);
+
         DWORD got = 0;
-        if (!ReadFile(hPipe, ptr, (DWORD)remaining, &got, NULL) || got == 0) {
-            return FALSE;
+        BOOL ok = ReadFile(hPipe, ptr, (DWORD)remaining, &got, &ov);
+        if (!ok) {
+            if (GetLastError() != ERROR_IO_PENDING) {
+                return FALSE;
+            }
+            if (!GetOverlappedResult(hPipe, &ov, &got, TRUE)) {
+                return FALSE;
+            }
         }
+        if (got == 0) return FALSE;
         ptr += got;
         remaining -= got;
     }
@@ -185,7 +223,6 @@ static void EnqueueJSEvent(const char* namePtr, size_t nameLen,
     EnterCriticalSection(&g_jsQueueLock);
     uint32_t nextTail = (g_jsQueueTail + 1u) % JS_QUEUE_CAP;
     if (nextTail == g_jsQueueHead) {
-        // Queue full: drop oldest
         free(g_jsQueue[g_jsQueueHead].eventName);
         free(g_jsQueue[g_jsQueueHead].jsonPayload);
         g_jsQueueHead = (g_jsQueueHead + 1u) % JS_QUEUE_CAP;
@@ -251,7 +288,7 @@ static void OpenSharedMemoryGeneration(uint32_t generation) {
     g_hFbMap = hNewMap;
     g_fbBase = newBase;
     g_fbHdr = hdr;
-    g_lastUploadedSeq = 0; // force re-upload on next EndScene
+    g_lastUploadedSeq = 0;
     LeaveCriticalSection(&g_fbLock);
 
     if (oldBase) UnmapViewOfFile(oldBase);
@@ -283,21 +320,32 @@ static BOOL UltralightHitTestAlpha(int x, int y) {
 }
 
 // ---------------------------------------------------------------------------
-// IPC Reader Thread
+// IPC Reader Thread (OVERLAPPED)
 // ---------------------------------------------------------------------------
 static DWORD WINAPI IpcReaderThread(LPVOID param) {
     (void)param;
 
-    if (!ConnectNamedPipe(g_hPipe, NULL)) {
+    OVERLAPPED connOv;
+    memset(&connOv, 0, sizeof(connOv));
+    connOv.hEvent = g_hReadEvent;
+    ResetEvent(g_hReadEvent);
+
+    if (!ConnectNamedPipe(g_hPipe, &connOv)) {
         DWORD err = GetLastError();
-        if (err != ERROR_PIPE_CONNECTED) {
+        if (err == ERROR_IO_PENDING) {
+            DWORD dummy = 0;
+            if (!GetOverlappedResult(g_hPipe, &connOv, &dummy, TRUE)) {
+                XelionLog("[Ultralight] ConnectNamedPipe overlapped failed: %lu", GetLastError());
+                return 1;
+            }
+        } else if (err != ERROR_PIPE_CONNECTED) {
             XelionLog("[Ultralight] ConnectNamedPipe failed: %lu", err);
             return 1;
         }
     }
 
     InterlockedExchange(&g_pipeConnected, 1);
-    XelionLog("[Ultralight] IPC pipe connected.");
+    XelionLog("[Ultralight] IPC pipe connected (overlapped full-duplex).");
 
     uint8_t* rxBuf = (uint8_t*)malloc(XELION_UI_MAX_PAYLOAD_BYTES);
     if (!rxBuf) return 2;
@@ -374,14 +422,9 @@ static void ReleaseDX9Resources(void) {
     g_lastUploadedSeq = 0;
 }
 
-static BOOL g_loggedFirstEndScene = FALSE;
-static BOOL g_loggedFirstDraw = FALSE;
-
 static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     if (!g_locksInit || dev == NULL) return;
 
-    // Guard: only render when the active render target is the primary backbuffer
-    // (avoids drawing UI onto NiDX9Renderer shadow maps or offscreen targets).
     IDirect3DSurface9* rt0 = NULL;
     IDirect3DSurface9* backBuf = NULL;
     if (FAILED(dev->lpVtbl->GetRenderTarget(dev, 0, &rt0)) || rt0 == NULL) {
@@ -472,7 +515,6 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
         return;
     }
 
-    // Capture full DX9 device state so NiDX9Renderer is never corrupted
     g_stateBlock->lpVtbl->Capture(g_stateBlock);
 
     D3DVIEWPORT9 vp;
@@ -496,7 +538,6 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     dev->lpVtbl->SetRenderState(dev, D3DRS_SCISSORTESTENABLE, FALSE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ALPHATESTENABLE, FALSE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ALPHABLENDENABLE, TRUE);
-    // Ultralight CPU bitmap uses premultiplied BGRA8 alpha
     dev->lpVtbl->SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_ONE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
     dev->lpVtbl->SetRenderState(dev, D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
@@ -615,7 +656,6 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                     PipeSendMsg(XELION_IPC_INPUT_MOUSE, &m, sizeof(m));
                     return 0;
                 } else if (msg == WM_LBUTTONDOWN && PatchUltralight_HasKeyboardFocus()) {
-                    // Clicking transparent game world clears UI keyboard focus
                     InterlockedExchange(&g_uiHasKeyboardFocus, 0);
                     PatchUltralight_SendGameToJS("ui:blur", "{}");
                 }
@@ -716,116 +756,13 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 }
 
 // ---------------------------------------------------------------------------
-// Init Helpers (Find HWND, Detect x86 Prologue, Launch Host in Job Object)
+// Host Launch (Job Object + OVERLAPPED Named Pipe)
 // ---------------------------------------------------------------------------
-typedef struct FindHwndCtx {
-    DWORD pid;
-    HWND  hwnd;
-} FindHwndCtx;
-
-static BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM lParam) {
-    FindHwndCtx* ctx = (FindHwndCtx*)lParam;
-    DWORD wpid = 0;
-    GetWindowThreadProcessId(hwnd, &wpid);
-    if (wpid == ctx->pid && IsWindowVisible(hwnd) && GetWindow(hwnd, GW_OWNER) == NULL) {
-        RECT rc;
-        if (GetClientRect(hwnd, &rc) && (rc.right - rc.left) >= 320 && (rc.bottom - rc.top) >= 200) {
-            ctx->hwnd = hwnd;
-            return FALSE;
-        }
-    }
-    return TRUE;
-}
-
-static void* HookDX9VtableSlot(void** vtbl, size_t index, void* hookFn) {
-    DWORD oldProt = 0;
-    if (!VirtualProtect(&vtbl[index], sizeof(void*), PAGE_READWRITE, &oldProt)) {
-        return NULL;
-    }
-    void* orig = vtbl[index];
-    vtbl[index] = hookFn;
-    VirtualProtect(&vtbl[index], sizeof(void*), oldProt, &oldProt);
-    return orig;
-}
-
-static BOOL HookDX9Vtable(void) {
-    HMODULE hD3D9 = GetModuleHandleA("d3d9.dll");
-    if (!hD3D9) return FALSE;
-
-    PFN_Direct3DCreate9 pCreate9 = (PFN_Direct3DCreate9)GetProcAddress(hD3D9, "Direct3DCreate9");
-    if (!pCreate9) return FALSE;
-
-    IDirect3D9* d3d = pCreate9(D3D_SDK_VERSION);
-    if (!d3d) return FALSE;
-
-    WNDCLASSA wc;
-    memset(&wc, 0, sizeof(wc));
-    wc.lpfnWndProc = DefWindowProcA;
-    wc.hInstance = GetModuleHandleA(NULL);
-    wc.lpszClassName = "XelionDummyDX9Class";
-    RegisterClassA(&wc);
-
-    HWND dummyHwnd = CreateWindowA(
-        wc.lpszClassName, "Dummy", WS_OVERLAPPEDWINDOW,
-        0, 0, 100, 100, NULL, NULL, wc.hInstance, NULL);
-
-    D3DPRESENT_PARAMETERS pp;
-    memset(&pp, 0, sizeof(pp));
-    pp.Windowed = TRUE;
-    pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
-    pp.hDeviceWindow = dummyHwnd ? dummyHwnd : g_gameHwnd;
-    pp.BackBufferFormat = D3DFMT_UNKNOWN;
-
-    // Try HARDWARE_VERTEXPROCESSING first (what NiDX9Renderer uses), then SOFTWARE_VERTEXPROCESSING,
-    // and hook each distinct vtable pointer so both HAL device classes are covered.
-    DWORD behaviorList[2] = {
-        D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_DISABLE_DRIVER_MANAGEMENT,
-        D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_DISABLE_DRIVER_MANAGEMENT
-    };
-    void** hookedVtbls[2] = { NULL, NULL };
-    int hookedCount = 0;
-
-    for (int i = 0; i < 2; ++i) {
-        IDirect3DDevice9* dummyDev = NULL;
-        HRESULT hr = d3d->lpVtbl->CreateDevice(
-            d3d, D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, pp.hDeviceWindow,
-            behaviorList[i], &pp, &dummyDev);
-        if (FAILED(hr) || dummyDev == NULL) {
-            continue;
-        }
-        void** vtbl = *(void***)dummyDev;
-        BOOL already = FALSE;
-        for (int j = 0; j < hookedCount; ++j) {
-            if (hookedVtbls[j] == vtbl) already = TRUE;
-        }
-        if (!already) {
-            void* origReset = HookDX9VtableSlot(vtbl, 16, (void*)Hook_Reset);
-            void* origEndScene = HookDX9VtableSlot(vtbl, 42, (void*)Hook_EndScene);
-            if (origReset && origEndScene) {
-                if (!g_origReset) g_origReset = (PFN_Reset)origReset;
-                if (!g_origEndScene) g_origEndScene = (PFN_EndScene)origEndScene;
-                hookedVtbls[hookedCount++] = vtbl;
-                XelionLog("[Ultralight] VTable-hooked DX9[%d] vtbl=0x%08X Reset=0x%08X EndScene=0x%08X",
-                          i, (unsigned)(uintptr_t)vtbl,
-                          (unsigned)(uintptr_t)origReset,
-                          (unsigned)(uintptr_t)origEndScene);
-            }
-        }
-        dummyDev->lpVtbl->Release(dummyDev);
-    }
-
-    BOOL ok = (hookedCount > 0);
-    if (!ok) {
-        XelionLog("[Ultralight] Dummy CreateDevice failed for both HW and SW VP.");
-    }
-
-    if (dummyHwnd) DestroyWindow(dummyHwnd);
-    UnregisterClassA(wc.lpszClassName, wc.hInstance);
-    d3d->lpVtbl->Release(d3d);
-    return ok;
-}
-
 static BOOL LaunchUiHostProcess(uint32_t initW, uint32_t initH) {
+    if (InterlockedCompareExchange(&g_hostLaunched, 1, 0) != 0) {
+        return TRUE;
+    }
+
     char clientDir[MAX_PATH];
     DWORD len = GetModuleFileNameA(NULL, clientDir, MAX_PATH);
     if (len == 0) return FALSE;
@@ -842,12 +779,14 @@ static BOOL LaunchUiHostProcess(uint32_t initW, uint32_t initH) {
         return FALSE;
     }
 
-    // Create Named Pipe server BEFORE launching child host
+    g_hReadEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+    g_hWriteEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
+
     char pipeName[128];
     snprintf(pipeName, sizeof(pipeName), XELION_UI_PIPE_NAME_FMT, (unsigned long)GetCurrentProcessId());
     g_hPipe = CreateNamedPipeA(
         pipeName,
-        PIPE_ACCESS_DUPLEX,
+        PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
         1,
         XELION_UI_MAX_PAYLOAD_BYTES,
@@ -859,7 +798,6 @@ static BOOL LaunchUiHostProcess(uint32_t initW, uint32_t initH) {
         return FALSE;
     }
 
-    // Create Job Object so closing Fiesta.bin always terminates xelion-ui-host.exe
     g_hJob = CreateJobObjectA(NULL, NULL);
     if (g_hJob != NULL) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli;
@@ -868,7 +806,6 @@ static BOOL LaunchUiHostProcess(uint32_t initW, uint32_t initH) {
         SetInformationJobObject(g_hJob, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));
     }
 
-    // Start IPC reader thread before spawning host so ConnectNamedPipe is ready
     HANDLE hReader = CreateThread(NULL, 0, IpcReaderThread, NULL, 0, NULL);
     if (hReader) CloseHandle(hReader);
 
@@ -904,46 +841,141 @@ static BOOL LaunchUiHostProcess(uint32_t initW, uint32_t initH) {
     return TRUE;
 }
 
-static DWORD WINAPI UltralightInitThread(LPVOID param) {
-    (void)param;
+// ---------------------------------------------------------------------------
+// Direct3DCreate9 -> IDirect3D9::CreateDevice -> Real IDirect3DDevice9 VTable Hook
+// ---------------------------------------------------------------------------
+static void* HookComVtableSlot(void** vtbl, size_t index, void* hookFn) {
+    DWORD oldProt = 0;
+    if (!VirtualProtect(&vtbl[index], sizeof(void*), PAGE_READWRITE, &oldProt)) {
+        return NULL;
+    }
+    void* orig = vtbl[index];
+    if (orig != hookFn) {
+        vtbl[index] = hookFn;
+    }
+    VirtualProtect(&vtbl[index], sizeof(void*), oldProt, &oldProt);
+    return orig;
+}
 
-    // Wait for d3d9.dll and main game window
-    for (int i = 0; i < 300; ++i) {
-        if (GetModuleHandleA("d3d9.dll") != NULL) {
-            FindHwndCtx ctx = { GetCurrentProcessId(), NULL };
-            EnumWindows(EnumWindowsProc, (LPARAM)&ctx);
-            if (ctx.hwnd != NULL) {
-                g_gameHwnd = ctx.hwnd;
-                break;
+static HRESULT WINAPI Hook_D3D9_CreateDevice(
+    IDirect3D9* self, UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow,
+    DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters,
+    IDirect3DDevice9** ppReturnedDeviceInterface)
+{
+    HRESULT hr = g_origCreateDevice(
+        self, Adapter, DeviceType, hFocusWindow, BehaviorFlags,
+        pPresentationParameters, ppReturnedDeviceInterface);
+
+    if (SUCCEEDED(hr) && ppReturnedDeviceInterface != NULL && *ppReturnedDeviceInterface != NULL) {
+        IDirect3DDevice9* realDev = *ppReturnedDeviceInterface;
+        void** vtbl = *(void***)realDev;
+
+        void* origReset = HookComVtableSlot(vtbl, 16, (void*)Hook_Reset);
+        void* origEndScene = HookComVtableSlot(vtbl, 42, (void*)Hook_EndScene);
+        if (origReset != (void*)Hook_Reset) g_origReset = (PFN_Reset)origReset;
+        if (origEndScene != (void*)Hook_EndScene) g_origEndScene = (PFN_EndScene)origEndScene;
+
+        HWND targetHwnd = hFocusWindow;
+        if (targetHwnd == NULL && pPresentationParameters != NULL) {
+            targetHwnd = pPresentationParameters->hDeviceWindow;
+        }
+
+        uint32_t initW = 1024;
+        uint32_t initH = 768;
+        if (pPresentationParameters != NULL &&
+            pPresentationParameters->BackBufferWidth > 0 &&
+            pPresentationParameters->BackBufferHeight > 0) {
+            initW = pPresentationParameters->BackBufferWidth;
+            initH = pPresentationParameters->BackBufferHeight;
+        } else if (targetHwnd != NULL) {
+            RECT rc;
+            if (GetClientRect(targetHwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+                initW = (uint32_t)(rc.right - rc.left);
+                initH = (uint32_t)(rc.bottom - rc.top);
             }
         }
-        Sleep(100);
+
+        XelionLog("[Ultralight] Intercepted real IDirect3DDevice9=0x%08X vtbl=0x%08X (%ux%u, hwnd=0x%08X)",
+                  (unsigned)(uintptr_t)realDev, (unsigned)(uintptr_t)vtbl,
+                  initW, initH, (unsigned)(uintptr_t)targetHwnd);
+
+        if (targetHwnd != NULL && g_gameHwnd == NULL) {
+            g_gameHwnd = targetHwnd;
+            g_origWndProc = (WNDPROC)SetWindowLongPtrA(
+                g_gameHwnd, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc);
+            XelionLog("[Ultralight] Subclassed game HWND 0x%08X", (unsigned)(uintptr_t)g_gameHwnd);
+        }
+
+        LaunchUiHostProcess(initW, initH);
     }
 
-    if (g_gameHwnd == NULL) {
-        XelionLog("[Ultralight] Timed out waiting for d3d9.dll / game HWND.");
-        return 1;
+    return hr;
+}
+
+static IDirect3D9* WINAPI Hook_Direct3DCreate9(UINT SDKVersion) {
+    IDirect3D9* d3d = g_origDirect3DCreate9(SDKVersion);
+    if (d3d != NULL) {
+        void** vtbl = *(void***)d3d;
+        void* origCreateDev = HookComVtableSlot(vtbl, 16, (void*)Hook_D3D9_CreateDevice);
+        if (origCreateDev != (void*)Hook_D3D9_CreateDevice) {
+            g_origCreateDevice = (PFN_D3D9_CreateDevice)origCreateDev;
+            XelionLog("[Ultralight] Hooked IDirect3D9::CreateDevice @ 0x%08X (vtbl=0x%08X)",
+                      (unsigned)(uintptr_t)g_origCreateDevice, (unsigned)(uintptr_t)vtbl);
+        }
     }
+    return d3d;
+}
 
-    RECT rc;
-    GetClientRect(g_gameHwnd, &rc);
-    uint32_t initW = (rc.right > rc.left) ? (uint32_t)(rc.right - rc.left) : 1024;
-    uint32_t initH = (rc.bottom > rc.top) ? (uint32_t)(rc.bottom - rc.top) : 768;
-
-    if (!LaunchUiHostProcess(initW, initH)) {
-        return 2;
+static FARPROC WINAPI Hook_GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
+    FARPROC res = g_origGetProcAddress(hModule, lpProcName);
+    if (res != NULL && ((uintptr_t)lpProcName > 0xFFFFu)) {
+        if (strcmp(lpProcName, "Direct3DCreate9") == 0) {
+            g_origDirect3DCreate9 = (PFN_Direct3DCreate9)res;
+            XelionLog("[Ultralight] Intercepted GetProcAddress(\"Direct3DCreate9\") -> 0x%08X",
+                      (unsigned)(uintptr_t)res);
+            return (FARPROC)Hook_Direct3DCreate9;
+        }
     }
+    return res;
+}
 
-    if (!HookDX9Vtable()) {
-        XelionLog("[Ultralight] Failed to hook DX9 vtable.");
-        return 3;
+static BOOL HookExeIatFunction(const char* dllName, const char* funcName, void* hookFn, void** outOrig) {
+    uint8_t* base = (uint8_t*)GetModuleHandleA(NULL);
+    if (!base) return FALSE;
+
+    PIMAGE_DOS_HEADER dos = (PIMAGE_DOS_HEADER)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return FALSE;
+
+    PIMAGE_NT_HEADERS nt = (PIMAGE_NT_HEADERS)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return FALSE;
+
+    DWORD impRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (impRva == 0) return FALSE;
+
+    PIMAGE_IMPORT_DESCRIPTOR imp = (PIMAGE_IMPORT_DESCRIPTOR)(base + impRva);
+    for (; imp->Name != 0; ++imp) {
+        const char* modName = (const char*)(base + imp->Name);
+        if (_stricmp(modName, dllName) != 0) continue;
+
+        PIMAGE_THUNK_DATA origThunk = (PIMAGE_THUNK_DATA)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
+        PIMAGE_THUNK_DATA iatThunk  = (PIMAGE_THUNK_DATA)(base + imp->FirstThunk);
+
+        for (; origThunk->u1.AddressOfData != 0; ++origThunk, ++iatThunk) {
+            if (IMAGE_SNAP_BY_ORDINAL(origThunk->u1.Ordinal)) continue;
+            PIMAGE_IMPORT_BY_NAME ibn = (PIMAGE_IMPORT_BY_NAME)(base + origThunk->u1.AddressOfData);
+            if (strcmp((const char*)ibn->Name, funcName) == 0) {
+                DWORD oldProt = 0;
+                if (!VirtualProtect(&iatThunk->u1.Function, sizeof(void*), PAGE_READWRITE, &oldProt)) {
+                    return FALSE;
+                }
+                if (outOrig) *outOrig = (void*)(uintptr_t)iatThunk->u1.Function;
+                iatThunk->u1.Function = (uintptr_t)hookFn;
+                VirtualProtect(&iatThunk->u1.Function, sizeof(void*), oldProt, &oldProt);
+                return TRUE;
+            }
+        }
     }
-
-    g_origWndProc = (WNDPROC)SetWindowLongPtrA(
-        g_gameHwnd, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc);
-    XelionLog("[Ultralight] Subclassed HWND 0x%08X (%ux%u).",
-              (unsigned)(uintptr_t)g_gameHwnd, initW, initH);
-    return 0;
+    return FALSE;
 }
 
 void PatchUltralight_Install(void) {
@@ -954,9 +986,9 @@ void PatchUltralight_Install(void) {
         g_locksInit = TRUE;
     }
 
-    HANDLE hThread = CreateThread(NULL, 0, UltralightInitThread, NULL, 0, NULL);
-    if (hThread) {
-        CloseHandle(hThread);
-    }
-    XelionLog("[Ultralight] Init thread started.");
+    BOOL hooked = HookExeIatFunction(
+        "KERNEL32.dll", "GetProcAddress",
+        (void*)Hook_GetProcAddress, (void**)&g_origGetProcAddress);
+    XelionLog("[Ultralight] Installed GetProcAddress IAT hook=%d (orig=0x%08X)",
+              (int)hooked, (unsigned)(uintptr_t)g_origGetProcAddress);
 }
