@@ -27,6 +27,8 @@ void PatchUltralight_Install(void);
 
 // Ultralight UI runtime helpers (implemented in patch_ultralight.c)
 BOOL PatchUltralight_HasKeyboardFocus(void);
+BOOL PatchUltralight_IsMouseOverUI(void);
+BOOL PatchUltralight_IsMouseCaptured(void);
 BOOL PatchUltralight_SendGameToJS(const char* eventName, const char* jsonPayload);
 
 // Main-thread JS -> Game event bridge (implemented in bridge_packets.c)

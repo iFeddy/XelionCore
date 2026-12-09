@@ -202,14 +202,15 @@ static bool CreateFBMapping(DWORD pid, uint32_t generation, uint32_t width, uint
     return true;
 }
 
-static void PublishDirtySurface(void) {
+static void PublishSurface(bool forceFull) {
     if (g_host.view == NULL || g_host.fbHdr == NULL) return;
 
     ULSurface surface = ulViewGetSurface(g_host.view);
     if (surface == NULL) return;
 
     ULIntRect dirty = ulSurfaceGetDirtyBounds(surface);
-    if (ulIntRectIsEmpty(dirty)) return;
+    bool needPublish = forceFull || (g_host.fbHdr->frameSeq == 0) || !ulIntRectIsEmpty(dirty);
+    if (!needPublish) return;
 
     ULBitmap bmp = ulBitmapSurfaceGetBitmap((ULBitmapSurface)surface);
     if (bmp == NULL) return;
@@ -217,8 +218,7 @@ static void PublishDirtySurface(void) {
     uint32_t bmpW = ulBitmapGetWidth(bmp);
     uint32_t bmpH = ulBitmapGetHeight(bmp);
     uint32_t bmpRowBytes = ulBitmapGetRowBytes(bmp);
-    if (bmpW != g_host.width || bmpH != g_host.height) {
-        ulSurfaceClearDirtyBounds(surface);
+    if (bmpW == 0 || bmpH == 0) {
         return;
     }
 
@@ -232,17 +232,18 @@ static void PublishDirtySurface(void) {
     uint32_t nextSlot = hdr->activeSlot ^ 1u;
     uint8_t* dstPixels = g_host.fbBase + hdr->slotOffset[nextSlot];
     uint32_t dstStride = hdr->stride;
+    uint32_t copyH = (bmpH < g_host.height) ? bmpH : g_host.height;
+    uint32_t copyRowBytes = (bmpRowBytes < dstStride) ? bmpRowBytes : dstStride;
 
-    // Copy full frame into inactive slot so alpha hit-testing in the client
+    // Copy frame into inactive slot so alpha hit-testing in the client
     // always sees a consistent full-frame buffer on activeSlot.
-    if (bmpRowBytes == dstStride) {
-        memcpy(dstPixels, srcPixels, (size_t)dstStride * (size_t)bmpH);
+    if (bmpRowBytes == dstStride && bmpH == g_host.height) {
+        memcpy(dstPixels, srcPixels, (size_t)dstStride * (size_t)copyH);
     } else {
         const uint8_t* srcRow = (const uint8_t*)srcPixels;
         uint8_t* dstRow = dstPixels;
-        uint32_t copyBytes = (bmpRowBytes < dstStride) ? bmpRowBytes : dstStride;
-        for (uint32_t y = 0; y < bmpH; ++y) {
-            memcpy(dstRow, srcRow, copyBytes);
+        for (uint32_t y = 0; y < copyH; ++y) {
+            memcpy(dstRow, srcRow, copyRowBytes);
             srcRow += bmpRowBytes;
             dstRow += dstStride;
         }
@@ -255,6 +256,9 @@ static void PublishDirtySurface(void) {
     int32_t dy = dirty.top;
     int32_t dr = dirty.right;
     int32_t db = dirty.bottom;
+    if (forceFull || ulIntRectIsEmpty(dirty)) {
+        dx = 0; dy = 0; dr = (int32_t)bmpW; db = (int32_t)bmpH;
+    }
     if (dx < 0) dx = 0;
     if (dy < 0) dy = 0;
     if (dr > (int32_t)bmpW) dr = (int32_t)bmpW;
@@ -490,8 +494,9 @@ static void HandleResize(const XelionIpcResize* req) {
 
     ulViewResize(g_host.view, req->width, req->height);
     ulUpdate(g_host.renderer);
+    ulRefreshDisplay(g_host.renderer, 0);
     ulRender(g_host.renderer);
-    PublishDirtySurface();
+    PublishSurface(true);
 
     XelionIpcResize ack;
     ack.width      = g_host.width;
@@ -829,7 +834,7 @@ int main(int argc, char** argv) {
         ulUpdate(g_host.renderer);
         ulRefreshDisplay(g_host.renderer, 0);
         ulRender(g_host.renderer);
-        PublishDirtySurface();
+        PublishSurface(false);
 
         if (g_host.standalone && ++standaloneFrames >= 30) {
             HostLog("Standalone smoke test completed (%u frames, frameSeq=%u).",

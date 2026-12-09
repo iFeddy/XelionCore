@@ -56,10 +56,13 @@ static BOOL g_locksInit = FALSE;
 static HWND g_gameHwnd = NULL;
 static WNDPROC g_origWndProc = NULL;
 
+typedef unsigned int (__fastcall *PFN_NiDX9_EndFrame)(void* self, void* edx);
+#define FIESTA_ADDR_NIDX9_ENDFRAME 0x008E2580u
+
 static PFN_GetProcAddress g_origGetProcAddress = NULL;
 static PFN_Direct3DCreate9 g_origDirect3DCreate9 = NULL;
 static PFN_D3D9_CreateDevice g_origCreateDevice = NULL;
-static PFN_EndScene g_origEndScene = NULL;
+static PFN_NiDX9_EndFrame g_origNiDX9EndFrame = NULL;
 static PFN_Reset g_origReset = NULL;
 
 static IDirect3DStateBlock9* g_stateBlock = NULL;
@@ -93,8 +96,28 @@ static uint32_t g_jsQueueTail = 0;
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
+static BOOL UltralightHitTestAlpha(int x, int y);
+
 BOOL PatchUltralight_HasKeyboardFocus(void) {
     return InterlockedCompareExchange(&g_uiHasKeyboardFocus, 0, 0) != 0;
+}
+
+BOOL PatchUltralight_IsMouseCaptured(void) {
+    return InterlockedCompareExchange(&g_uiMouseCaptured, 0, 0) != 0;
+}
+
+BOOL PatchUltralight_IsMouseOverUI(void) {
+    if (InterlockedCompareExchange(&g_uiMouseCaptured, 0, 0) != 0) {
+        return TRUE;
+    }
+    if (g_gameHwnd == NULL || InterlockedCompareExchange(&g_pipeConnected, 0, 0) == 0) {
+        return FALSE;
+    }
+    POINT pt;
+    if (!GetCursorPos(&pt) || !ScreenToClient(g_gameHwnd, &pt)) {
+        return FALSE;
+    }
+    return UltralightHitTestAlpha(pt.x, pt.y);
 }
 
 // ---------------------------------------------------------------------------
@@ -306,10 +329,23 @@ static BOOL UltralightHitTestAlpha(int x, int y) {
     if (g_fbHdr != NULL && g_fbBase != NULL) {
         uint32_t w = g_fbHdr->width;
         uint32_t h = g_fbHdr->height;
-        if (x >= 0 && y >= 0 && (uint32_t)x < w && (uint32_t)y < h) {
+        int sx = x;
+        int sy = y;
+        if (g_gameHwnd != NULL) {
+            RECT rc;
+            if (GetClientRect(g_gameHwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+                int cw = rc.right - rc.left;
+                int ch = rc.bottom - rc.top;
+                if ((uint32_t)cw != w || (uint32_t)ch != h) {
+                    sx = (int)((int64_t)x * (int64_t)w / cw);
+                    sy = (int)((int64_t)y * (int64_t)h / ch);
+                }
+            }
+        }
+        if (sx >= 0 && sy >= 0 && (uint32_t)sx < w && (uint32_t)sy < h) {
             uint32_t slot = g_fbHdr->activeSlot & 1u;
             const uint8_t* pixels = g_fbBase + g_fbHdr->slotOffset[slot];
-            const uint8_t* px = pixels + (size_t)y * g_fbHdr->stride + (size_t)x * 4u;
+            const uint8_t* px = pixels + (size_t)sy * g_fbHdr->stride + (size_t)sx * 4u;
             if (px[3] > 0) {
                 hit = TRUE;
             }
@@ -420,6 +456,8 @@ static void ReleaseDX9Resources(void) {
     g_texH = 0;
     g_lastUploadedGen = 0;
     g_lastUploadedSeq = 0;
+    g_loggedFirstEndScene = FALSE;
+    g_loggedFirstDraw = FALSE;
 }
 
 static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
@@ -440,8 +478,10 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
 
     if (!g_loggedFirstEndScene) {
         g_loggedFirstEndScene = TRUE;
-        XelionLog("[Ultralight] First EndScene reached (dev=0x%08X, isBackBuffer=%d)",
-                  (unsigned)(uintptr_t)dev, (int)isBackBuffer);
+        uint32_t seqSnap = (g_fbHdr != NULL) ? g_fbHdr->frameSeq : 0;
+        uint32_t genSnap = (g_fbHdr != NULL) ? g_fbHdr->generation : 0;
+        XelionLog("[Ultralight] First EndScene reached (dev=0x%08X, isBackBuffer=%d, gen=%u, fbSeq=%u)",
+                  (unsigned)(uintptr_t)dev, (int)isBackBuffer, genSnap, seqSnap);
     }
     if (!isBackBuffer) {
         return;
@@ -575,15 +615,43 @@ static void RenderOverlayOnDevice(IDirect3DDevice9* dev) {
     }
 }
 
-static HRESULT WINAPI Hook_EndScene(IDirect3DDevice9* dev) {
-    DrainJSQueueOnMainThread();
-    RenderOverlayOnDevice(dev);
-    return g_origEndScene(dev);
+static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+static void EnsureWndProcSubclassed(void) {
+    if (g_gameHwnd == NULL) return;
+    WNDPROC cur = (WNDPROC)GetWindowLongPtrA(g_gameHwnd, GWLP_WNDPROC);
+    if (cur != NULL && cur != Hook_WndProc) {
+        g_origWndProc = cur;
+        SetWindowLongPtrA(g_gameHwnd, GWLP_WNDPROC, (LONG_PTR)Hook_WndProc);
+        XelionLog("[Ultralight] Re-subclassed game HWND 0x%08X (prev=0x%08X)",
+                  (unsigned)(uintptr_t)g_gameHwnd, (unsigned)(uintptr_t)cur);
+    }
 }
+
+static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
+    EnsureWndProcSubclassed();
+    DrainJSQueueOnMainThread();
+
+    if (self != NULL && *((const uint8_t*)self + 0x4F8) == 0) {
+        IDirect3DDevice9* dev = *(IDirect3DDevice9**)((const uint8_t*)self + 0x84);
+        if (dev != NULL) {
+            RenderOverlayOnDevice(dev);
+        }
+    }
+    return g_origNiDX9EndFrame(self, edx);
+}
+
+static void* HookComVtableSlot(void** vtbl, size_t index, void* hookFn);
 
 static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pParams) {
     ReleaseDX9Resources();
     HRESULT hr = g_origReset(dev, pParams);
+    if (SUCCEEDED(hr)) {
+        void** vtbl = *(void***)dev;
+        void* r = HookComVtableSlot(vtbl, 16, (void*)Hook_Reset);
+        if (r && r != (void*)Hook_Reset) g_origReset = (PFN_Reset)r;
+        XelionLog("[Ultralight] Reset() succeeded (vtbl=0x%08X)", (unsigned)(uintptr_t)vtbl);
+    }
     if (SUCCEEDED(hr) && pParams != NULL && pParams->BackBufferWidth > 0 && pParams->BackBufferHeight > 0) {
         uint32_t newW = pParams->BackBufferWidth;
         uint32_t newH = pParams->BackBufferHeight;
@@ -871,9 +939,7 @@ static HRESULT WINAPI Hook_D3D9_CreateDevice(
         void** vtbl = *(void***)realDev;
 
         void* origReset = HookComVtableSlot(vtbl, 16, (void*)Hook_Reset);
-        void* origEndScene = HookComVtableSlot(vtbl, 42, (void*)Hook_EndScene);
         if (origReset != (void*)Hook_Reset) g_origReset = (PFN_Reset)origReset;
-        if (origEndScene != (void*)Hook_EndScene) g_origEndScene = (PFN_EndScene)origEndScene;
 
         HWND targetHwnd = hFocusWindow;
         if (targetHwnd == NULL && pPresentationParameters != NULL) {
@@ -986,9 +1052,14 @@ void PatchUltralight_Install(void) {
         g_locksInit = TRUE;
     }
 
+    // Hook NiDX9Renderer::vfunc_67 (0x008E2580, exact 10-byte prologue: PUSH ESI; MOV ESI,ECX; CMP [ESI+4F8],0)
+    // Runs on every single frame rendered by Gamebryo right before IDirect3DDevice9::EndScene().
+    g_origNiDX9EndFrame = (PFN_NiDX9_EndFrame)XelionInstallDetour(
+        FIESTA_ADDR_NIDX9_ENDFRAME, (void*)Hook_NiDX9_EndFrame, 10);
+
     BOOL hooked = HookExeIatFunction(
         "KERNEL32.dll", "GetProcAddress",
         (void*)Hook_GetProcAddress, (void**)&g_origGetProcAddress);
-    XelionLog("[Ultralight] Installed GetProcAddress IAT hook=%d (orig=0x%08X)",
-              (int)hooked, (unsigned)(uintptr_t)g_origGetProcAddress);
+    XelionLog("[Ultralight] Installed NiDX9::EndFrame detour=0x%08X + GetProcAddress IAT hook=%d",
+              (unsigned)(uintptr_t)g_origNiDX9EndFrame, (int)hooked);
 }
