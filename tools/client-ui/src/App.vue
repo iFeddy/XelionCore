@@ -5,6 +5,7 @@ import { WINDOW_REGISTRY } from './core/windows/windowRegistry'
 import GameWindow from './core/windows/GameWindow.vue'
 import DevDock from './core/dev/DevDock.vue'
 import { xelion } from './core/bridge/xelion'
+import skinUrl from './assets/skin.png'
 
 const store = useWindowStore()
 
@@ -33,16 +34,9 @@ onUnmounted(() => {
 
 <template>
   <div class="fixed inset-0 pointer-events-none">
-    <GameWindow
-      v-for="win in store.openWindows"
-      :key="win.id"
-      :id="win.id"
-      :title="win.title"
-      :x="win.x"
-      :y="win.y"
-      :width="win.width"
-      :z-index="win.zIndex"
-    >
+    <img :src="skinUrl" alt="" class="fixed w-px h-px opacity-0 pointer-events-none" />
+    <GameWindow v-for="win in store.openWindows" :key="win.id" :id="win.id" :title="win.title" :x="win.x" :y="win.y"
+      :width="win.width" :z-index="win.zIndex" :image="WINDOW_REGISTRY[win.id].image">
       <component :is="WINDOW_REGISTRY[win.id].component" />
     </GameWindow>
 

@@ -6,6 +6,7 @@
 
 #include "patch_common.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Native Fiesta.bin packet sender (verified in Fiesta.bin):
@@ -19,6 +20,20 @@ typedef int (__thiscall *PFN_FiestaSendPacket)(
 
 static uint16_t MakeNetCommand(uint8_t department, uint16_t command) {
     return (uint16_t)(((uint16_t)(department & 0x3Fu) << 10) | (command & 0x3FFu));
+}
+
+static int ExtractJsonInt(const char* json, const char* key, int defaultVal) {
+    if (json == NULL || key == NULL) return defaultVal;
+    char pattern[64];
+    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
+    const char* p = strstr(json, pattern);
+    if (p == NULL) return defaultVal;
+    p = strchr(p + strlen(pattern), ':');
+    if (p == NULL) return defaultVal;
+    char* endPtr = NULL;
+    long val = strtol(p + 1, &endPtr, 10);
+    if (endPtr == p + 1) return defaultVal;
+    return (int)val;
 }
 
 // Helper for future PROTO_NC_* packet sends from main thread
@@ -61,8 +76,10 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
     }
 
     if (strcmp(eventName, "attendance:claim") == 0) {
-        PatchUltralight_SendGameToJS("attendance:claimed",
-            "{\"ok\":true,\"day\":1}");
+        int day = ExtractJsonInt(jsonPayload, "day", 1);
+        char reply[64];
+        snprintf(reply, sizeof(reply), "{\"ok\":true,\"day\":%d}", day);
+        PatchUltralight_SendGameToJS("attendance:claimed", reply);
         return;
     }
 }
