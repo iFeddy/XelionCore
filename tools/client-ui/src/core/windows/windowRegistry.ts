@@ -1,5 +1,6 @@
 import { defineAsyncComponent, type Component } from 'vue'
 import storeIcon from '../../assets/icons/store.png'
+import attendIcon from '../../assets/icons/attend.png'
 
 export type WindowId = 'demo' | 'shop' | 'pet' | 'attendance'
 
@@ -36,5 +37,6 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     title: 'Asistencia Diaria',
     defaultWidth: 560,
     component: defineAsyncComponent(() => import('../../features/attendance/AttendanceWindow.vue')),
+    image: attendIcon,
   },
 }

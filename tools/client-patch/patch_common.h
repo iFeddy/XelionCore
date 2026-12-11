@@ -24,6 +24,7 @@ void PatchBeautyShop_Install(void);
 void PatchFont_Install(void);
 void PatchLogin_Install(void);
 void PatchUltralight_Install(void);
+void BridgePackets_Install(void);
 
 // Ultralight UI runtime helpers (implemented in patch_ultralight.c)
 BOOL PatchUltralight_HasKeyboardFocus(void);

@@ -1,88 +1,276 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { Award, Check, Clock } from 'lucide-vue-next'
 import { xelion } from '../../core/bridge/xelion'
-import type { DayReward } from './types'
+import rewardConfig from '../../../../../data/World/Attendance/AttendanceReward.json'
+import type { DayReward, MilestoneReward } from './types'
 import AttendanceDaySlot from './AttendanceDaySlot.vue'
+import RewardBurst from './RewardBurst.vue'
 
-const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+interface SyncPayload {
+  curIndex?: number
+  keepSeconds?: number
+  elapsedSeconds?: number
+  earnedDays?: number[]
+  claimedRewards?: number[]
+}
 
-const now = new Date()
-const today = now.getDate()
-const totalDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-const monthTag = MONTHS_SHORT[now.getMonth()]
+const DEFAULT_KEEP_SECONDS = (rewardConfig.joinKeepMinutes ?? 30) * 60
 
-const days = ref<DayReward[]>(
-  Array.from({ length: totalDaysInMonth }, (_, idx) => {
-    const day = idx + 1
-    const isWeeklyBonus = day % 7 === 0
-    return {
-      day,
-      label: `${day} ${monthTag}`,
-      reward: isWeeklyBonus ? `Cofre Semanal #${day / 7}` : `Recompensa ${day} ${monthTag}`,
-      claimed: false,
-      claimable: day === today,
-      missed: day < today,
-    }
-  })
-)
+const initialDay = Math.min(new Date().getDate(), 28)
+const curIndex = ref<number>(new Date().getDate() <= 28 ? initialDay - 1 : 28)
+const keepSeconds = ref<number>(DEFAULT_KEEP_SECONDS)
+const remainingSeconds = ref<number>(DEFAULT_KEEP_SECONDS)
+const earnedSet = ref<Set<number>>(new Set())
+const claimedSet = ref<Set<number>>(new Set())
 
-const claimedCount = computed(() => days.value.filter((d) => d.claimed).length)
-const burstDay = ref<number | null>(null)
+const burstKey = ref<number | null>(null)
 let burstTimer: ReturnType<typeof setTimeout> | null = null
-let lastClickedDay = today
+let countdownTimer: ReturnType<typeof setInterval> | null = null
+let lastClickedRewardId = 0
 
-function triggerBurst(day: number) {
+function triggerBurst(key: number) {
   if (burstTimer) clearTimeout(burstTimer)
-  burstDay.value = day
+  burstKey.value = key
   burstTimer = setTimeout(() => {
-    burstDay.value = null
+    burstKey.value = null
     burstTimer = null
   }, 750)
 }
 
-function onClaim(item: DayReward) {
-  lastClickedDay = item.day
-  xelion.send('attendance:claim', { day: item.day })
+function formatHMS(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec))
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0')
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
+  const ss = String(s % 60).padStart(2, '0')
+  return `${hh}:${mm}:${ss}`
 }
 
-let offClaim: (() => void) | null = null
-onMounted(() => {
-  offClaim = xelion.on<{ ok?: boolean; day?: number }>('attendance:claimed', (res) => {
-    if (res && res.ok === false) return
+const isOutsideCycle = computed(() => curIndex.value >= 28)
+const todayNumber = computed(() => (curIndex.value < 28 ? curIndex.value + 1 : 29))
+const isTodayEarned = computed(() => !isOutsideCycle.value && earnedSet.value.has(todayNumber.value))
 
-    const targetDay = res?.day ?? lastClickedDay
-    const found = days.value.find((d) => d.day === targetDay)
-    if (found) {
-      found.claimed = true
-      found.claimable = false
-      found.missed = false
-      triggerBurst(targetDay)
+const statusText = computed(() => {
+  if (isOutsideCycle.value) {
+    return 'Ciclo mensual completado (días 29–31 sin conteo)'
+  }
+  if (isTodayEarned.value) {
+    return 'Tiempo Restante: 00:00:00 (¡Día completado!)'
+  }
+  return `Tiempo Restante: ${formatHMS(remainingSeconds.value)}`
+})
+
+const days = computed<DayReward[]>(() => {
+  return Array.from({ length: 28 }, (_, idx) => {
+    const day = idx + 1
+    const cfg = rewardConfig.daily.find((d) => d.day === day)
+    const earned = earnedSet.value.has(day)
+    const claimed = claimedSet.value.has(day)
+    const claimable = earned && !claimed
+    const todayPending = !isOutsideCycle.value && day === todayNumber.value && !earned && !claimed
+    const missed = day < todayNumber.value && !earned && !claimed
+
+    return {
+      day,
+      rewardId: day,
+      label: `Día ${day}`,
+      reward: cfg?.label ?? `Recompensa Día ${day}`,
+      quantity: cfg?.quantity ?? 1,
+      icon: cfg?.icon || undefined,
+      earned,
+      claimed,
+      claimable,
+      todayPending,
+      missed,
     }
   })
 })
 
+const milestones = computed<MilestoneReward[]>(() => {
+  const earned = earnedSet.value
+  const claimed = claimedSet.value
+
+  const defs = [
+    { rewardId: 101, requirement: 'Semana 1 (Días 1–7)', check: () => [1, 2, 3, 4, 5, 6, 7].every((d) => earned.has(d)) },
+    { rewardId: 102, requirement: 'Semana 2 (Días 8–14)', check: () => [8, 9, 10, 11, 12, 13, 14].every((d) => earned.has(d)) },
+    { rewardId: 103, requirement: 'Semana 3 (Días 15–21)', check: () => [15, 16, 17, 18, 19, 20, 21].every((d) => earned.has(d)) },
+    { rewardId: 128, requirement: 'Mes Completo (28 Días)', check: () => earned.size >= 28 },
+  ]
+
+  return defs.map((def) => {
+    const cfg = rewardConfig.milestones.find((m) => m.rewardId === def.rewardId)
+    const isClaimed = claimed.has(def.rewardId)
+    const isUnlocked = def.check()
+    return {
+      rewardId: def.rewardId,
+      label: cfg?.label ?? def.requirement,
+      requirement: def.requirement,
+      icon: cfg?.icon || undefined,
+      unlocked: isUnlocked,
+      claimed: isClaimed,
+      claimable: isUnlocked && !isClaimed,
+    }
+  })
+})
+
+const earnedCount = computed(() => earnedSet.value.size)
+
+function onClaimDay(item: DayReward) {
+  if (!item.claimable) return
+  lastClickedRewardId = item.rewardId
+  xelion.send('attendance:claim', { index: item.day - 1, rewardId: item.rewardId })
+}
+
+function onClaimMilestone(item: MilestoneReward) {
+  if (!item.claimable) return
+  lastClickedRewardId = item.rewardId
+  xelion.send('attendance:claim', { index: 0, rewardId: item.rewardId })
+}
+
+function applySync(data?: SyncPayload) {
+  if (!data) return
+  if (typeof data.curIndex === 'number') {
+    curIndex.value = data.curIndex
+  }
+  const keep = typeof data.keepSeconds === 'number' && data.keepSeconds > 0 ? data.keepSeconds : DEFAULT_KEEP_SECONDS
+  keepSeconds.value = keep
+
+  const earned = new Set<number>(data.earnedDays ?? [])
+  earnedSet.value = earned
+  claimedSet.value = new Set<number>(data.claimedRewards ?? [])
+
+  const today = curIndex.value < 28 ? curIndex.value + 1 : 29
+  if (curIndex.value >= 28 || earned.has(today)) {
+    remainingSeconds.value = 0
+  } else {
+    const elapsed = typeof data.elapsedSeconds === 'number' ? Math.max(0, data.elapsedSeconds) : 0
+    remainingSeconds.value = Math.max(0, keep - elapsed)
+  }
+}
+
+let offClaim: (() => void) | null = null
+let offSync: (() => void) | null = null
+
+onMounted(() => {
+  offSync = xelion.on<SyncPayload>('attendance:sync', (data) => {
+    applySync(data)
+  })
+
+  offClaim = xelion.on<{ ok?: boolean; rewardId?: number }>('attendance:claimed', (res) => {
+    if (res && res.ok === false) return
+    const targetRewardId = res?.rewardId ?? lastClickedRewardId
+    if (!targetRewardId) return
+
+    const next = new Set(claimedSet.value)
+    next.add(targetRewardId)
+    claimedSet.value = next
+    triggerBurst(targetRewardId)
+  })
+
+  countdownTimer = setInterval(() => {
+    if (!isOutsideCycle.value && !isTodayEarned.value && remainingSeconds.value > 0) {
+      remainingSeconds.value -= 1
+    }
+  }, 1000)
+
+  xelion.send('attendance:requestSync', {})
+})
+
 onUnmounted(() => {
+  offSync?.()
   offClaim?.()
   if (burstTimer) clearTimeout(burstTimer)
+  if (countdownTimer) clearInterval(countdownTimer)
 })
 </script>
 
 <template>
   <div class="select-none">
-    <div class="text-sm text-right pb-3 font-bold text-white [text-shadow:0_1px_1px_#000]">
-      Información de Asistencia Diaria
-      <p class="text-[10px] font-light text-slate-200 [text-shadow:0_1px_1px_#000]">
-        Conectate todos los días para recibir una recompensa diaria y completá la semana para un premio extra.
-      </p>
+    <!-- Encabezado y contador en tiempo real -->
+    <div class="flex items-start justify-between gap-2 pb-2.5">
+      <div
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-bold tracking-tight [text-shadow:0_1px_1px_#000]"
+        :class="
+          isTodayEarned
+            ? 'bg-emerald-950/75 border-emerald-500/60 text-emerald-300'
+            : 'bg-slate-900/80 border-cyan-500/45 text-cyan-200'
+        "
+      >
+        <Clock :size="13" :stroke-width="2.2" />
+        <span>{{ statusText }}</span>
+      </div>
+
+      <div class="text-right">
+        <div class="text-sm font-bold text-white leading-tight [text-shadow:0_1px_1px_#000]">
+          Asistencia Diaria (28 Días)
+        </div>
+        <p class="text-[10px] font-light text-slate-200 [text-shadow:0_1px_1px_#000]">
+          Jugá 30 min diarios para habilitar el cofre del día y los premios semanales.
+        </p>
+      </div>
     </div>
 
+    <!-- Grilla 7x4 (28 días) -->
     <div class="grid grid-cols-7 gap-1.5">
-      <AttendanceDaySlot v-for="d in days" :key="d.day" :item="d" :bursting="burstDay === d.day" @claim="onClaim" />
+      <AttendanceDaySlot
+        v-for="d in days"
+        :key="d.day"
+        :item="d"
+        :bursting="burstKey === d.rewardId"
+        @claim="onClaimDay"
+      />
     </div>
 
-    <div class="mt-4 pt-2 border-t border-white/10 text-center space-y-1">
-      <div class="text-[15px] text-[#ffe45e] [text-shadow:0_1px_1px_#000]">
-        Días de asistencia: {{ claimedCount }} / {{ days.length }}
+    <!-- 4 Regalos de hito: Semana 1, Semana 2, Semana 3 y Día 28 -->
+    <div class="mt-3 pt-2.5 border-t border-white/10">
+      <div class="text-[11px] font-bold text-[#ffe45e] mb-1.5 [text-shadow:0_1px_1px_#000]">
+        Cofres de Hito Mensual
+      </div>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button
+          v-for="m in milestones"
+          :key="m.rewardId"
+          type="button"
+          :title="m.requirement"
+          @click="onClaimMilestone(m)"
+          class="relative rounded-lg px-2 py-1.5 flex items-center gap-2 text-left transition-colors"
+          :class="[
+            burstKey === m.rewardId ? 'z-30' : '',
+            m.claimed
+              ? 'bg-gradient-to-b from-[#6e501b] via-[#473310] to-[#291d08] border border-[#c7a14a] cursor-default'
+              : m.claimable
+                ? 'bg-gradient-to-b from-[#2b529e] via-[#1a346b] to-[#0f1f45] border border-[#6ca0eb] hover:border-[#ffe45e] cursor-pointer'
+                : 'bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] border border-white/10 opacity-65 cursor-default',
+          ]"
+        >
+          <RewardBurst v-if="burstKey === m.rewardId" />
+          <Award
+            :size="18"
+            :stroke-width="2"
+            :class="m.claimed ? 'text-[#f3d47a]' : m.claimable ? 'text-[#ffe45e]' : 'text-neutral-400'"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-bold text-white truncate leading-tight [text-shadow:0_1px_1px_#000]">
+              {{ m.label }}
+            </div>
+            <div class="text-[9px] text-slate-300 truncate leading-tight">
+              {{ m.requirement }}
+            </div>
+          </div>
+          <span
+            v-if="m.claimed"
+            class="size-4 rounded-full bg-emerald-600 border border-emerald-300 flex items-center justify-center text-white shrink-0"
+          >
+            <Check :size="10" :stroke-width="3" />
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Pie -->
+    <div class="mt-2.5 pt-2 border-t border-white/10 text-center">
+      <div class="text-[13px] font-bold text-[#ffe45e] [text-shadow:0_1px_1px_#000]">
+        Días completados este mes: {{ earnedCount }} / 28
       </div>
     </div>
   </div>

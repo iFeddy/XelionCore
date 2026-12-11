@@ -18,17 +18,23 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 let offDevToggle: (() => void) | null = null
+let offAttendanceToggle: (() => void) | null = null
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   offDevToggle = xelion.on('dev:toggle', () => {
     store.toggleDevDock()
   })
+  offAttendanceToggle = xelion.on('attendance:toggle', () => {
+    const meta = WINDOW_REGISTRY.attendance
+    store.toggle(meta.id, meta.title, meta.defaultWidth)
+  })
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   offDevToggle?.()
+  offAttendanceToggle?.()
 })
 </script>
 

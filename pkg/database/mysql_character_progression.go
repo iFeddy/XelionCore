@@ -444,9 +444,17 @@ func (r *MySQLCharacterRepository) DeleteCharacterQuest(charNo int, questNo int)
 	return nil
 }
 
-// GetAttendance obtiene la lista de fechas de asistencia del personaje invocando usp_Attendance_getCallDateList.
-func (r *MySQLCharacterRepository) GetAttendance(charNo int) ([]time.Time, error) {
-	rows, err := r.db.Query("CALL usp_Attendance_getCallDateList(?, '2000-01-01', '2099-12-31', @out_nRet)", charNo)
+// attendanceSQLDateTime serializa un instante al formato DATETIME de MySQL en hora local del servidor,
+// replicando el tm local que WorldManager.exe entrega a Character.exe en los PROTO_NC_CHAR_EVENT_ATTENDANCE_*_DB_REQ.
+func attendanceSQLDateTime(t time.Time) string {
+	return t.Local().Format("2006-01-02 15:04:05")
+}
+
+// GetAttendance obtiene las fechas de asistencia del rango indicado invocando usp_Attendance_getCallDateList
+// (fc_NC_CHAR_EVENT_ATTENDANCE_LIST_DB_REQ: tmEventStartDate / tmEventEndDate).
+func (r *MySQLCharacterRepository) GetAttendance(charNo int, dStart, dEnd time.Time) ([]time.Time, error) {
+	rows, err := r.db.Query("CALL usp_Attendance_getCallDateList(?, ?, ?, @out_nRet)",
+		charNo, attendanceSQLDateTime(dStart), attendanceSQLDateTime(dEnd))
 	if err != nil {
 		return nil, fmt.Errorf("error calling usp_Attendance_getCallDateList(%d): %w", charNo, err)
 	}
@@ -455,56 +463,67 @@ func (r *MySQLCharacterRepository) GetAttendance(charNo int) ([]time.Time, error
 	var dates []time.Time
 	for rows.Next() {
 		var d time.Time
-		if err := rows.Scan(&d); err == nil {
-			dates = append(dates, d)
+		if err := rows.Scan(&d); err != nil {
+			return nil, fmt.Errorf("error scanning usp_Attendance_getCallDateList: %w", err)
 		}
+		dates = append(dates, d)
 	}
-	return dates, nil
+	return dates, rows.Err()
 }
 
-// CheckAttendance registra la marca de asistencia diaria invocando usp_Attendance_setCall.
-func (r *MySQLCharacterRepository) CheckAttendance(charNo int, dDate time.Time) error {
-	var ret int
-	err := r.db.QueryRow("CALL usp_Attendance_setCall(?, ?, @out_nRet)", charNo, dDate).Scan(&ret)
+// GetAttendanceCount cuenta las asistencias del rango indicado invocando usp_Attendance_getCount.
+func (r *MySQLCharacterRepository) GetAttendanceCount(charNo int, dStart, dEnd time.Time) (int, error) {
+	var count int
+	err := r.db.QueryRow("CALL usp_Attendance_getCount(?, ?, ?, @out_nRet)",
+		charNo, attendanceSQLDateTime(dStart), attendanceSQLDateTime(dEnd)).Scan(&count)
 	if err != nil {
-		return fmt.Errorf("error calling usp_Attendance_setCall: %w", err)
+		return 0, fmt.Errorf("error calling usp_Attendance_getCount(%d): %w", charNo, err)
 	}
-	return nil
+	return count, nil
 }
 
-// GetAttendanceRewards consulta las recompensas de asistencia reclamadas invocando usp_Attendance_getRewardList.
-func (r *MySQLCharacterRepository) GetAttendanceRewards(charNo int) ([]int, error) {
-	rows, err := r.db.Query("CALL usp_Attendance_getRewardList(?, '2000-01-01', @out_nRet)", charNo)
+// CheckAttendance registra la marca de asistencia diaria invocando usp_Attendance_setCall
+// (fc_NC_CHAR_EVENT_ATTENDANCE_CHECK_DB_REQ). Retorna nRet oficial: 0 OK, -1111 duplicado, -9999 error.
+func (r *MySQLCharacterRepository) CheckAttendance(charNo int, dDate time.Time) (int, error) {
+	var ret int
+	err := r.db.QueryRow("CALL usp_Attendance_setCall(?, ?, @out_nRet)", charNo, attendanceSQLDateTime(dDate)).Scan(&ret)
+	if err != nil {
+		return -9999, fmt.Errorf("error calling usp_Attendance_setCall: %w", err)
+	}
+	return ret, nil
+}
+
+// GetAttendanceRewards recupera las recompensas cobradas con dEventDate > dDate invocando usp_Attendance_getRewardList.
+func (r *MySQLCharacterRepository) GetAttendanceRewards(charNo int, dDate time.Time) ([]AttendanceRewardEntry, error) {
+	rows, err := r.db.Query("CALL usp_Attendance_getRewardList(?, ?, @out_nRet)", charNo, attendanceSQLDateTime(dDate))
 	if err != nil {
 		return nil, fmt.Errorf("error calling usp_Attendance_getRewardList(%d): %w", charNo, err)
 	}
 	defer rows.Close()
 
-	var rewards []int
+	var rewards []AttendanceRewardEntry
 	for rows.Next() {
-		var d time.Time
-		var rID int
-		if err := rows.Scan(&d, &rID); err == nil {
-			rewards = append(rewards, rID)
+		var e AttendanceRewardEntry
+		if err := rows.Scan(&e.EventDate, &e.RewardID); err != nil {
+			return nil, fmt.Errorf("error scanning usp_Attendance_getRewardList: %w", err)
 		}
+		rewards = append(rewards, e)
 	}
-	return rewards, nil
+	return rewards, rows.Err()
 }
 
-// SetAttendanceReward otorga y registra una recompensa de asistencia invocando usp_Attendance_setReward.
+// SetAttendanceReward registra una recompensa de asistencia con fecha de evento actual.
 func (r *MySQLCharacterRepository) SetAttendanceReward(charNo int, rewardID int) error {
-	var ret int
-	err := r.db.QueryRow("CALL usp_Attendance_setReward(?, NOW(), ?, @out_nRet)", charNo, rewardID).Scan(&ret)
-	if err != nil {
-		return fmt.Errorf("error calling usp_Attendance_setReward: %w", err)
-	}
-	return nil
+	_, err := r.SetAttendanceRewardAt(charNo, time.Now(), rewardID)
+	return err
 }
 
-// SetAttendanceRewardAt registra una recompensa de asistencia para la fecha de evento indicada invocando usp_Attendance_setReward.
+// SetAttendanceRewardAt registra una recompensa de asistencia invocando usp_Attendance_setReward
+// (fc_NC_CHAR_EVENT_ATTENDANCE_REWARD_DB_REQ). Retorna nRet oficial: 0 OK, -1111 ya cobrada, -9999 error.
 func (r *MySQLCharacterRepository) SetAttendanceRewardAt(charNo int, eventDate time.Time, rewardID int) (int, error) {
 	var ret int
-	err := r.db.QueryRow("CALL usp_Attendance_setReward(?, ?, ?, @out_nRet)", charNo, eventDate, rewardID).Scan(&ret)
+	err := r.db.QueryRow("CALL usp_Attendance_setReward(?, ?, ?, @out_nRet)",
+		charNo, attendanceSQLDateTime(eventDate), rewardID).Scan(&ret)
 	if err != nil {
 		return -9999, fmt.Errorf("error calling usp_Attendance_setReward: %w", err)
 	}

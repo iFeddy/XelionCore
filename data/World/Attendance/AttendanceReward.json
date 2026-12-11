@@ -1,0 +1,224 @@
+{
+  "_comment": "Premios de Asistencia Diaria XelionCore. Ciclo de 28 dias por mes calendario (dias 29-31 no puntuan). 'daily' = premio de cada dia (1..28). 'milestones' = textos/iconos de los cofres definidos en AttendReward.shn (AR_ID): el item que se entrega sale del SHN. El tiempo online requerido sale de AttendSchedule.shn (AS_JoinKeepTime, minutos) y debe coincidir con joinKeepMinutes.",
+  "joinKeepMinutes": 30,
+  "daily": [
+    {
+      "day": 1,
+      "itemInx": "BestLowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 2,
+      "itemInx": "BestLowSpPotion",
+      "quantity": 10,
+      "label": "Poción SP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 3,
+      "itemInx": "LowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 2) x10",
+      "icon": ""
+    },
+    {
+      "day": 4,
+      "itemInx": "NorHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 3) x10",
+      "icon": ""
+    },
+    {
+      "day": 5,
+      "itemInx": "HighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 4) x10",
+      "icon": ""
+    },
+    {
+      "day": 6,
+      "itemInx": "BestHighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 5) x10",
+      "icon": ""
+    },
+    {
+      "day": 7,
+      "itemInx": "FlyStone",
+      "quantity": 1,
+      "label": "Floatation Stone x1",
+      "icon": ""
+    },
+    {
+      "day": 8,
+      "itemInx": "BestLowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 9,
+      "itemInx": "BestLowSpPotion",
+      "quantity": 10,
+      "label": "Poción SP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 10,
+      "itemInx": "LowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 2) x10",
+      "icon": ""
+    },
+    {
+      "day": 11,
+      "itemInx": "NorHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 3) x10",
+      "icon": ""
+    },
+    {
+      "day": 12,
+      "itemInx": "HighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 4) x10",
+      "icon": ""
+    },
+    {
+      "day": 13,
+      "itemInx": "BestHighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 5) x10",
+      "icon": ""
+    },
+    {
+      "day": 14,
+      "itemInx": "FlyStone",
+      "quantity": 1,
+      "label": "Floatation Stone x1",
+      "icon": ""
+    },
+    {
+      "day": 15,
+      "itemInx": "BestLowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 16,
+      "itemInx": "BestLowSpPotion",
+      "quantity": 10,
+      "label": "Poción SP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 17,
+      "itemInx": "LowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 2) x10",
+      "icon": ""
+    },
+    {
+      "day": 18,
+      "itemInx": "NorHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 3) x10",
+      "icon": ""
+    },
+    {
+      "day": 19,
+      "itemInx": "HighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 4) x10",
+      "icon": ""
+    },
+    {
+      "day": 20,
+      "itemInx": "BestHighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 5) x10",
+      "icon": ""
+    },
+    {
+      "day": 21,
+      "itemInx": "FlyStone",
+      "quantity": 1,
+      "label": "Floatation Stone x1",
+      "icon": ""
+    },
+    {
+      "day": 22,
+      "itemInx": "BestLowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 23,
+      "itemInx": "BestLowSpPotion",
+      "quantity": 10,
+      "label": "Poción SP (Tier 1) x10",
+      "icon": ""
+    },
+    {
+      "day": 24,
+      "itemInx": "LowHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 2) x10",
+      "icon": ""
+    },
+    {
+      "day": 25,
+      "itemInx": "NorHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 3) x10",
+      "icon": ""
+    },
+    {
+      "day": 26,
+      "itemInx": "HighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 4) x10",
+      "icon": ""
+    },
+    {
+      "day": 27,
+      "itemInx": "BestHighHpPotion",
+      "quantity": 10,
+      "label": "Poción HP (Tier 5) x10",
+      "icon": ""
+    },
+    {
+      "day": 28,
+      "itemInx": "FlyStone",
+      "quantity": 1,
+      "label": "Floatation Stone x1",
+      "icon": ""
+    }
+  ],
+  "milestones": [
+    {
+      "rewardId": 101,
+      "label": "Cofre Semana 1",
+      "icon": ""
+    },
+    {
+      "rewardId": 102,
+      "label": "Cofre Semana 2",
+      "icon": ""
+    },
+    {
+      "rewardId": 103,
+      "label": "Cofre Semana 3",
+      "icon": ""
+    },
+    {
+      "rewardId": 128,
+      "label": "Cofre Día 28",
+      "icon": ""
+    }
+  ]
+}

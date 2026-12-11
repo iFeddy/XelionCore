@@ -104,42 +104,42 @@ type Character struct {
 	EquipUpgrades map[byte]byte `json:"equip_upgrades,omitempty"`
 
 	// Flat convenience fields for rapid gameplay access
-	ID               int                      `json:"id"`
-	AccountID        int                      `json:"account_id"`
-	Name             string                   `json:"name"`
-	Slot             byte                     `json:"slot"`
-	Race             byte                     `json:"race"`
-	Job              byte                     `json:"job"`
-	Level            byte                     `json:"level"`
-	AdminLevel       byte                     `json:"admin_level"`
-	CreateWorld      byte                     `json:"create_world"`
-	Male             bool                     `json:"male"`
-	Hair             byte                     `json:"hair"`
-	HairColor        byte                     `json:"hair_color"`
-	Face             byte                     `json:"face"`
-	ChatFontColorID  uint8                    `json:"chat_font_color_id,omitempty"`
-	ChatBalloonColorID uint8                  `json:"chat_balloon_color_id,omitempty"`
-	Map              uint16                   `json:"map"`
-	XPos             int                      `json:"x_pos"`
-	YPos             int                      `json:"y_pos"`
-	CurHP            int                      `json:"cur_hp"`
-	CurSP            int                      `json:"cur_sp"`
-	TownName         string                   `json:"town_name"`
-	DeletedAt        *time.Time               `json:"deleted_at,omitempty"`
-	KQHandle         uint32                   `json:"kq_handle,omitempty"`
-	KQMapName        string                   `json:"kq_map_name,omitempty"`
-	KQX              uint32                   `json:"kq_x,omitempty"`
-	KQY              uint32                   `json:"kq_y,omitempty"`
-	KQD              uint16                   `json:"kq_d,omitempty"`
-	KQDate           uint32                   `json:"kq_date,omitempty"`
-	ChangeID         *CharIDChangeInfo        `json:"change_id,omitempty"`
-	TutorialState    int32                    `json:"tutorial_state"`
-	TutorialStep     byte                     `json:"tutorial_step"`
-	Items            []*Item                  `json:"items"`
-	Shortcuts        []*Shortcut              `json:"shortcuts"`
-	ImproveShortcuts []*ImproveShortcutEntry  `json:"improve_shortcuts,omitempty"`
-	Skills           []*CharacterSkill        `json:"skills"`
-	Quests           []*QuestData             `json:"quests,omitempty"`
+	ID                 int                     `json:"id"`
+	AccountID          int                     `json:"account_id"`
+	Name               string                  `json:"name"`
+	Slot               byte                    `json:"slot"`
+	Race               byte                    `json:"race"`
+	Job                byte                    `json:"job"`
+	Level              byte                    `json:"level"`
+	AdminLevel         byte                    `json:"admin_level"`
+	CreateWorld        byte                    `json:"create_world"`
+	Male               bool                    `json:"male"`
+	Hair               byte                    `json:"hair"`
+	HairColor          byte                    `json:"hair_color"`
+	Face               byte                    `json:"face"`
+	ChatFontColorID    uint8                   `json:"chat_font_color_id,omitempty"`
+	ChatBalloonColorID uint8                   `json:"chat_balloon_color_id,omitempty"`
+	Map                uint16                  `json:"map"`
+	XPos               int                     `json:"x_pos"`
+	YPos               int                     `json:"y_pos"`
+	CurHP              int                     `json:"cur_hp"`
+	CurSP              int                     `json:"cur_sp"`
+	TownName           string                  `json:"town_name"`
+	DeletedAt          *time.Time              `json:"deleted_at,omitempty"`
+	KQHandle           uint32                  `json:"kq_handle,omitempty"`
+	KQMapName          string                  `json:"kq_map_name,omitempty"`
+	KQX                uint32                  `json:"kq_x,omitempty"`
+	KQY                uint32                  `json:"kq_y,omitempty"`
+	KQD                uint16                  `json:"kq_d,omitempty"`
+	KQDate             uint32                  `json:"kq_date,omitempty"`
+	ChangeID           *CharIDChangeInfo       `json:"change_id,omitempty"`
+	TutorialState      int32                   `json:"tutorial_state"`
+	TutorialStep       byte                    `json:"tutorial_step"`
+	Items              []*Item                 `json:"items"`
+	Shortcuts          []*Shortcut             `json:"shortcuts"`
+	ImproveShortcuts   []*ImproveShortcutEntry `json:"improve_shortcuts,omitempty"`
+	Skills             []*CharacterSkill       `json:"skills"`
+	Quests             []*QuestData            `json:"quests,omitempty"`
 }
 
 // CharIDChangeInfo modela una fila pendiente de tCharacterChangeID (usp_Character_getChangeIDList).
@@ -223,6 +223,12 @@ type CharacterStateData struct {
 	PowerSP       byte  `json:"power_sp"`
 	PowerKeepTime byte  `json:"power_keep_time"`
 	PowerCoolTime byte  `json:"power_cool_time"`
+}
+
+// AttendanceRewardEntry modela una fila de tAttendanceReward devuelta por usp_Attendance_getRewardList.
+type AttendanceRewardEntry struct {
+	EventDate time.Time `json:"event_date"`
+	RewardID  int       `json:"reward_id"`
 }
 
 // CharacterTitleData modela títulos de personajes en tCharacterTitle.
@@ -358,14 +364,14 @@ type ZoneNodeInfo struct {
 
 // WeddingStatusData modela una fila de tMarriage (p_Char_WeddingStatus_Get).
 type WeddingStatusData struct {
-	CharNo         int       `json:"char_no"`
-	PartnerCharNo  int       `json:"partner_char_no"`
-	Status         int16     `json:"status"`
-	SubStatus      int16     `json:"sub_status"`
-	When           time.Time `json:"when"`
-	SubWhen        time.Time `json:"sub_when"`
-	MarriageCount  byte      `json:"marriage_count"`
-	DivorceCancel  byte      `json:"divorce_cancel"`
+	CharNo        int       `json:"char_no"`
+	PartnerCharNo int       `json:"partner_char_no"`
+	Status        int16     `json:"status"`
+	SubStatus     int16     `json:"sub_status"`
+	When          time.Time `json:"when"`
+	SubWhen       time.Time `json:"sub_when"`
+	MarriageCount byte      `json:"marriage_count"`
+	DivorceCancel byte      `json:"divorce_cancel"`
 }
 
 // MiniHousePortalData modela un portal activo en tMinihouseGate (usp_Minihouse_getGateList).
@@ -689,9 +695,10 @@ type CharacterProgressionRepository interface {
 	AddCharacterQuest(charNo int, questNo int, status byte, data []byte) error
 	SetCharacterQuest(charNo int, questNo int, status byte, data []byte) error
 	DeleteCharacterQuest(charNo int, questNo int) error
-	GetAttendance(charNo int) ([]time.Time, error)
-	CheckAttendance(charNo int, dDate time.Time) error
-	GetAttendanceRewards(charNo int) ([]int, error)
+	GetAttendance(charNo int, dStart, dEnd time.Time) ([]time.Time, error)
+	GetAttendanceCount(charNo int, dStart, dEnd time.Time) (int, error)
+	CheckAttendance(charNo int, dDate time.Time) (int, error)
+	GetAttendanceRewards(charNo int, dDate time.Time) ([]AttendanceRewardEntry, error)
 	SetAttendanceReward(charNo int, rewardID int) error
 	SetAttendanceRewardAt(charNo int, eventDate time.Time, rewardID int) (int, error)
 	GetCollectionCards(charNo int) ([]*CollectionCardData, error)
@@ -997,7 +1004,8 @@ type MemoryCharacterRepository struct {
 	improveGameOp map[int][]*ImproveGameOptionEntry
 	guides        map[int][]byte
 	changeIDs     map[int][]*CharIDChangeInfo
-	attendRewards map[int]map[int]bool
+	attendRewards map[int][]AttendanceRewardEntry
+	attendDates   map[int]map[int64]bool
 	tutorialSkip  map[int]bool
 	skills        map[int][]*CharacterSkill
 	options       map[int]*CharacterOptions
@@ -1058,7 +1066,8 @@ func NewMemoryCharacterRepositoryWithFile(filePath string) *MemoryCharacterRepos
 		improveGameOp:       make(map[int][]*ImproveGameOptionEntry),
 		guides:              make(map[int][]byte),
 		changeIDs:           make(map[int][]*CharIDChangeInfo),
-		attendRewards:       make(map[int]map[int]bool),
+		attendRewards:       make(map[int][]AttendanceRewardEntry),
+		attendDates:         make(map[int]map[int64]bool),
 		tutorialSkip:        make(map[int]bool),
 		skills:              make(map[int][]*CharacterSkill),
 		options:             make(map[int]*CharacterOptions),
@@ -1079,26 +1088,26 @@ func NewMemoryCharacterRepositoryWithFile(filePath string) *MemoryCharacterRepos
 		userMoney:           make(map[int]int64),
 		academyMoney:        make(map[int]int64),
 		academyRewards:      make(map[int][]*AcademyRewardData),
-		guilds:        make(map[int]*GuildData),
-		guildMbrs:     make(map[int][]*GuildMemberData),
-		academies:     make(map[int]*GuildAcademyData),
-		academyMbrs:   make(map[int][]*GuildAcademyMemberData),
-		zoneNodes:     make(map[uint16]*ZoneNodeInfo),
-		weddings:          make(map[int]*WeddingStatusData),
-		miniHouseGates:    make(map[int][]*MiniHousePortalData),
-		miniHouseURLs:     make(map[int]string),
-		miniHouseVisitors: make(map[int]int),
-		pets:              make(map[int]*PetData),
-		nextPetNo:         1,
-		holyPromiseMoney:  make(map[int]int64),
-		weaponTitles:      make(map[int64]map[int16]string),
-		gambleCoins:       make(map[int]int64),
-		gambleExchanged:   make(map[int]int64),
-		gambleJackpot:     make(map[string]map[int64]int64),
-		gambleJackpotRank: make(map[string][]*JackpotRankEntry),
-		diceGames:         make(map[int]int64),
-		diceRank:          make(map[int][]*DiceRankEntry),
-		nextDiceGameNo:    1,
+		guilds:              make(map[int]*GuildData),
+		guildMbrs:           make(map[int][]*GuildMemberData),
+		academies:           make(map[int]*GuildAcademyData),
+		academyMbrs:         make(map[int][]*GuildAcademyMemberData),
+		zoneNodes:           make(map[uint16]*ZoneNodeInfo),
+		weddings:            make(map[int]*WeddingStatusData),
+		miniHouseGates:      make(map[int][]*MiniHousePortalData),
+		miniHouseURLs:       make(map[int]string),
+		miniHouseVisitors:   make(map[int]int),
+		pets:                make(map[int]*PetData),
+		nextPetNo:           1,
+		holyPromiseMoney:    make(map[int]int64),
+		weaponTitles:        make(map[int64]map[int16]string),
+		gambleCoins:         make(map[int]int64),
+		gambleExchanged:     make(map[int]int64),
+		gambleJackpot:       make(map[string]map[int64]int64),
+		gambleJackpotRank:   make(map[string][]*JackpotRankEntry),
+		diceGames:           make(map[int]int64),
+		diceRank:            make(map[int][]*DiceRankEntry),
+		nextDiceGameNo:      1,
 	}
 	repo.load()
 	return repo
@@ -2484,16 +2493,47 @@ func (r *MemoryCharacterRepository) DeleteCharacterQuest(charNo int, questNo int
 	return nil
 }
 
-func (r *MemoryCharacterRepository) GetAttendance(charNo int) ([]time.Time, error) {
-	return nil, nil
+func (r *MemoryCharacterRepository) GetAttendance(charNo int, dStart, dEnd time.Time) ([]time.Time, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []time.Time
+	for ts := range r.attendDates[charNo] {
+		d := time.Unix(ts, 0)
+		if !d.Before(dStart) && !d.After(dEnd) {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
-func (r *MemoryCharacterRepository) CheckAttendance(charNo int, dDate time.Time) error {
-	return nil
+func (r *MemoryCharacterRepository) GetAttendanceCount(charNo int, dStart, dEnd time.Time) (int, error) {
+	dates, err := r.GetAttendance(charNo, dStart, dEnd)
+	return len(dates), err
 }
 
-func (r *MemoryCharacterRepository) GetAttendanceRewards(charNo int) ([]int, error) {
-	return nil, nil
+func (r *MemoryCharacterRepository) CheckAttendance(charNo int, dDate time.Time) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.attendDates[charNo] == nil {
+		r.attendDates[charNo] = make(map[int64]bool)
+	}
+	if r.attendDates[charNo][dDate.Unix()] {
+		return -1111, nil
+	}
+	r.attendDates[charNo][dDate.Unix()] = true
+	return 0, nil
+}
+
+func (r *MemoryCharacterRepository) GetAttendanceRewards(charNo int, dDate time.Time) ([]AttendanceRewardEntry, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []AttendanceRewardEntry
+	for _, e := range r.attendRewards[charNo] {
+		if e.EventDate.After(dDate) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 func (r *MemoryCharacterRepository) SetAttendanceReward(charNo int, rewardID int) error {
@@ -2504,13 +2544,12 @@ func (r *MemoryCharacterRepository) SetAttendanceReward(charNo int, rewardID int
 func (r *MemoryCharacterRepository) SetAttendanceRewardAt(charNo int, eventDate time.Time, rewardID int) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.attendRewards[charNo] == nil {
-		r.attendRewards[charNo] = make(map[int]bool)
+	for _, e := range r.attendRewards[charNo] {
+		if e.EventDate.Equal(eventDate) && e.RewardID == rewardID {
+			return -1111, nil
+		}
 	}
-	if r.attendRewards[charNo][rewardID] {
-		return -1111, nil
-	}
-	r.attendRewards[charNo][rewardID] = true
+	r.attendRewards[charNo] = append(r.attendRewards[charNo], AttendanceRewardEntry{EventDate: eventDate, RewardID: rewardID})
 	return 0, nil
 }
 
@@ -3201,9 +3240,11 @@ func (r *MemoryCharacterRepository) SetMiniHouseVisitors(charNo int, visitors in
 	return nil
 }
 
-func (r *MemoryCharacterRepository) SetHolyPromise(charNo, upCharNo int, flags byte) error { return nil }
-func (r *MemoryCharacterRepository) DelHolyPromise(charNo, upCharNo int) error             { return nil }
-func (r *MemoryCharacterRepository) DelHolyPromiseChar(charNo int) error                 { return nil }
+func (r *MemoryCharacterRepository) SetHolyPromise(charNo, upCharNo int, flags byte) error {
+	return nil
+}
+func (r *MemoryCharacterRepository) DelHolyPromise(charNo, upCharNo int) error { return nil }
+func (r *MemoryCharacterRepository) DelHolyPromiseChar(charNo int) error       { return nil }
 func (r *MemoryCharacterRepository) GetHolyPromise(charNo int) (*HolyPromiseData, error) {
 	return &HolyPromiseData{CharNo: charNo, UpCharNo: 0, Flags: 0}, nil
 }

@@ -16,28 +16,30 @@ import (
 
 // Handler despacha los paquetes de red del World Server (WorldManager + Character unificados).
 type Handler struct {
-	worldID       byte
-	charRepo      database.CharacterRepository
-	accountRepo   database.AccountRepository
-	shopRepo      database.AccountShopRepository
-	sessionRepo   database.LoginSessionRepository
-	logRepo       database.AccountLogRepository
-	transfers     *database.TransferManager
-	dataStore      *WorldDataStore
-	partyMgr       *PartyManager
-	friendMgr      *FriendManager
-	guildMgr       *GuildManager
-	kqMgr          *KQManager
-	raidMgr        *RaidManager
+	worldID           byte
+	charRepo          database.CharacterRepository
+	accountRepo       database.AccountRepository
+	shopRepo          database.AccountShopRepository
+	sessionRepo       database.LoginSessionRepository
+	logRepo           database.AccountLogRepository
+	transfers         *database.TransferManager
+	dataStore         *WorldDataStore
+	partyMgr          *PartyManager
+	friendMgr         *FriendManager
+	guildMgr          *GuildManager
+	kqMgr             *KQManager
+	raidMgr           *RaidManager
 	holyPromiseMgr    *HolyPromiseManager
 	gameLogDispatcher *database.GameLogDispatcher
 	s2sSink           S2SSink
 	zoneIP            string
-	zonePort       uint16
-	activeClients  map[int]*network.Client
-	mu             sync.Mutex
-	prisonMu       sync.Mutex
-	activePrisons  map[string]*PrisonSentence
+	zonePort          uint16
+	activeClients     map[int]*network.Client
+	mu                sync.Mutex
+	prisonMu          sync.Mutex
+	activePrisons     map[string]*PrisonSentence
+	attendOnce        sync.Once
+	attendMgr         *attendanceManager
 }
 
 // PrisonSentence modela una condena activa en CPrisonServer (WorldManager.exe 0x00458360).
@@ -130,6 +132,7 @@ func (h *Handler) ActivePlayersCount() int {
 
 // OnClientDisconnect limpia la sesión activa en memoria y en tActiveAccountSession.
 func (h *Handler) OnClientDisconnect(client *network.Client) {
+	h.attendance().StopSession(client)
 	if client.AccountID > 0 {
 		removed := false
 		h.mu.Lock()
@@ -2007,10 +2010,10 @@ func (h *Handler) activeCharName(client *network.Client) string {
 
 func (h *Handler) handlePrisonGet(client *network.Client, pkt *protocol.Packet) {
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_GET_ACK)
-	resp.WriteUint16(0)   // err
-	resp.WriteUint16(0)   // nMinute
-	resp.Fill(16, 0)      // sReason[16]
-	resp.Fill(64, 0)      // sRemark[64]
+	resp.WriteUint16(0) // err
+	resp.WriteUint16(0) // nMinute
+	resp.Fill(16, 0)    // sReason[16]
+	resp.Fill(64, 0)    // sRemark[64]
 	_ = client.SendPacket(resp)
 }
 
@@ -2051,18 +2054,13 @@ func (h *Handler) handleGotIngame(client *network.Client, pkt *protocol.Packet) 
 	// 4. Packet PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0845, 37 bytes: tm[36], nTimeZone[1])
 	p4 := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD)
 	now := time.Now()
-	p4.WriteInt32(int32(now.Second()))
-	p4.WriteInt32(int32(now.Minute()))
-	p4.WriteInt32(int32(now.Hour()))
-	p4.WriteInt32(int32(now.Day()))
-	p4.WriteInt32(int32(now.Month() - 1))
-	p4.WriteInt32(int32(now.Year() - 1900))
-	p4.WriteInt32(int32(now.Weekday()))
-	p4.WriteInt32(int32(now.YearDay() - 1))
-	p4.WriteInt32(0)
+	protocol.WriteStructTM(p4, now)
 	_, tzOff := now.Zone()
 	p4.WriteByte(byte(int8(tzOff / 3600)))
 	_ = client.SendPacket(p4)
+
+	// 5. Asistencia diaria: envía 0x10ED y arranca el conteo de AS_JoinKeepTime (solo al iniciar sesión del personaje)
+	h.attendance().StartSession(client)
 
 	log.Printf("[World][%s] Official in-game ACK sequence sent successfully for '%s'",
 		client.RemoteAddr(), charName)

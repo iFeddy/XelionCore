@@ -567,6 +567,14 @@ func (s *WorldDataStore) GetAttendReward(index byte) (AttendRewardDef, bool) {
 	return rew, ok
 }
 
+// GetItemIDByInx resuelve el ID numérico de un ítem por su InxName de ItemInfo.shn (0 si no existe).
+func (s *WorldDataStore) GetItemIDByInx(inx string) uint16 {
+	if s == nil {
+		return 0
+	}
+	return s.inxToItemID[strings.TrimSpace(inx)]
+}
+
 // GetClassName retorna el nombre oficial en inglés de la clase según ClassName.shn.
 func (s *WorldDataStore) GetClassName(classID byte) string {
 	if s == nil {

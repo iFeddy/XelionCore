@@ -59,7 +59,7 @@ function onTitlePointerDown(e: MouseEvent) {
              [font-family:Tahoma,Arial,sans-serif]" :class="image ? 'rounded-tl-[2rem] mb-6' : ''"
       @mousedown="onTitlePointerDown">
       <!-- Medallón izquierdo con aro dorado (solo si tiene image) -->
-      <div v-if="image" class="absolute left-0 top-0 size-14 rounded-full flex items-center justify-center pointer-events-none
+      <div v-if="image" class="absolute -left-1.5 -top-4 size-18 rounded-full flex items-center justify-center pointer-events-none
                bg-gradient-to-b from-[#f3d47a] via-[#b88935] to-[#5e4214] p-[2px]
                shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
         <div class="w-full h-full rounded-full flex items-center justify-center overflow-hidden

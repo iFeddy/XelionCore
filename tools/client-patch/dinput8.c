@@ -150,6 +150,7 @@ static void InstallAllPatches(void) {
     PatchFont_Install();
     PatchLogin_Install();
     PatchUltralight_Install();
+    BridgePackets_Install();
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
