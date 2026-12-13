@@ -385,9 +385,15 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 
 	if player.Client != nil {
 		h.sendCellChangeFull(player.Client, target.StorageType, target.Storage, target, 0xFFFF)
-		hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
-		hungryPkt.WriteUint16(newHungry)
-		_ = player.Client.SendPacket(hungryPkt)
+		if player.ActiveRideItemID == 0 {
+			hgPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_HUNGRY_CMD)
+			hgPkt.WriteUint16(newHungry)
+			_ = player.Client.SendPacket(hgPkt)
+		} else {
+			hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+			hungryPkt.WriteUint16(newHungry)
+			_ = player.Client.SendPacket(hungryPkt)
+		}
 	}
 	return newHungry, true
 }
@@ -478,13 +484,22 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 	if v, ok := opts[iotPetHungry]; ok && v >= 0 {
 		curHungry = uint16(v)
 	}
-	consume := uint16(100)
+	consume := uint16(0)
+	hasHGEntry := false
 	if h.itemStore != nil {
 		if mInfo, ok := h.itemStore.GetItemInfo(mvIt.ItemID); ok && mInfo != nil {
-			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG && hg.ConsumeHG > 0 {
+			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG {
+				hasHGEntry = true
 				consume = hg.ConsumeHG
 			}
 		}
+	}
+	// Si MoverHG.shn declara ConsumeHG == 0 (ej. M_Sidecar01_2), la montura no consume nafta ni debe desmontarse sola.
+	if hasHGEntry && consume == 0 {
+		return
+	}
+	if !hasHGEntry {
+		consume = 1
 	}
 	if curHungry <= consume {
 		curHungry = 0
@@ -494,9 +509,15 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, int64(curHungry))
 	if player.Client != nil {
 		h.sendCellChangeFull(player.Client, 9, mvIt.Storage, mvIt, 0xFFFF)
-		hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
-		hungryPkt.WriteUint16(curHungry)
-		_ = player.Client.SendPacket(hungryPkt)
+		if player.ActiveRideItemID == 0 {
+			hgPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_HUNGRY_CMD)
+			hgPkt.WriteUint16(curHungry)
+			_ = player.Client.SendPacket(hgPkt)
+		} else {
+			hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+			hungryPkt.WriteUint16(curHungry)
+			_ = player.Client.SendPacket(hungryPkt)
+		}
 	}
 	if curHungry == 0 {
 		h.dismountPlayerMover(player.Client, player)

@@ -107,9 +107,9 @@ func TestBlock6_ModernMoverSummonDismountAndHorseFood(t *testing.T) {
 	if optsFed[iotPetHungry] <= 50 {
 		t.Errorf("expected iotPetHungry > 50 after Hay, got %d", optsFed[iotPetHungry])
 	}
-	hungryPkts := conn.findByOpcode(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+	hungryPkts := conn.findByOpcode(protocol.PROTO_NC_MOVER_HUNGRY_CMD)
 	if len(hungryPkts) == 0 || len(hungryPkts[0].Payload) < 2 {
-		t.Fatalf("expected PROTO_NC_ACT_RIDE_HUNGRY_CMD (0x2046)")
+		t.Fatalf("expected PROTO_NC_MOVER_HUNGRY_CMD (0xCC0A)")
 	}
 	if gotH := binary.LittleEndian.Uint16(hungryPkts[0].Payload[:2]); int64(gotH) != optsFed[iotPetHungry] {
 		t.Errorf("RIDE_HUNGRY_CMD value=%d != DB %d", gotH, optsFed[iotPetHungry])

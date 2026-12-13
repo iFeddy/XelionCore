@@ -57,13 +57,24 @@ func TestBlock10_MoverAOIHungryDrainMultiSeatAndMinimonSHN(t *testing.T) {
 		t.Errorf("syncMoverPosition failed: mv=(%d,%d) p2=(%d,%d)", mv.X, mv.Y, p2.Char.XPos, p2.Char.YPos)
 	}
 
-	// 4. Drenaje de Hungry en GameLoop.Step30s() (y protección con JewelCarrot)
-	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 200)
-	player.ChargedBonuses.MoverNoHungryDrain = true
+	// 4. Drenaje de Hungry en GameLoop.Step30s():
+	//    - M_Sidecar01_2 tiene ConsumeHG == 0 en MoverHG.shn -> NO debe drenar ni desmontar.
+	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 100)
 	gl := NewMapGameLoop(zMap)
 	gl.Step30s()
+	optsNoDrain, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
+	if optsNoDrain[iotPetHungry] != 100 || player.State != 6 {
+		t.Errorf("M_Sidecar01_2 (ConsumeHG=0) should NOT drain or dismount, got Hungry=%d State=%d", optsNoDrain[iotPetHungry], player.State)
+	}
+
+	//    - Buscar un Mover con ConsumeHG > 0 en MoverHG.shn (o simularlo con ItemID sin fila -> consume=1)
+	//      y verificar protección de JewelCarrot, emisión de 0xCC0A y auto-desmontaje al llegar a 0.
+	mvIt.ItemID = 1 // sin entrada en MoverHG -> consume=1
+	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 2)
+	player.ChargedBonuses.MoverNoHungryDrain = true
+	gl.Step30s()
 	optsProtected, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-	if optsProtected[iotPetHungry] != 200 {
+	if optsProtected[iotPetHungry] != 2 {
 		t.Errorf("JewelCarrot (MoverNoHungryDrain) should prevent hungry drain, got %d", optsProtected[iotPetHungry])
 	}
 
@@ -71,11 +82,11 @@ func TestBlock10_MoverAOIHungryDrainMultiSeatAndMinimonSHN(t *testing.T) {
 	clearCapture(conn)
 	gl.Step30s()
 	optsDrained, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-	if optsDrained[iotPetHungry] != 100 {
-		t.Errorf("expected Hungry drained to 100, got %d", optsDrained[iotPetHungry])
+	if optsDrained[iotPetHungry] != 1 {
+		t.Errorf("expected Hungry drained to 1, got %d", optsDrained[iotPetHungry])
 	}
-	if pkts := conn.findByOpcode(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD); len(pkts) == 0 {
-		t.Errorf("expected PROTO_NC_ACT_RIDE_HUNGRY_CMD (0x2046) on drain")
+	if pkts := conn.findByOpcode(protocol.PROTO_NC_MOVER_HUNGRY_CMD); len(pkts) == 0 {
+		t.Errorf("expected PROTO_NC_MOVER_HUNGRY_CMD (0xCC0A) on modern mover drain")
 	}
 
 	// Segundo drain llega a 0 -> auto-desmonta
