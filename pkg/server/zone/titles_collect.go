@@ -760,7 +760,8 @@ func (h *Handler) handleCollectCardRegistReq(client *network.Client, pkt *protoc
 		}
 	}
 
-	sendAck(cardDef.CardID, star, uint32(nextSerial), 0)
+	// Fiesta.bin.asm 0x004bbac4: código de éxito oficial de 0xC40B = 0x2B90
+	sendAck(cardDef.CardID, star, uint32(nextSerial), 0x2B90)
 }
 
 // handleCollectBookmarkRegistReq implementa PROTO_NC_COLLECT_BOOKMARK_REGIST_REQ (0xC40C).
@@ -779,8 +780,9 @@ func (h *Handler) handleCollectBookmarkRegistReq(client *network.Client, pkt *pr
 		return
 	}
 
-	var errCode uint16
-	regist := cardID != 0
+	// Fiesta.bin.asm 0x004b37ce: éxito oficial de 0xC40F = 0x2BA0; CardID=0xFFFF o 0 remueve el marcador
+	errCode := uint16(0x2BA0)
+	regist := cardID != 0 && cardID != 0xFFFF
 	if regist {
 		cards, _ := h.charRepo.GetCollectionCards(player.Char.ID)
 		owned := false
@@ -791,13 +793,13 @@ func (h *Handler) handleCollectBookmarkRegistReq(client *network.Client, pkt *pr
 			}
 		}
 		if !owned {
-			errCode = 1
+			errCode = 0x2BA1
 		}
 	}
 
-	if errCode == 0 {
+	if errCode == 0x2BA0 {
 		if err := h.charRepo.SetCollectionFavorite(player.Char.ID, byte(slot), int(cardID), regist); err != nil {
-			errCode = 1
+			errCode = 0x2BA1
 		}
 	}
 
@@ -888,8 +890,10 @@ func (h *Handler) handleCollectRewardReq(client *network.Client, pkt *protocol.P
 		sendAck(1)
 		return
 	}
+	h.initItemDefaultOptions(newItem)
 	h.sendCellChange(client, 9, freeSlot, newItem, 0xFFFF)
 
-	sendAck(0)
+	// Fiesta.bin.asm 0x004b385d: código de éxito oficial de 0xC413 = 0x2BA8
+	sendAck(0x2BA8)
 	_ = time.Now()
 }

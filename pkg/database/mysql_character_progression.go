@@ -545,13 +545,8 @@ func (r *MySQLCharacterRepository) SetCollectionCard(charNo int, cardID int16, c
 
 // RegisterCollectionCard registra o mejora una carta consumiendo el ítem en BD invocando usp_Collection_setCard.
 func (r *MySQLCharacterRepository) RegisterCollectionCard(charNo int, cardID int, serialNo int64, starNumber byte, itemKey int64) error {
-	var ret int
-	err := r.db.QueryRow("CALL usp_Collection_setCard(?, ?, ?, ?, ?, @out_nRet)", charNo, cardID, serialNo, starNumber, itemKey).Scan(&ret)
-	if err != nil {
+	if _, err := r.db.Exec("CALL usp_Collection_setCard(?, ?, ?, ?, ?, @out_nRet)", charNo, cardID, serialNo, starNumber, itemKey); err != nil {
 		return fmt.Errorf("error calling usp_Collection_setCard: %w", err)
-	}
-	if ret != 0 {
-		return fmt.Errorf("usp_Collection_setCard returned %d", ret)
 	}
 	return nil
 }
@@ -584,13 +579,8 @@ func (r *MySQLCharacterRepository) SetCollectionFavorite(charNo int, slot byte, 
 	if regist {
 		bReg = 1
 	}
-	var ret int
-	err := r.db.QueryRow("CALL usp_Collection_setFavorites(?, ?, ?, ?, @out_nRet)", charNo, slot, cardID, bReg).Scan(&ret)
-	if err != nil {
+	if _, err := r.db.Exec("CALL usp_Collection_setFavorites(?, ?, ?, ?, @out_nRet)", charNo, slot, cardID, bReg); err != nil {
 		return fmt.Errorf("error calling usp_Collection_setFavorites: %w", err)
-	}
-	if ret != 0 {
-		return fmt.Errorf("usp_Collection_setFavorites returned %d", ret)
 	}
 	return nil
 }
@@ -615,13 +605,8 @@ func (r *MySQLCharacterRepository) GetCollectionRewards(charNo int) ([]int, erro
 
 // SetCollectionReward registra una recompensa reclamada invocando usp_Collection_setReward.
 func (r *MySQLCharacterRepository) SetCollectionReward(charNo int, rewardID int) error {
-	var ret int
-	err := r.db.QueryRow("CALL usp_Collection_setReward(?, ?, @out_nRet)", charNo, rewardID).Scan(&ret)
-	if err != nil {
+	if _, err := r.db.Exec("CALL usp_Collection_setReward(?, ?, @out_nRet)", charNo, rewardID); err != nil {
 		return fmt.Errorf("error calling usp_Collection_setReward: %w", err)
-	}
-	if ret != 0 {
-		return fmt.Errorf("usp_Collection_setReward returned %d", ret)
 	}
 	return nil
 }
