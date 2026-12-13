@@ -157,8 +157,8 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 			t.Fatalf("createItemInBag failed for Menian_RedA01_2")
 		}
 		opts, _ := h.charRepo.GetItemOptions(cosIt.ItemKey)
-		if opts[iotUseableDateTime] <= time.Now().Unix() {
-			t.Errorf("expected Menian_RedA01_2 to have future iotUseableDateTime, got %d", opts[iotUseableDateTime])
+		if dt, ok := DecodeShineDateTime(uint32(opts[iotUseableDateTime])); !ok || !dt.After(time.Now()) {
+			t.Errorf("expected Menian_RedA01_2 to have future ShineDateTime, got raw=%d (%v)", opts[iotUseableDateTime], dt)
 		}
 	}
 	if mvInfo, ok := h.itemStore.GetItemInfoByName("M_Sidecar01_2"); ok && mvInfo != nil {
@@ -167,8 +167,8 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 			t.Fatalf("createItemInBag failed for M_Sidecar01_2")
 		}
 		opts, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-		if opts[iotUseableDateTime] <= time.Now().Unix() {
-			t.Errorf("expected M_Sidecar01_2 to have future iotUseableDateTime, got %d", opts[iotUseableDateTime])
+		if dt, ok := DecodeShineDateTime(uint32(opts[iotUseableDateTime])); !ok || !dt.After(time.Now()) {
+			t.Errorf("expected M_Sidecar01_2 to have future ShineDateTime, got raw=%d (%v)", opts[iotUseableDateTime], dt)
 		}
 		if opts[iotPetHungry] != 10000 {
 			t.Errorf("expected M_Sidecar01_2 to have iotPetHungry=10000, got %d", opts[iotPetHungry])

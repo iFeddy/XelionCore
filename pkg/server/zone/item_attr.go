@@ -360,6 +360,10 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			binary.LittleEndian.PutUint16(buf[12:14], c.WPLicenseMob)
 			binary.LittleEndian.PutUint32(buf[14:18], c.WPKillCount)
 		}
+		// ItemAttrCls_Weapon::iac_GetDeteleDateTime (0x0063E390): +0x3D - 2 = buf[59..62]
+		if c.DeleteDateTime != 0 && len(buf) >= 63 {
+			binary.LittleEndian.PutUint32(buf[59:63], c.DeleteDateTime)
+		}
 	case 6, 7, 8, 38: // Armor, Shield, Boot, Bracelet (13 + 3*n)
 		buf[0] = c.Upgrade
 		if c.IsPutOnBelonged {
@@ -369,31 +373,65 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		for i := 0; i < 3 && 4+i*2+2 <= 12; i++ {
 			binary.LittleEndian.PutUint16(buf[4+i*2:6+i*2], c.SocketGems[i])
 		}
-	case 10: // Decoration / Costume (8B: UseableDateTime[0..4] + DeleteDateTime[4..8])
-		binary.LittleEndian.PutUint32(buf[0:4], c.UseableDateTime)
+		// ItemAttrCls_Boot::iac_GetDeteleDateTime (0x0063E3C0): +0x09 - 2 = buf[7..10]
+		if c.DeleteDateTime != 0 && c.ItemClass != 38 && len(buf) >= 11 {
+			binary.LittleEndian.PutUint32(buf[7:11], c.DeleteDateTime)
+		}
+	case 10: // Decoration / Costume (8B, ItemAttrCls_Decoration::iac_fill2buffer 0x0063E890)
+		dt := c.UseableDateTime
+		if dt == 0 {
+			dt = c.DeleteDateTime
+		}
+		binary.LittleEndian.PutUint32(buf[0:4], dt)
 		binary.LittleEndian.PutUint32(buf[4:8], c.DeleteDateTime)
-	case 23: // Riding / Mover (19B)
-		buf[0] = c.Grade
-		buf[1] = c.Upgrade
-		binary.LittleEndian.PutUint16(buf[2:4], c.Hungry)
-		binary.LittleEndian.PutUint32(buf[4:8], c.UseableDateTime)
+	case 23: // Riding / Mover (19B, verificado en Zone.exe 0x0063E460..0x006400F0)
+		// buf[0..1]=Hungry, buf[2..5]=DeleteDateTime(ShineDateTime), buf[6..7]=DuringRide(bit15),
+		// buf[8..11]=IsPutOnBelonged, buf[12..15]=HP, buf[16]=Grade, buf[17..18]=RareFailCount
+		binary.LittleEndian.PutUint16(buf[0:2], c.Hungry)
+		dt := c.DeleteDateTime
+		if dt == 0 {
+			dt = c.UseableDateTime
+		}
+		if dt == 0 {
+			dt = ShineDateTimePermanent
+		}
+		binary.LittleEndian.PutUint32(buf[2:6], dt)
 		if c.DuringRide {
-			buf[8] = 1
+			buf[7] |= 0x80 // bit 15 of word at buf[6..7] (0x0063F560: shr ax, 0xf)
 		}
-	case 36: // Pet / Minimon (26B)
-		binary.LittleEndian.PutUint16(buf[0:2], c.PetID)
-		binary.LittleEndian.PutUint32(buf[2:6], c.PetRegistNumber)
-		binary.LittleEndian.PutUint16(buf[6:8], c.Hungry)
+		if c.IsPutOnBelonged {
+			binary.LittleEndian.PutUint32(buf[8:12], 1)
+		}
+		binary.LittleEndian.PutUint32(buf[12:16], c.HP)
+		buf[16] = c.Grade
+		binary.LittleEndian.PutUint16(buf[17:19], c.RareFailCount)
+	case 28: // Capsule (12B, ItemAttrCls_Capsule::iac_GetUseableDateTime 0x0063E410 -> +0x0A - 2 = buf[8..11])
+		if len(buf) >= 12 {
+			dt := c.UseableDateTime
+			if dt == 0 {
+				dt = ShineDateTimePermanent
+			}
+			binary.LittleEndian.PutUint32(buf[8:12], dt)
+		}
+	case 36: // Pet / Minimon (26B, Zone.exe 0x004D06D0/0x004D0650/0x00517D00)
+		// buf[0..3]=PetRegistNumber, buf[4..19]=PetName(16B), buf[25]=DuringPetSummon
+		binary.LittleEndian.PutUint32(buf[0:4], c.PetRegistNumber)
+		copy(buf[4:20], c.PetName)
 		if c.DuringPetSummon {
-			buf[8] = 1
+			buf[25] = 1
 		}
-		copy(buf[9:25], c.PetName)
-	case 2, 18, 24, 26, 27, 37: // 4-byte classes including MiniHouseSkin(18), Amount(24), CostumWeapon(26), CostumShield(37), ActionItem(27)
+	case 2, 18, 24, 26, 27, 37: // 4-byte classes: DwrdLot(2), MiniHouseSkin(18), Amount(24), CostumWeapon(26), ActionItem(27), CostumShield(37)
 		val := c.Lot
 		if c.EndureEndTime > 0 && (c.ItemClass == 26 || c.ItemClass == 37) {
 			val = c.EndureEndTime
 		} else if c.UseableDateTime > 0 && c.ItemClass == 18 {
 			val = c.UseableDateTime
+		} else if c.ItemClass == 27 && (c.DeleteDateTime > 0 || c.UseableDateTime > 0) {
+			if c.DeleteDateTime > 0 {
+				val = c.DeleteDateTime
+			} else {
+				val = c.UseableDateTime
+			}
 		} else if c.ItemClass == 24 {
 			if c.Amount > 0 {
 				val = c.Amount
@@ -402,10 +440,12 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			}
 		}
 		binary.LittleEndian.PutUint32(buf[0:4], val)
-	case 9: // Furniture (36B)
-		binary.LittleEndian.PutUint32(buf[0:4], c.FurnitureKey)
-		binary.LittleEndian.PutUint32(buf[4:8], c.EndureEndTime)
-		buf[8] = c.EndureGrade
+	case 9: // Furniture (36B, Zone.exe 0x0063E3E0/0x0063E400/0x0063FD30/0x0063FF40)
+		// buf[1..2]=FurnitureKey, buf[3..6]=DeleteDateTime, buf[23..26]=EndureEndTime, buf[27]=EndureGrade
+		binary.LittleEndian.PutUint16(buf[1:3], uint16(c.FurnitureKey))
+		binary.LittleEndian.PutUint32(buf[3:7], c.DeleteDateTime)
+		binary.LittleEndian.PutUint32(buf[23:27], c.EndureEndTime)
+		buf[27] = c.EndureGrade
 	}
 	return buf
 }
@@ -436,6 +476,7 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		c.WPTitleID = binary.LittleEndian.Uint16(buf[10:12])
 		c.WPLicenseMob = binary.LittleEndian.Uint16(buf[12:14])
 		c.WPKillCount = binary.LittleEndian.Uint32(buf[14:18])
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[59:63])
 		return c.parseTailOptions(buf[64], buf[65:])
 	case 6, 7, 8, 38:
 		if len(buf) < 13 {
@@ -447,7 +488,19 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		for i := 0; i < 3 && 6+i*2 <= 12; i++ {
 			c.SocketGems[i] = binary.LittleEndian.Uint16(buf[4+i*2 : 6+i*2])
 		}
+		if c.ItemClass != 38 {
+			c.DeleteDateTime = binary.LittleEndian.Uint32(buf[7:11])
+		}
 		return c.parseTailOptions(buf[12], buf[13:])
+	case 9:
+		if len(buf) < 36 {
+			return false
+		}
+		c.FurnitureKey = uint32(binary.LittleEndian.Uint16(buf[1:3]))
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[3:7])
+		c.EndureEndTime = binary.LittleEndian.Uint32(buf[23:27])
+		c.EndureGrade = buf[27]
+		return true
 	case 10:
 		if len(buf) < 8 {
 			return false
@@ -455,8 +508,14 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		c.UseableDateTime = binary.LittleEndian.Uint32(buf[0:4])
 		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[4:8])
 		return true
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39:
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 33, 34, 39:
 		c.Lot = uint32(buf[0])
+		return true
+	case 28: // Capsule (12B)
+		if len(buf) < 12 {
+			return false
+		}
+		c.UseableDateTime = binary.LittleEndian.Uint32(buf[8:12])
 		return true
 	case 1, 3, 21, 35:
 		if len(buf) < 2 {
@@ -474,6 +533,8 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 			c.EndureEndTime = v
 		} else if c.ItemClass == 18 {
 			c.UseableDateTime = v
+		} else if c.ItemClass == 27 {
+			c.DeleteDateTime = v
 		} else if c.ItemClass == 24 {
 			c.Amount = v
 		}
@@ -482,21 +543,22 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		if len(buf) < 19 {
 			return false
 		}
-		c.Grade = buf[0]
-		c.Upgrade = buf[1]
-		c.Hungry = binary.LittleEndian.Uint16(buf[2:4])
-		c.UseableDateTime = binary.LittleEndian.Uint32(buf[4:8])
-		c.DuringRide = buf[8] != 0
+		c.Hungry = binary.LittleEndian.Uint16(buf[0:2])
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[2:6])
+		c.UseableDateTime = c.DeleteDateTime
+		c.DuringRide = (binary.LittleEndian.Uint16(buf[6:8]) >> 15) != 0
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[8:12]) != 0
+		c.HP = binary.LittleEndian.Uint32(buf[12:16])
+		c.Grade = buf[16]
+		c.RareFailCount = binary.LittleEndian.Uint16(buf[17:19])
 		return true
 	case 36:
 		if len(buf) < 26 {
 			return false
 		}
-		c.PetID = binary.LittleEndian.Uint16(buf[0:2])
-		c.PetRegistNumber = binary.LittleEndian.Uint32(buf[2:6])
-		c.Hungry = binary.LittleEndian.Uint16(buf[6:8])
-		c.DuringPetSummon = buf[8] != 0
-		c.PetName = strings.TrimRight(string(buf[9:25]), "\x00")
+		c.PetRegistNumber = binary.LittleEndian.Uint32(buf[0:4])
+		c.PetName = strings.TrimRight(string(buf[4:20]), "\x00")
+		c.DuringPetSummon = buf[25] != 0
 		return true
 	default:
 		return true
@@ -897,17 +959,18 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 	}
 	now := time.Now()
 
-	// 1. ChargedEffect.shn: duración de ítems temporales (costumes enum=9, skins, muebles, armas/escudos cosméticos enum=28)
+	// 1. ChargedEffect.shn: duración de ítems temporales en formato oficial ShineDateTime (Zone.exe 0x0063E510)
 	if tbl := h.getSHN("ChargedEffect"); tbl != nil && info.InxName != "" {
 		if row := tbl.FindRow("ItemID", info.InxName); row != nil {
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
 			effEnum := row.GetUint32("EffectEnum")
 			effVal := row.GetUint16("EffectValue")
-			if keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 26 || info.Class == 36 || info.Class == 37) {
-				endTS := uint32(now.Add(time.Duration(keepHours) * time.Hour).Unix())
-				_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(endTS))
+			if keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 26 || info.Class == 27 || info.Class == 36 || info.Class == 37) {
+				sdt := EncodeShineDateTime(now.Add(time.Duration(keepHours) * time.Hour))
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
 				if info.Class == 9 || info.Class == 26 || info.Class == 37 {
-					_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(endTS))
+					_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(sdt))
 				}
 			} else if effEnum == 28 && effVal > 0 && (info.Class == 26 || info.Class == 37) {
 				_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(effVal))
@@ -919,8 +982,11 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 	if info.Class == 23 {
 		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
 		if durationHours := h.lookupMoverDurationHours(info.InxName); durationHours > 0 {
-			endTS := uint32(now.Add(time.Duration(durationHours) * time.Hour).Unix())
-			_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(endTS))
+			sdt := EncodeShineDateTime(now.Add(time.Duration(durationHours) * time.Hour))
+			_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
+			_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
+		} else {
+			_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(ShineDateTimePermanent))
 		}
 	}
 
@@ -965,7 +1031,77 @@ func (h *Handler) lookupMoverDurationHours(itemInx string) int {
 	return 0
 }
 
-// isItemExpired devuelve true si el ítem tiene iotUseableDateTime > 0 y ya venció.
+// ShineDateTimePermanent es el centinela oficial de duración infinita en Zone.exe (0x0063E530: 2255-12-31 23:59).
+const ShineDateTimePermanent uint32 = 0x76BBECFF
+
+// EncodeShineDateTime empaqueta un time.Time al bitfield oficial ShineDateTime (32 bits)
+// verificado bit a bit en ItemAttributeClass::iac_SetEndTime (Zone.exe VA 0x0063E510):
+//   - bits  0..7  (8b): year - 2000
+//   - bits  8..12 (5b): month (1..12)
+//   - bits 13..18 (6b): day (1..31)
+//   - bits 19..24 (6b): hour (0..23)
+//   - bits 25..30 (6b): minute (0..59)
+func EncodeShineDateTime(t time.Time) uint32 {
+	if t.IsZero() {
+		return ShineDateTimePermanent
+	}
+	yr := t.Year() - 2000
+	if yr < 0 {
+		yr = 0
+	}
+	if yr > 255 {
+		yr = 255
+	}
+	v := uint32(t.Minute() & 0x3F)
+	v = (v << 6) | uint32(t.Hour()&0x3F)
+	v = (v << 6) | uint32(t.Day()&0x3F)
+	v = v << 13
+	v |= (uint32(t.Month()) << 8) & 0x1F00
+	v |= uint32(uint8(yr))
+	return v
+}
+
+// DecodeShineDateTime decodifica un bitfield ShineDateTime (32 bits) en time.Time.
+// Devuelve (zero, false) si es 0 o ShineDateTimePermanent (0x76BBECFF).
+func DecodeShineDateTime(v uint32) (time.Time, bool) {
+	if v == 0 || v == ShineDateTimePermanent {
+		return time.Time{}, false
+	}
+	yr := int(v&0xFF) + 2000
+	mo := int((v >> 8) & 0x1F)
+	dy := int((v >> 13) & 0x3F)
+	hr := int((v >> 19) & 0x3F)
+	mn := int((v >> 25) & 0x3F)
+	if mo < 1 || mo > 12 || dy < 1 || dy > 31 || hr > 23 || mn > 59 {
+		return time.Time{}, false
+	}
+	return time.Date(yr, time.Month(mo), dy, hr, mn, 0, 0, time.Local), true
+}
+
+// isShineDateTimeExpired evalúa si un valor guardado en tItemOptions (ShineDateTime oficial o Unix epoch legacy) venció.
+func isShineDateTimeExpired(raw int64, now time.Time) bool {
+	if raw <= 0 {
+		return false
+	}
+	u := uint32(raw)
+	if u == ShineDateTimePermanent {
+		return false
+	}
+	// Si decodifica como ShineDateTime válido dentro de un rango razonable (2000..2200), comparar como ShineDateTime
+	if dt, ok := DecodeShineDateTime(u); ok && dt.Year() >= 2000 && dt.Year() <= 2200 {
+		// Distinguir Unix epoch actual (~1.7e9..2.0e9) de ShineDateTime:
+		// En ShineDateTime, bits 0..7 son year-2000 (0..99 para 2000..2099).
+		// En Unix epoch (1.7e9..2.1e9), si raw está dentro de +/-10 años de now.Unix(), tratarlo como Unix legacy.
+		unixNow := now.Unix()
+		if raw >= unixNow-10*365*86400 && raw <= unixNow+10*365*86400 {
+			return now.Unix() > raw
+		}
+		return now.After(dt)
+	}
+	return now.Unix() > raw
+}
+
+// isItemExpired devuelve true si el ítem tiene iotUseableDateTime o iotDeleteDateTime vencido.
 func (h *Handler) isItemExpired(it *database.Item) bool {
 	if h == nil || it == nil || it.ItemKey <= 0 || h.charRepo == nil {
 		return false
@@ -974,10 +1110,51 @@ func (h *Handler) isItemExpired(it *database.Item) bool {
 	if err != nil || len(opts) == 0 {
 		return false
 	}
+	now := time.Now()
 	if ts, ok := opts[iotUseableDateTime]; ok && ts > 0 {
-		return time.Now().Unix() > ts
+		if isShineDateTimeExpired(ts, now) {
+			return true
+		}
+	}
+	if ts, ok := opts[iotDeleteDateTime]; ok && ts > 0 {
+		if isShineDateTimeExpired(ts, now) {
+			return true
+		}
 	}
 	return false
+}
+
+// tickExpiredInventoryItems vence y remueve automáticamente ítems caducados en Box 8 (Equip) y Box 9 (Inven).
+func (h *Handler) tickExpiredInventoryItems(player *ZonePlayer, now time.Time) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	items, err := h.charRepo.GetCharacterItems(player.Char.ID)
+	if err != nil || len(items) == 0 {
+		return
+	}
+	equipChanged := false
+	for _, it := range items {
+		if it == nil || (it.StorageType != 8 && it.StorageType != 9) {
+			continue
+		}
+		if !h.isItemExpired(it) {
+			continue
+		}
+		box := it.StorageType
+		slot := it.Storage
+		_ = h.charRepo.DeleteItem(it.ItemKey)
+		if player.Client != nil {
+			h.sendCellChangeFull(player.Client, box, slot, nil, 0xFFFF)
+		}
+		if box == 8 {
+			equipChanged = true
+			h.broadcastEquipAppearance(player, byte(slot), 0xFFFF, 0)
+		}
+	}
+	if equipChanged {
+		h.syncPlayerEquipsAndStats(player)
+	}
 }
 
 func encodeShineEndTimeDays(baseTS uint32, addDays uint32) uint32 {

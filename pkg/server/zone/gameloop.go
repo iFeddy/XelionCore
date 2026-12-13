@@ -597,6 +597,8 @@ func (gl *MapGameLoop) tick30s() {
 			if p.ActivePet != nil {
 				gl.zMap.handler.TickActivePet(p)
 			}
+			// Expiración automática en vivo de ítems temporales en Box 8 y Box 9
+			gl.zMap.handler.tickExpiredInventoryItems(p, now)
 			// Auto-guardado periódico CHARSAVE (Zone.exe ws_save2DB 0x00455A10: cada 0x258=600 ticks = 60s)
 			if p.Char != nil && gl.zMap.handler.charRepo != nil {
 				if p.LastSaveAt.IsZero() {

@@ -129,10 +129,29 @@
 
 ### Bloque 7 — Subclases `UseItem*` Restantes, Cooldowns/Casting y Rutina de Minimon
 - **Estado:** **Completado**
+- **Alcance:** Corregir `UseItemAmountHP`/`AmountMP` (`Class 24`), `UseItemSkillScroll`, implementar `UseItemCapsule`, `UseItemGBCoin`, `MobCardOpen`, `UseItemLicenseClear` y `WTL_*`, `UseItemBossMobDetect`, `UseItemMiniHouse`, `UseItemActionItem`, `UseItemPet`, disparo en Box 8, cooldowns y rutina periódica de Minimon Auto-Use. Tests unitarios y commit.
+
+---
+
+## Fase 3 — Paridad 100% PDB/ASM (`re/XelZone.exe` + `re/client/Fiesta.bin.c`)
+
+### Bloque 8 — Paridad Binaria de `ItemAttributeClass`, `SHINE_DATETIME` y Expiración en Vivo
+- **Estado:** **Completado**
 - **Alcance:**
-  - Corregir `UseItemAmountHP`/`AmountMP` (`Class 24` descontando de `iotAmount` y actualizando celda sin borrar hasta llegar a 0).
-  - Corregir `UseItemSkillScroll` (identificación real por `SkillCatalog` en vez de `Class == 13`).
-  - Implementar subclases `UseItem*` faltantes: `UseItemCapsule` (`Class 28`), `UseItemGBCoin` (`Class 29`), `MobCardOpen` (`Class 30`), `UseItemLicenseClear` (`LicenceClear`) y `WTL_*` (`Class 16`), `UseItemBossMobDetect` (`KQ_SoulCrystal`), `UseItemMiniHouse` (`Class 18`), `UseItemActionItem` (`Class 27`), `UseItemPet` (`Class 36`), `UseItemRoar`/`Propose`/`Divorce`/`GuildReName`, y disparo de eventos en Box 8 (`sp_ItemUseReq_Equip`).
-  - Cooldown real por ítem (`0x070D`) + `CastingTime` + cancelación con `PROTO_NC_ITEM_USEABORT_CMD` (`0x3019`).
-  - Rutina periódica de Minimon Auto-Use (`UseItemMinimon_NormalRoutine` / `ChargedRoutine` en `GameLoop`, carga de `MinimonAutoUseItem.shn`, y flag `IsUseItemMinimon` en `character.go`).
+  - Desensamblar `iac_fill2buffer` / `iac_fill2struct` en `re/XelZone.exe` y contrastar con `re/client/Fiesta.bin.c` para validar el formato exacto de fechas (`SHINE_DATETIME` vs Unix `uint32`) y los offsets byte a byte de todas las clases (`Class 0..39`).
+  - Implementar expiración en vivo de ítems temporales en Box 8 y Box 9 dentro de `GameLoop` (desequipar/remover automáticamente al vencer y notificar al cliente).
+  - Tests unitarios de paridad binaria y expiración en vivo + commit.
+
+### Bloque 9 — Efectos Reales de los 42 `EffectEnum` de `ChargedEffect.shn` + CastingTime/Cooldowns Reales
+- **Estado:** **Pendiente**
+- **Alcance:**
+  - Desensamblar `so_ply_ChargedBuff` y el despacho de `EffectEnum` en `re/XelZone.exe` e implementar los efectos reales en gameplay (slots extra de inventario/storage/booth, bonos de EXP/Drop/QuestExp, ATK/DEF/HP/SP/LP, `StorageAnywhere`, `ExpHold`, `MailboxGlobal`, `AutoPathFind`, etc.).
+  - Implementar barra de casteo real (`PROTO_NC_ACT_CREATECASTBAR` `0x2047` / `PROTO_NC_ACT_CANCELCASTBAR` `0x2048`), ejecución diferida en `GameLoop` cancelable por movimiento/daño/`USEABORT`, y persistencia de cooldowns en DB (`SetItemActionCoolTime`).
+  - Tests unitarios dedicados y commit.
+
+### Bloque 10 — Movers 100% en Runtime + Subclases `UseItem*` Restantes + Minimon Oficial
+- **Estado:** **Pendiente**
+- **Alcance:**
+  - Movers: broadcast `PROTO_NC_BRIEFINFO_MOVER_CMD` (`0x1C1B`) en `AddPlayer`, drenaje periódico de `Hungry` en `GameLoop`, bonos de `MoverAbility.shn`, sincronización multi-plaza y desmonte automático al atacar/morir/cambiar de mapa.
+  - Subclases `UseItem*` restantes de `Zone.pdb`: tablas oficiales de cápsulas (`Class 28`), `UseItemGuildReName`, `UseItemGuildReType`, `UseItemPropose`, `UseItemImmediateDivorce`, `UseItemRoar`, `UseItemItemPackage`, `UseItemSkillDummy2Real`, y validación oficial contra `MinimonAutoUseItem.shn`.
   - Tests unitarios dedicados y commit.
