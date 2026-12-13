@@ -1104,7 +1104,17 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 		if savedStates, err := h.charRepo.GetCharacterStates(p.Char.ID); err == nil && len(savedStates) > 0 {
 			h.restorePlayerAbStates(p, savedStates)
 		}
-		_, _ = h.charRepo.GetItemActionCoolTime(p.Char.ID)
+		if cds, err := h.charRepo.GetItemActionCoolTime(p.Char.ID); err == nil && len(cds) > 0 {
+			if p.ItemCooldowns == nil {
+				p.ItemCooldowns = make(map[uint16]time.Time)
+			}
+			nowCD := time.Now()
+			for _, cd := range cds {
+				if cd != nil && cd.EndTime.After(nowCD) {
+					p.ItemCooldowns[uint16(cd.ActionGroup)] = cd.EndTime
+				}
+			}
+		}
 		_, _ = h.charRepo.GetRestExpExecTime(p.Char.ID)
 		if ptNo, _, _, err := h.charRepo.GetPartyByChar(p.Char.ID); err == nil && ptNo > 0 {
 			partyNo = uint16(ptNo)
@@ -4431,9 +4441,28 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 
-	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara evento sin consumir el ítem equipado
+	// 0x00541990: Cooldown de ítem / timer de uso activo -> 0x070D
+	nowUse := time.Now()
+	if !player.ItemUseEndAt.IsZero() && nowUse.Before(player.ItemUseEndAt) {
+		sendUseErr(0x070D, usedItemID)
+		return
+	}
+	if player.ItemCooldowns != nil {
+		if cdEnd, ok := player.ItemCooldowns[usedItemID]; ok && nowUse.Before(cdEnd) {
+			sendUseErr(0x070D, usedItemID)
+			return
+		}
+	}
+
+	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara evento/efecto sin consumir el ítem equipado
 	if invenType == 8 {
+		if usedItemInfo != nil {
+			_ = h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
+		}
 		sendUseErr(0x0700, usedItemID)
+		compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+		compCmd.WriteUint16(usedItemID)
+		_ = client.SendPacket(compCmd)
 		return
 	}
 
@@ -4503,12 +4532,12 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 
-	// Subclases UseEffect::UseItem* (StatClear, SkillErase, AmountHP/MP, StateItem, ChargedBuff, SkillScroll, HorseFood)
-	specHP, specSP, specWarpMap, specWarpX, specWarpY := h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
-	if specHP {
+	// Subclases UseEffect::UseItem* (StatClear, SkillErase, AmountHP/MP, StateItem, ChargedBuff, SkillScroll, HorseFood, Capsule, GBCoin, MobCard, WTL, MiniHouse, ActionItem, Pet)
+	specRes := h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
+	if specRes.hpChanged {
 		hpChanged = true
 	}
-	if specSP {
+	if specRes.spChanged {
 		spChanged = true
 	}
 
@@ -4527,15 +4556,29 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
 	}
 
-	// Consumir 1 unidad del ítem en Box 9
-	curLot := srcItem.Flags
-	if curLot <= 1 {
-		_ = h.charRepo.DeleteItem(srcItem.ItemKey)
-		h.sendCellChange(client, invenType, int16(slot), nil, 0xFFFF)
-	} else {
-		srcItem.Flags = curLot - 1
-		_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
-		h.sendCellChange(client, invenType, int16(slot), srcItem, 0xFFFF)
+	// Registrar cooldown si el ítem declara CoolTime > 0 en ItemInfoServer.shn
+	if tbl := h.getSHN("ItemInfoServer"); tbl != nil && usedItemName != "" {
+		if row := tbl.FindRow("InxName", usedItemName); row != nil {
+			if ct := row.GetUint32("CoolTime"); ct > 0 {
+				if player.ItemCooldowns == nil {
+					player.ItemCooldowns = make(map[uint16]time.Time)
+				}
+				player.ItemCooldowns[usedItemID] = nowUse.Add(time.Duration(ct) * time.Millisecond)
+			}
+		}
+	}
+
+	// Consumir 1 unidad del ítem en Box 9 (salvo subclases no consumibles / AmountHP con saldo restante)
+	if !specRes.skipConsume {
+		curLot := srcItem.Flags
+		if curLot <= 1 {
+			_ = h.charRepo.DeleteItem(srcItem.ItemKey)
+			h.sendCellChange(client, invenType, int16(slot), nil, 0xFFFF)
+		} else {
+			srcItem.Flags = curLot - 1
+			_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
+			h.sendCellChange(client, invenType, int16(slot), srcItem, 0xFFFF)
+		}
 	}
 
 	// Broadcast PROTO_NC_ITEM_SOMEONEUSE_CMD (0x3029, 12B)
@@ -4555,8 +4598,8 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	_ = client.SendPacket(compCmd)
 
 	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0) o UseSilverWings/MemoryFeather
-	if specWarpMap != "" {
-		h.WarpPlayer(player, specWarpMap, specWarpX, specWarpY, 0)
+	if specRes.warpMap != "" {
+		h.WarpPlayer(player, specRes.warpMap, specRes.warpX, specRes.warpY, 0)
 	} else if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
 		if rc, ok := h.dataStore.MiscStore.GetRecallCoord(usedItemName); ok && rc != nil && rc.MapName != "" {
 			h.WarpPlayer(player, rc.MapName, rc.X, rc.Y, 0)

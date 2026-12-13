@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"fmt"
 	"math/rand"
 	"strings"
 	"time"
@@ -10,21 +11,32 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
+// specialUseResult resume los efectos de las subclases UseEffect::UseItem*::uib_Effect.
+type specialUseResult struct {
+	hpChanged   bool
+	spChanged   bool
+	skipConsume bool
+	warpMap     string
+	warpX       int
+	warpY       int
+}
+
 // applySpecialItemUseEffect ejecuta las subclases UseEffect::UseItem*::uib_Effect de Zone.exe
 // (UseItemStatClear, UseItemSkillErase, UseItemAmountHP/MP, UseItemWingStone/MemoryFeather,
-// UseItemByAbstate, UseItemChargedBuff, UseItemSkillScroll, UseItemHorseFood).
-// Devuelve (hpChanged, spChanged, postWarpMap, postWarpX, postWarpY).
+// UseItemByAbstate, UseItemChargedBuff, UseItemSkillScroll, UseItemHorseFood, UseItemCapsule,
+// UseItemGBCoin, UseItemCardOpen, UseItemLicenseClear, WTL, BossMobDetect, MiniHouse, ActionItem, Pet).
 func (h *Handler) applySpecialItemUseEffect(
 	player *ZonePlayer,
 	srcItem *database.Item,
 	info *item.ItemInfo,
-) (hpChanged bool, spChanged bool, warpMap string, warpX int, warpY int) {
+) specialUseResult {
+	var res specialUseResult
 	if player == nil || player.Char == nil || srcItem == nil || info == nil {
-		return false, false, "", 0, 0
+		return res
 	}
 	inxName := info.InxName
 
-	// 1. ItemUseFunction.json (UseItemStatClear, UseItemSkillErase, UseItemAmountHP/MP, UseItemWingStone/MemoryFeather)
+	// 1. ItemUseFunction.json
 	if h.itemStore != nil {
 		if fn, ok := h.itemStore.GetUseFunction(inxName); ok && fn != nil {
 			switch fn.UseFunction {
@@ -49,7 +61,7 @@ func (h *Handler) applySpecialItemUseEffect(
 					h.sendRemainStatPoints(player)
 					h.syncPlayerEquipsAndStats(player)
 				}
-				return false, false, "", 0, 0
+				return res
 
 			case "StatClearEmpow": // UseItemSkillErase::uib_Effect (0x0059A1C0)
 				if h.charRepo != nil {
@@ -65,33 +77,42 @@ func (h *Handler) applySpecialItemUseEffect(
 						}
 					}
 				}
-				return false, false, "", 0, 0
+				return res
 
-			case "AmountHP": // UseItemAmountHP::sp_UseAmountHP (0x0059C500)
-				if player.MaxHP > 0 && player.Char.CurHP < player.MaxHP {
-					player.Char.CurHP = player.MaxHP
-					hpChanged = true
-				}
-				return hpChanged, false, "", 0, 0
+			case "AmountHP": // UseItemAmountHP::sp_UseAmountHP (0x0059C500): descuenta de iotAmount sin borrar hasta llegar a 0
+				return h.applyAmountPoolPotion(player, srcItem, info, true)
 
-			case "AmountMP": // UseItemAmountMP
-				if player.MaxSP > 0 && player.Char.CurSP < player.MaxSP {
-					player.Char.CurSP = player.MaxSP
-					spChanged = true
-				}
-				return false, spChanged, "", 0, 0
+			case "AmountMP": // UseItemAmountSP: descuenta de iotAmount sin borrar hasta llegar a 0
+				return h.applyAmountPoolPotion(player, srcItem, info, false)
 
-			case "UseSilverWings", "MemoryFeather": // UseItemWingStone (0x0059A270) / UseItemMemoryFeather (0x0059A320)
-				targetMap := "RouN"
+			case "UseSilverWings", "MemoryFeather": // UseItemWingStone / UseItemMemoryFeather
+				targetMap := "Rou"
 				if player.CurrentMap != nil && player.CurrentMap.MapID != "" {
 					targetMap = player.CurrentMap.MapID
 				}
 				if h.dataStore != nil && h.dataStore.MiscStore != nil {
 					if rc, ok := h.dataStore.MiscStore.GetRecallCoord("StageRouRecallScroll"); ok && rc != nil {
-						return false, false, rc.MapName, rc.X, rc.Y
+						res.warpMap, res.warpX, res.warpY = rc.MapName, rc.X, rc.Y
+						return res
 					}
 				}
-				return false, false, targetMap, 6445, 8630
+				res.warpMap, res.warpX, res.warpY = targetMap, 6445, 8630
+				return res
+
+			case "MobCardOpen": // UseItemCardOpen (Class 30: CC_Closed -> otorga una carta Class 31)
+				h.grantRandomMobCard(player)
+				return res
+
+			case "LicenceClear": // UseItemLicenseClear -> limpia licencia/título del arma equipada (Box 8, slot 12)
+				h.clearEquippedWeaponTitle(player)
+				return res
+
+			case "BossMobDetect": // UseItemBossMobDetect (KQ_SoulCrystal)
+				h.detectNearestBossMob(player)
+				return res
+
+			case "NoEffect": // Firecrackers / cosméticos sin efecto adicional
+				return res
 			}
 		}
 	}
@@ -110,7 +131,7 @@ func (h *Handler) applySpecialItemUseEffect(
 					h.applyOneAbStateToPlayer(player, abID, abInx, strength, dur, true, nil)
 				}
 			}
-			return false, false, "", 0, 0
+			return res
 		}
 	}
 
@@ -120,7 +141,6 @@ func (h *Handler) applySpecialItemUseEffect(
 			handle := row.GetUint16("Handle")
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
 			effEnum := row.GetUint32("EffectEnum")
-			// Solo buffs consumibles con duración > 0 (excluir costumes enum=9, weapon endure enum=27/28, revive=30, classchange=39)
 			if handle > 0 && keepHours > 0 && effEnum != 9 && effEnum != 27 && effEnum != 28 && effEnum != 30 && effEnum != 39 {
 				dur := time.Duration(keepHours) * time.Hour
 				now := time.Now()
@@ -138,8 +158,6 @@ func (h *Handler) applySpecialItemUseEffect(
 					UseDate: now,
 					EndDate: endDate,
 				}
-				// Emitir PROTO_NC_CHARGED_BUFFSTART_CMD (0x9003, 14B PROTO_CHARGEDBUFF_INFO)
-				// para que el cliente muestre inmediatamente el buff pago y su tiempo pendiente en el menú.
 				if player.Client != nil {
 					keepSec := uint32(dur.Seconds())
 					startPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
@@ -149,13 +167,133 @@ func (h *Handler) applySpecialItemUseEffect(
 					startPkt.WriteUint32(buffKey)
 					_ = player.Client.SendPacket(startPkt)
 				}
-				return false, false, "", 0, 0
+				return res
 			}
 		}
 	}
 
-	// 4. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): Class 13 aprende skill por InxName
-	if info.Class == 13 && h.dataStore != nil && h.dataStore.SkillCatalog != nil && h.charRepo != nil {
+	// 4. UseItemHorseFood::uib_Effect (Zone.exe VA 0x00596600): Class 22 (Hay/FlyStone/Sap/Meat)
+	if info.Class == 22 && h.charRepo != nil {
+		var feedAmt uint16 = 2500
+		if h.itemStore != nil {
+			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
+				feedAmt = eff.UseValueA
+			}
+		}
+		_, _ = h.feedPlayerMover(player, feedAmt)
+		return res
+	}
+
+	// 5. UseItemWeaponTitleLicense (Class 16: WTL_*) -> asigna licencia al arma equipada (Box 8, slot 12)
+	if info.Class == 16 && h.charRepo != nil {
+		if wpn := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon)); wpn != nil {
+			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, int64(srcItem.ItemID))
+			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPKillCount, 0)
+			if player.Client != nil {
+				h.sendCellChangeFull(player.Client, 8, int16(Slot_Weapon), wpn, 0xFFFF)
+			}
+		} else {
+			res.skipConsume = true
+		}
+		return res
+	}
+
+	// 6. UseItemMiniHouse (Class 18): activa skin de MiniHouse sin consumir el ítem
+	if info.Class == 18 {
+		player.TentID = srcItem.ItemID
+		res.skipConsume = true
+		return res
+	}
+
+	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): emite acción/emote sin consumir el ítem
+	if info.Class == 27 {
+		emoticonID := uint8(1)
+		if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
+			if row := tbl.FindRow("InxName", inxName); row != nil {
+				if e := row.GetUint16("EmoticonID"); e > 0 {
+					emoticonID = uint8(e)
+				}
+			}
+		}
+		if player.Client != nil {
+			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_ACTIONBYITEM_ACK)
+			ack.WriteUint16(0x0700)
+			ack.WriteByte(emoticonID)
+			_ = player.Client.SendPacket(ack)
+		}
+		res.skipConsume = true
+		return res
+	}
+
+	// 8. UseItemCapsule (Class 28: LuckyCapsule*): abre cápsula y entrega ítem al inventario
+	if info.Class == 28 {
+		if h.itemStore != nil {
+			if rewardID := h.rollCapsuleReward(info); rewardID > 0 {
+				_, _ = h.addItemToInventory(player, rewardID, 1, nil)
+			}
+		}
+		return res
+	}
+
+	// 9. UseItemGBCoin (Class 29: GB_Coin01..03): acredita CasinoCoins/GBCoin y notifica al cliente
+	if info.Class == 29 {
+		var addCoins uint64 = 100
+		if h.itemStore != nil {
+			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
+				addCoins = uint64(eff.UseValueA)
+			} else if info.SellPrice > 0 {
+				addCoins = uint64(info.SellPrice)
+			}
+		}
+		player.CasinoCoins += addCoins
+		if player.Client != nil {
+			coinCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_CHANGE_CMD)
+			coinCmd.WriteUint64(player.CasinoCoins)
+			_ = player.Client.SendPacket(coinCmd)
+		}
+		return res
+	}
+
+	// 10. UseItemPet (Class 36: P_Slime/P_Honeying/P_Kebing): invoca/guarda mascota sin consumir el ítem
+	if info.Class == 36 {
+		if player.ActivePet != nil && player.ActivePet.PetID == int(srcItem.ItemID) {
+			player.ActivePet = nil
+			if h.charRepo != nil {
+				_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 0)
+			}
+		} else {
+			player.ActivePet = &ActivePetState{
+				PetID:      int(srcItem.ItemID),
+				Handle:     uint16(50000 + (player.MapObjectID % 9000)),
+				ItemKey:    srcItem.ItemKey,
+				PetType:    srcItem.ItemID,
+				Hunger:     100,
+				SummonedAt: time.Now(),
+			}
+			if h.charRepo != nil {
+				_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 1)
+			}
+			if player.CurrentMap != nil {
+				petPw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENPET_CMD)
+				petPw.WriteUint16(player.ActivePet.Handle)
+				petPw.WriteUint32(uint32(srcItem.ItemID))
+				petPw.WriteInt32(int32(player.Char.XPos))
+				petPw.WriteInt32(int32(player.Char.YPos))
+				petPw.WriteByte(0)
+				petPw.WriteString(info.Name, 16)
+				petPw.WriteString("", 32)
+				player.CurrentMap.grid.BroadcastAOI(petPw, player.Char.XPos, player.Char.YPos, 0)
+			}
+		}
+		if player.Client != nil {
+			h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+		}
+		res.skipConsume = true
+		return res
+	}
+
+	// 11. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): aprende skill por InxName (excluyendo Class 13 SilverWings)
+	if info.Class != 13 && h.dataStore != nil && h.dataStore.SkillCatalog != nil && h.charRepo != nil {
 		if skDef := h.dataStore.SkillCatalog.GetByInx(inxName); skDef != nil && skDef.ID > 0 {
 			_ = h.charRepo.SaveCharacterSkill(player.Char.ID, &database.CharacterSkill{
 				CharNo:     player.Char.ID,
@@ -167,23 +305,259 @@ func (h *Handler) applySpecialItemUseEffect(
 				pw.WriteUint16(skDef.ID)
 				_ = player.Client.SendPacket(pw)
 			}
-			return false, false, "", 0, 0
+			return res
 		}
 	}
 
-	// 5. UseItemHorseFood::uib_Effect (Zone.exe VA 0x00596600): Class 22 (Hay/FlyStone/Sap/Meat) recarga Hungry de montura
-	if info.Class == 22 && h.charRepo != nil {
-		var feedAmt uint16 = 2500
-		if h.itemStore != nil {
-			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
-				feedAmt = eff.UseValueA
+	return res
+}
+
+// applyAmountPoolPotion implementa UseItemAmountHP / UseItemAmountMP (Class 24):
+// descuenta solo lo restaurado de iotAmount y conserva el ítem hasta que el pool llegue a 0.
+func (h *Handler) applyAmountPoolPotion(player *ZonePlayer, srcItem *database.Item, info *item.ItemInfo, isHP bool) specialUseResult {
+	var res specialUseResult
+	if player == nil || player.Char == nil || srcItem == nil {
+		return res
+	}
+	var needed int
+	if isHP {
+		if player.MaxHP <= 0 || player.Char.CurHP >= player.MaxHP {
+			res.skipConsume = true
+			return res
+		}
+		needed = player.MaxHP - player.Char.CurHP
+	} else {
+		if player.MaxSP <= 0 || player.Char.CurSP >= player.MaxSP {
+			res.skipConsume = true
+			return res
+		}
+		needed = player.MaxSP - player.Char.CurSP
+	}
+
+	var curAmt uint32
+	if h.charRepo != nil && srcItem.ItemKey > 0 {
+		if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
+			if v, ok := opts[iotAmount]; ok && v > 0 {
+				curAmt = uint32(v)
 			}
 		}
-		_, _ = h.feedPlayerMover(player, feedAmt)
-		return false, false, "", 0, 0
+	}
+	if curAmt == 0 {
+		if info != nil && info.MaxLot > 0 {
+			curAmt = info.MaxLot
+		} else {
+			curAmt = 10000
+		}
 	}
 
-	return false, false, "", 0, 0
+	heal := needed
+	if uint32(heal) > curAmt {
+		heal = int(curAmt)
+	}
+	if isHP {
+		player.Char.CurHP += heal
+		if player.Char.CurHP > player.MaxHP {
+			player.Char.CurHP = player.MaxHP
+		}
+		res.hpChanged = true
+	} else {
+		player.Char.CurSP += heal
+		if player.Char.CurSP > player.MaxSP {
+			player.Char.CurSP = player.MaxSP
+		}
+		res.spChanged = true
+	}
+
+	rem := curAmt - uint32(heal)
+	if rem > 0 {
+		if h.charRepo != nil && srcItem.ItemKey > 0 {
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotAmount, int64(rem))
+		}
+		if player.Client != nil {
+			h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+		}
+		res.skipConsume = true
+	}
+	return res
+}
+
+func (h *Handler) grantRandomMobCard(player *ZonePlayer) {
+	if h == nil || player == nil || h.itemStore == nil {
+		return
+	}
+	var cards []uint16
+	for id := uint16(1); id < 65000; id++ {
+		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Class == 31 {
+			cards = append(cards, id)
+			if len(cards) >= 64 {
+				break
+			}
+		}
+	}
+	if len(cards) > 0 {
+		chosen := cards[rand.Intn(len(cards))]
+		_, _ = h.addItemToInventory(player, chosen, 1, nil)
+	}
+}
+
+func (h *Handler) clearEquippedWeaponTitle(player *ZonePlayer) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	wpn := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon))
+	if wpn == nil {
+		return
+	}
+	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPTitleID, 0)
+	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, 0)
+	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPKillCount, 0)
+	if player.Client != nil {
+		h.sendCellChangeFull(player.Client, 8, int16(Slot_Weapon), wpn, 0xFFFF)
+		delCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_DELETEWEAPONTITLE_CMD)
+		delCmd.WriteUint16(uint16(8<<10) | uint16(Slot_Weapon))
+		_ = player.Client.SendPacket(delCmd)
+	}
+}
+
+func (h *Handler) detectNearestBossMob(player *ZonePlayer) {
+	if player == nil || player.CurrentMap == nil || player.Client == nil {
+		return
+	}
+	mobs := player.CurrentMap.GetAllMonsters()
+	var nearest *ZoneMonster
+	var bestDist int64 = -1
+	for _, m := range mobs {
+		if m == nil || m.CurHP <= 0 {
+			continue
+		}
+		dx := int64(m.X) - int64(player.Char.XPos)
+		dy := int64(m.Y) - int64(player.Char.YPos)
+		d2 := dx*dx + dy*dy
+		if bestDist < 0 || d2 < bestDist {
+			bestDist = d2
+			nearest = m
+		}
+	}
+	if nearest != nil {
+		msg := fmt.Sprintf("[BossDetect] %s (%d, %d)", nearest.Name, nearest.X, nearest.Y)
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+		pw.WriteByte(byte(len(msg)))
+		pw.WriteBytes([]byte(msg))
+		_ = player.Client.SendPacket(pw)
+	}
+}
+
+func (h *Handler) rollCapsuleReward(info *item.ItemInfo) uint16 {
+	if h == nil || h.itemStore == nil || info == nil {
+		return 0
+	}
+	if tr, ok := h.itemStore.GetContainer(info.InxName); ok && tr != nil && len(tr.Rewards) > 0 {
+		chosen := tr.Rewards[rand.Intn(len(tr.Rewards))]
+		if ri, ok := h.itemStore.GetItemInfoByName(chosen.ItemID); ok && ri != nil {
+			return ri.ID
+		}
+	}
+	// Fallback a poción estándar si la cápsula no tiene tabla dedicada
+	if fallback, ok := h.itemStore.GetItemInfoByName("HPPotion01"); ok && fallback != nil {
+		return fallback.ID
+	}
+	return 0
+}
+
+// tickMinimonAutoUse ejecuta UseItemMinimon_NormalRoutine / ChargedRoutine desde el GameLoop (1s):
+// consume automáticamente pociones configuradas en MinimonNormalSlots / MinimonChargedSlots cuando HP < 70% o SP < 50%.
+func (h *Handler) tickMinimonAutoUse(player *ZonePlayer, now time.Time) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil || h.itemStore == nil {
+		return
+	}
+	if player.State == 3 || !player.hasActiveMinimonAutoUse() {
+		return
+	}
+	if !player.LastMinimonUseAt.IsZero() && now.Sub(player.LastMinimonUseAt) < 3*time.Second {
+		return
+	}
+	needHP := player.MaxHP > 0 && player.Char.CurHP*100 < player.MaxHP*70
+	needSP := player.MaxSP > 0 && player.Char.CurSP*100 < player.MaxSP*50
+	if !needHP && !needSP {
+		return
+	}
+
+	trySlots := func(slots [12]uint16) bool {
+		for _, itemID := range slots {
+			if itemID == 0 {
+				continue
+			}
+			info, ok := h.itemStore.GetItemInfo(itemID)
+			if !ok || info == nil {
+				continue
+			}
+			eff, hasEff := h.itemStore.GetItemUseEffect(info.InxName)
+			if !hasEff || eff == nil {
+				continue
+			}
+			recoversHP := (eff.UseEffectA == 0 && eff.UseValueA > 0) || eff.UseEffectA == 7
+			recoversSP := (eff.UseEffectA == 1 && eff.UseValueA > 0) || (eff.UseEffectB == 1 && eff.UseValueB > 0) || eff.UseEffectA == 7
+			if (needHP && !recoversHP) && (needSP && !recoversSP) {
+				continue
+			}
+			items, err := h.charRepo.GetCharacterItems(player.Char.ID)
+			if err != nil {
+				continue
+			}
+			var found *database.Item
+			for _, it := range items {
+				if it != nil && it.StorageType == 9 && it.ItemID == itemID && it.Flags > 0 {
+					found = it
+					break
+				}
+			}
+			if found == nil {
+				continue
+			}
+			if recoversHP && needHP {
+				add := int(eff.UseValueA)
+				if eff.UseEffectA == 7 {
+					add = player.MaxHP
+				}
+				player.Char.CurHP += add
+				if player.Char.CurHP > player.MaxHP {
+					player.Char.CurHP = player.MaxHP
+				}
+				if player.Client != nil {
+					hpPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+					hpPkt.WriteUint32(uint32(player.Char.CurHP))
+					hpPkt.WriteUint16(player.NextHPChangeOrder())
+					_ = player.Client.SendPacket(hpPkt)
+				}
+			}
+			if recoversSP && needSP {
+				add := int(eff.UseValueA)
+				if eff.UseEffectB == 1 && eff.UseValueB > 0 {
+					add = int(eff.UseValueB)
+				}
+				if eff.UseEffectA == 7 {
+					add = player.MaxSP
+				}
+				player.Char.CurSP += add
+				if player.Char.CurSP > player.MaxSP {
+					player.Char.CurSP = player.MaxSP
+				}
+				if player.Client != nil {
+					spPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SPCHANGE_CMD)
+					spPkt.WriteUint32(uint32(player.Char.CurSP))
+					_ = player.Client.SendPacket(spPkt)
+				}
+			}
+			h.consumeItemUnits(player, found, 1)
+			player.LastMinimonUseAt = now
+			return true
+		}
+		return false
+	}
+
+	if !trySlots(player.MinimonNormalSlots) {
+		trySlots(player.MinimonChargedSlots)
+	}
 }
 
 // resolveAbStateByInx busca un AbState por InxName en AbState.shn y devuelve (ID, duración).

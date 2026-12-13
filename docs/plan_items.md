@@ -128,7 +128,7 @@
   - Tests unitarios dedicados y commit.
 
 ### Bloque 7 — Subclases `UseItem*` Restantes, Cooldowns/Casting y Rutina de Minimon
-- **Estado:** **Pendiente**
+- **Estado:** **Completado**
 - **Alcance:**
   - Corregir `UseItemAmountHP`/`AmountMP` (`Class 24` descontando de `iotAmount` y actualizando celda sin borrar hasta llegar a 0).
   - Corregir `UseItemSkillScroll` (identificación real por `SkillCatalog` en vez de `Class == 13`).

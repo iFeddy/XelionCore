@@ -352,6 +352,11 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
+		// Rutina periódica de Minimon Auto-Use (UseItemMinimon_NormalRoutine / ChargedRoutine)
+		if gl.zMap.handler != nil {
+			gl.zMap.handler.tickMinimonAutoUse(p, now)
+		}
+
 		// Regeneración oficial por estado (Zone.exe sp_RecoverPoint_House / sp_RecoverPoint_Rest):
 		// Estado 4 = Tent (10%/s); Estado 6 = Rest/Sit (cada 3s); Estado 1 = Normal pasivo (cada 3s).
 		switch p.State {

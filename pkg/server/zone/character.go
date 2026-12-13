@@ -439,6 +439,7 @@ type ZonePlayer struct {
 	ActiveBooth          *PlayerBooth
 	MinimonNormalSlots   [12]uint16
 	MinimonChargedSlots  [12]uint16
+	LastMinimonUseAt     time.Time
 	ActiveChargedBuffs   map[uint32]*database.ChargedBuffData
 	ActiveProduce        *ProduceSession
 
@@ -1379,7 +1380,28 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	pw.WriteUint16(p.MoverHandle) // 0x0e6 (230): nMoverHnd (2)
 	pw.WriteByte(p.MoverSlot)     // 0x0e8 (232): nMoverSlot (1)
 	pw.WriteByte(p.KQTeam)        // 0x0e9 (233): nKQTeamType (1)
-	pw.WriteByte(0)               // 0x0ea (234): IsUseItemMinimon (1)
+	if p.hasActiveMinimonAutoUse() {
+		pw.WriteByte(1) // 0x0ea (234): IsUseItemMinimon (1)
+	} else {
+		pw.WriteByte(0) // 0x0ea (234): IsUseItemMinimon (1)
+	}
+}
+
+func (p *ZonePlayer) hasActiveMinimonAutoUse() bool {
+	if p == nil {
+		return false
+	}
+	for _, id := range p.MinimonNormalSlots {
+		if id != 0 {
+			return true
+		}
+	}
+	for _, id := range p.MinimonChargedSlots {
+		if id != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncLearnedSkills sincroniza el caché en memoria de habilidades aprendidas del jugador.
