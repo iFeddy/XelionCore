@@ -1,0 +1,352 @@
+package zone
+
+import (
+	"strings"
+
+	"github.com/iFeddy/XelionCore/pkg/data/item"
+	"github.com/iFeddy/XelionCore/pkg/database"
+	"github.com/iFeddy/XelionCore/pkg/network"
+	"github.com/iFeddy/XelionCore/pkg/protocol"
+)
+
+// MoverDef representa la definición oficial de un Mover desde MoverMain.shn / MoverItem.shn.
+type MoverDef struct {
+	MoverID      uint32
+	MoverIDX     string
+	CastingTime  uint32
+	CoolTime     uint32
+	RunSpeed     uint16
+	WalkSpeed    uint16
+	DurationHour uint16
+	MaxCharSlot  uint8
+}
+
+// lookupMoverDef resuelve MoverItem.shn -> MoverMain.shn para un InxName de ítem (Class 23).
+func (h *Handler) lookupMoverDef(itemInx string) (*MoverDef, bool) {
+	if h == nil || itemInx == "" {
+		return nil, false
+	}
+	moverInx := itemInx
+	if miTbl := h.getSHN("MoverItem"); miTbl != nil {
+		if row := miTbl.FindRow("ItemIDX", itemInx); row != nil {
+			if idx := strings.TrimSpace(row.GetString("MoverIDX")); idx != "" {
+				moverInx = idx
+			}
+		}
+	}
+	mmTbl := h.getSHN("MoverMain")
+	if mmTbl == nil {
+		return nil, false
+	}
+	row := mmTbl.FindRow("MoverIDX", moverInx)
+	if row == nil {
+		return nil, false
+	}
+	maxSlot := row.GetByte("MaxCharSlot")
+	if maxSlot == 0 {
+		maxSlot = 1
+	}
+	return &MoverDef{
+		MoverID:      row.GetUint32("MoverID"),
+		MoverIDX:     moverInx,
+		CastingTime:  row.GetUint32("CastingTime"),
+		CoolTime:     row.GetUint32("CoolTime"),
+		RunSpeed:     row.GetUint16("RunSpeed"),
+		WalkSpeed:    row.GetUint16("WalkSpeed"),
+		DurationHour: row.GetUint16("DurationHour"),
+		MaxCharSlot:  maxSlot,
+	}, true
+}
+
+// lookupMoverDefByID busca un MoverDef en MoverMain.shn por su MoverID numérico.
+func (h *Handler) lookupMoverDefByID(moverID uint32) (*MoverDef, bool) {
+	if h == nil || moverID == 0 {
+		return nil, false
+	}
+	mmTbl := h.getSHN("MoverMain")
+	if mmTbl == nil {
+		return nil, false
+	}
+	for i := range mmTbl.Rows {
+		r := &mmTbl.Rows[i]
+		if r.GetUint32("MoverID") == moverID {
+			maxSlot := r.GetByte("MaxCharSlot")
+			if maxSlot == 0 {
+				maxSlot = 1
+			}
+			return &MoverDef{
+				MoverID:      moverID,
+				MoverIDX:     strings.TrimSpace(r.GetString("MoverIDX")),
+				CastingTime:  r.GetUint32("CastingTime"),
+				CoolTime:     r.GetUint32("CoolTime"),
+				RunSpeed:     r.GetUint16("RunSpeed"),
+				WalkSpeed:    r.GetUint16("WalkSpeed"),
+				DurationHour: r.GetUint16("DurationHour"),
+				MaxCharSlot:  maxSlot,
+			}, true
+		}
+	}
+	return nil, false
+}
+
+// moverRunSpeedScale convierte RunSpeed de MoverMain.shn (ej. 2600) a la escala de movimiento del servidor (260).
+func moverRunSpeedScale(raw uint16) uint16 {
+	if raw == 0 {
+		return 220
+	}
+	if raw >= 500 {
+		return raw / 10
+	}
+	return raw
+}
+
+// moverWalkSpeedScale convierte WalkSpeed de MoverMain.shn (ej. 1100) a escala de movimiento (110).
+func moverWalkSpeedScale(raw uint16) uint16 {
+	if raw == 0 {
+		return 110
+	}
+	if raw >= 500 {
+		return raw / 10
+	}
+	return raw
+}
+
+// handleUseMoverItem implementa UseItemRide::uib_Effect para ítems Class 23 (Riding / Mover)
+// SIN consumir/borrar el ítem del inventario:
+//   - Si ya está montado en ese mover -> desmonta (dismountPlayerMover).
+//   - Si el ítem existe en MoverMain.shn -> spawnea entidad ZoneMoverBrief (0x1C1A) y monta vía NC_MOVER_RIDE_ON (0xCC02/0xCC04/0xCC0D).
+//   - Si es montura clásica (Coll/Hobby fuera de MoverMain.shn) -> monta vía NC_ACT_RIDE_ON_CMD (0x203F/0x2040).
+func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer, srcItem *database.Item, info *item.ItemInfo) bool {
+	if player == nil || player.Char == nil || player.CurrentMap == nil || srcItem == nil || info == nil || info.Class != 23 {
+		return false
+	}
+
+	// Si ya está montado: desmontar primero
+	if player.State == 6 || player.MoverHandle != 0 || player.ActiveRideItemID != 0 {
+		sameMover := player.ActiveMoverItemKey == srcItem.ItemKey
+		h.dismountPlayerMover(client, player)
+		if sameMover {
+			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_ACK)
+			ack.WriteUint16(0x0700)
+			ack.WriteUint16(srcItem.ItemID)
+			ack.WriteByte(srcItem.StorageType)
+			_ = client.SendPacket(ack)
+			comp := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+			comp.WriteUint16(srcItem.ItemID)
+			_ = client.SendPacket(comp)
+			return true
+		}
+	}
+
+	// Leer grado/hungry del mover desde tItemOptions
+	var grade uint8
+	var hungry uint16 = 10000
+	if h.charRepo != nil && srcItem.ItemKey > 0 {
+		if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
+			if g, ok := opts[iotMoverGrade]; ok && g > 0 {
+				grade = uint8(g)
+			}
+			if hu, ok := opts[iotPetHungry]; ok && hu > 0 {
+				hungry = uint16(hu)
+			}
+		}
+		_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringRide, 1)
+	}
+
+	if def, isModern := h.lookupMoverDef(info.InxName); isModern && def != nil {
+		// Mover moderno (MoverMain.shn): spawnear entidad ZoneMoverBrief + NC_MOVER_RIDE_ON
+		moverHnd := player.CurrentMap.AllocMoverHandle()
+		mv := &ZoneMoverBrief{
+			Handle: moverHnd,
+			ID:     def.MoverID,
+			HP:     uint32(hungry),
+			X:      int32(player.Char.XPos),
+			Y:      int32(player.Char.YPos),
+			Direct: 0,
+			Grade:  grade,
+		}
+		mv.SlotHandle[0] = player.MapObjectID
+		player.CurrentMap.RegisterMover(mv)
+
+		// Broadcast PROTO_NC_BRIEFINFO_REGENMOVER_CMD (0x1C1A, 139B) al AOI
+		regenPw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENMOVER_CMD)
+		mv.WriteRegenMover(regenPw)
+		player.CurrentMap.grid.BroadcastAOI(regenPw, player.Char.XPos, player.Char.YPos, 0)
+
+		runSpd := moverRunSpeedScale(def.RunSpeed)
+		walkSpd := moverWalkSpeedScale(def.WalkSpeed)
+
+		player.MoverHandle = moverHnd
+		player.MoverSlot = 0
+		player.MoverSpeed = runSpd
+		player.ActiveRideItemID = 0
+		player.ActiveMoverItemKey = srcItem.ItemKey
+		player.ActiveMoverSlot = srcItem.Storage
+		player.State = 6 // Mount
+
+		rideCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_ON_CMD)
+		rideCmd.WriteUint16(moverHnd)
+		rideCmd.WriteByte(0) // slot 0 (conductor)
+		rideCmd.WriteByte(0)
+		_ = client.SendPacket(rideCmd)
+
+		someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_ON_CMD)
+		someonePw.WriteUint16(player.MapObjectID)
+		someonePw.WriteUint16(moverHnd)
+		someonePw.WriteByte(0)
+		someonePw.WriteByte(0)
+		player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+
+		spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
+		spdPw.WriteUint16(player.MapObjectID)
+		spdPw.WriteUint16(runSpd)
+		spdPw.WriteUint16(walkSpd)
+		player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+	} else {
+		// Montura clásica (PROTO_NC_ACT_RIDE_ON_CMD 0x203F + PROTO_NC_ACT_SOMEONERIDE_ON_CMD 0x2040)
+		player.ActiveRideItemID = srcItem.ItemID
+		player.MoverHandle = srcItem.ItemID
+		player.MoverSlot = 0
+		player.MoverSpeed = 200
+		player.ActiveMoverItemKey = srcItem.ItemKey
+		player.ActiveMoverSlot = srcItem.Storage
+		player.State = 6 // Mount
+
+		rideOn := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_ON_CMD)
+		rideOn.WriteUint16(srcItem.ItemID)
+		_ = client.SendPacket(rideOn)
+
+		someRide := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONERIDE_ON_CMD)
+		someRide.WriteUint16(player.MapObjectID)
+		someRide.WriteUint16(srcItem.ItemID)
+		player.CurrentMap.grid.BroadcastAOI(someRide, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+	}
+
+	// Actualizar celda del Mover con iotDuringRide=1 (sin consumir el ítem)
+	h.sendCellChangeFull(client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+
+	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_ACK)
+	ack.WriteUint16(0x0700)
+	ack.WriteUint16(srcItem.ItemID)
+	ack.WriteByte(srcItem.StorageType)
+	_ = client.SendPacket(ack)
+
+	comp := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+	comp.WriteUint16(srcItem.ItemID)
+	_ = client.SendPacket(comp)
+	return true
+}
+
+// dismountPlayerMover desmonta al jugador de una montura clásica o moderna, limpia iotDuringRide y despawnea la entidad Mover si es el conductor.
+func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer) {
+	if player == nil || player.CurrentMap == nil {
+		return
+	}
+	oldHnd := player.MoverHandle
+	oldSlot := player.MoverSlot
+	wasClassic := player.ActiveRideItemID != 0
+	itemKey := player.ActiveMoverItemKey
+	itemSlot := player.ActiveMoverSlot
+
+	player.MoverHandle = 0
+	player.MoverSlot = 0
+	player.MoverSpeed = 0
+	player.ActiveRideItemID = 0
+	player.ActiveMoverItemKey = 0
+	player.ActiveMoverSlot = -1
+	if player.State == 6 {
+		player.State = 1
+	}
+
+	if itemKey > 0 && h.charRepo != nil {
+		_ = h.charRepo.SetItemOption(itemKey, iotDuringRide, 0)
+		if itemSlot >= 0 {
+			if mvIt := h.findItemAt(player.Char.ID, 9, itemSlot); mvIt != nil && client != nil {
+				h.sendCellChangeFull(client, 9, itemSlot, mvIt, 0xFFFF)
+			}
+		}
+	}
+
+	if wasClassic {
+		if client != nil {
+			offCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_OFF_CMD)
+			_ = client.SendPacket(offCmd)
+		}
+		someOff := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONERIDE_OFF_CMD)
+		someOff.WriteUint16(player.MapObjectID)
+		player.CurrentMap.grid.BroadcastAOI(someOff, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+		return
+	}
+
+	if client != nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_OFF_CMD)
+		ack.WriteUint16(0)
+		_ = client.SendPacket(ack)
+	}
+	someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_OFF_CMD)
+	someonePw.WriteUint16(player.MapObjectID)
+	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+
+	spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
+	spdPw.WriteUint16(player.MapObjectID)
+	spdPw.WriteUint16(player.GetMoveSpeed(false))
+	spdPw.WriteUint16(player.GetMoveSpeed(true))
+	player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+
+	if oldHnd != 0 {
+		if mv := player.CurrentMap.GetMover(oldHnd); mv != nil {
+			if int(oldSlot) < len(mv.SlotHandle) && mv.SlotHandle[oldSlot] == player.MapObjectID {
+				mv.SlotHandle[oldSlot] = 0
+			}
+			// Si era el conductor (slot 0), despawnear la entidad Mover del mapa
+			if oldSlot == 0 {
+				player.CurrentMap.UnregisterMover(oldHnd)
+				delPw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+				delPw.WriteUint16(oldHnd)
+				player.CurrentMap.grid.BroadcastAOI(delPw, player.Char.XPos, player.Char.YPos, 0)
+			}
+		}
+	}
+}
+
+// feedPlayerMover aplica comida de montura (Class 22: Hay/FlyStone/Sap/Meat) al Mover activo o al primero encontrado en inventario.
+func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16, bool) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return 0, false
+	}
+	if feedAmount == 0 {
+		feedAmount = 2500
+	}
+	var target *database.Item
+	if player.ActiveMoverItemKey > 0 && player.ActiveMoverSlot >= 0 {
+		target = h.findItemAt(player.Char.ID, 9, player.ActiveMoverSlot)
+	}
+	if target == nil && h.itemStore != nil {
+		if items, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+			for _, it := range items {
+				if it == nil || (it.StorageType != 9 && it.StorageType != 8) {
+					continue
+				}
+				if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil && info.Class == 23 {
+					target = it
+					break
+				}
+			}
+		}
+	}
+	if target == nil {
+		return 0, false
+	}
+	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
+	iac := NewItemAttributeFromDB(target, opts, h.itemStore)
+	newHungry := iac.iac_FoodEat(feedAmount)
+	_ = h.charRepo.SetItemOption(target.ItemKey, iotPetHungry, int64(newHungry))
+
+	if player.Client != nil {
+		h.sendCellChangeFull(player.Client, target.StorageType, target.Storage, target, 0xFFFF)
+		hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+		hungryPkt.WriteUint16(newHungry)
+		_ = player.Client.SendPacket(hungryPkt)
+	}
+	return newHungry, true
+}

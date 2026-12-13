@@ -376,9 +376,12 @@ type ZonePlayer struct {
 	// Campos de subsistemas de la Fase 11
 	HideExceptMe bool
 	TentID       uint16
-	MoverHandle  uint16
-	MoverSlot    uint8
-	MoverSpeed   uint16
+	MoverHandle        uint16
+	MoverSlot          uint8
+	MoverSpeed         uint16
+	ActiveRideItemID   uint16
+	ActiveMoverItemKey int64
+	ActiveMoverSlot    int16
 	WalkSpeed    uint16
 	RunSpeed     uint16
 	PrevExp      uint64

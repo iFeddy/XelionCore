@@ -119,7 +119,7 @@
   - Tests unitarios dedicados y commit.
 
 ### Bloque 6 — Movers Completos (`Class 23`, `MoverMain`/`MoverItem`, `RIDE_ON`/`OFF`, `REGENMOVER`, `HorseFood`)
-- **Estado:** **Pendiente**
+- **Estado:** **Completado**
 - **Alcance:**
   - Catálogo/lookup de `MoverItem.shn`, `MoverMain.shn` y `MoverAbility.shn` (`MoverID`, `RunSpeed`, `WalkSpeed`, `DurationHour`, `MaxCharSlot`, `CastingTime`, `CoolTime`).
   - Manejo de `Class 23` (`UseItemRide`) en `handleItemUse`: **sin consumir/borrar el ítem**; soporte de montar/desmontar (`PROTO_NC_ACT_RIDE_ON_CMD` `0x203F`, `PROTO_NC_ACT_SOMEONERIDE_ON_CMD` `0x2040`, `PROTO_NC_ACT_RIDE_OFF_CMD` `0x2042`, `PROTO_NC_ACT_SOMEONERIDE_OFF_CMD` `0x2043`), spawn de entidad Mover (`ZoneMoverBrief` + `PROTO_NC_BRIEFINFO_REGENMOVER_CMD` `0x1C1A` / `0x1C1B`), actualización de velocidad (`PROTO_NC_MOVER_MOVESPEED_CMD` con `RunSpeed` de `MoverMain.shn`), y flag `DuringRide` (`iotDuringRide`) en el ítem.

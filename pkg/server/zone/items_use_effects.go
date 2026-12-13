@@ -171,14 +171,15 @@ func (h *Handler) applySpecialItemUseEffect(
 		}
 	}
 
-	// 5. UseItemHorseFood::uib_Effect (Zone.exe VA 0x00596600): Class 26 recarga durabilidad de montura equipada
-	if info.Class == 26 && h.charRepo != nil {
-		if mover := h.findItemAt(player.Char.ID, 8, 28); mover != nil {
-			_ = h.charRepo.SetItemOption(mover.ItemKey, iotEndureEndTime, int64(time.Now().Add(24*time.Hour).Unix()))
-			if player.Client != nil {
-				h.sendCellChange(player.Client, 8, 28, mover, 0xFFFF)
+	// 5. UseItemHorseFood::uib_Effect (Zone.exe VA 0x00596600): Class 22 (Hay/FlyStone/Sap/Meat) recarga Hungry de montura
+	if info.Class == 22 && h.charRepo != nil {
+		var feedAmt uint16 = 2500
+		if h.itemStore != nil {
+			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
+				feedAmt = eff.UseValueA
 			}
 		}
+		_, _ = h.feedPlayerMover(player, feedAmt)
 		return false, false, "", 0, 0
 	}
 

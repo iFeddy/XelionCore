@@ -1718,10 +1718,33 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 
 func (h *Handler) handleRideFeeding(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player == nil {
+	if !ok || player == nil || player.Char == nil {
 		return
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_FEEDING_ACK)
+	if pkt.Reader.Remaining() >= 1 && h.charRepo != nil {
+		slot, err := pkt.Reader.ReadByte()
+		if err == nil {
+			if foodIt := h.findItemAt(player.Char.ID, 9, int16(slot)); foodIt != nil {
+				var feedAmt uint16 = 2500
+				if h.itemStore != nil {
+					if info, ok := h.itemStore.GetItemInfo(foodIt.ItemID); ok && info != nil {
+						if info.Class != 22 {
+							ack.WriteUint16(1) // no es comida de montura
+							_ = client.SendPacket(ack)
+							return
+						}
+						if eff, hasEff := h.itemStore.GetItemUseEffect(info.InxName); hasEff && eff != nil && eff.UseValueA > 0 {
+							feedAmt = eff.UseValueA
+						}
+					}
+				}
+				if _, fed := h.feedPlayerMover(player, feedAmt); fed {
+					h.consumeItemUnits(player, foodIt, 1)
+				}
+			}
+		}
+	}
 	ack.WriteUint16(0) // success
 	_ = client.SendPacket(ack)
 }
@@ -1758,9 +1781,29 @@ func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet
 		}
 	}
 
+	var runSpd uint16 = 220
+	var walkSpd uint16 = 110
+	if mv := player.CurrentMap.GetMover(moverHnd); mv != nil {
+		if def, ok := h.lookupMoverDefByID(mv.ID); ok && def != nil {
+			if slot >= def.MaxCharSlot {
+				h.sendMoverFail(client, protocol.PROTO_NC_MOVER_RIDE_ON_FAIL_CMD, 0x306C)
+				return
+			}
+			runSpd = moverRunSpeedScale(def.RunSpeed)
+			walkSpd = moverWalkSpeedScale(def.WalkSpeed)
+		}
+		if int(slot) < len(mv.SlotHandle) {
+			if mv.SlotHandle[slot] != 0 && mv.SlotHandle[slot] != player.MapObjectID {
+				h.sendMoverFail(client, protocol.PROTO_NC_MOVER_RIDE_ON_FAIL_CMD, 0x306C)
+				return
+			}
+			mv.SlotHandle[slot] = player.MapObjectID
+		}
+	}
+
 	player.MoverHandle = moverHnd
 	player.MoverSlot = slot
-	player.MoverSpeed = 220
+	player.MoverSpeed = runSpd
 	player.State = 6 // Mount
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_ON_CMD)
@@ -1779,7 +1822,7 @@ func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet
 	spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
 	spdPw.WriteUint16(player.MapObjectID)
 	spdPw.WriteUint16(player.MoverSpeed)
-	spdPw.WriteUint16(0)
+	spdPw.WriteUint16(walkSpd)
 	player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
 
 	if h.gameLogDispatcher != nil && player.Char != nil {
@@ -1798,24 +1841,7 @@ func (h *Handler) handleMoverRideOff(client *network.Client, pkt *protocol.Packe
 		return
 	}
 	oldHnd := player.MoverHandle
-	player.MoverHandle = 0
-	player.MoverSlot = 0
-	player.MoverSpeed = 0
-	player.State = 1 // Normal
-
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_OFF_CMD)
-	ack.WriteUint16(0)
-	_ = client.SendPacket(ack)
-
-	someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_OFF_CMD)
-	someonePw.WriteUint16(player.MapObjectID)
-	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
-
-	spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
-	spdPw.WriteUint16(player.MapObjectID)
-	spdPw.WriteUint16(player.GetMoveSpeed(false))
-	spdPw.WriteUint16(0)
-	player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+	h.dismountPlayerMover(client, player)
 
 	if h.gameLogDispatcher != nil && player.Char != nil {
 		h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(oldHnd), int64(oldHnd), 0, 0, 0)
@@ -4409,6 +4435,13 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	if invenType == 8 {
 		sendUseErr(0x0700, usedItemID)
 		return
+	}
+
+	// UseItemRide (Class 23: Riding / Mover): invoca/monta o desmonta SIN consumir el ítem del inventario
+	if usedItemInfo != nil && usedItemInfo.Class == 23 {
+		if h.handleUseMoverItem(client, player, srcItem, usedItemInfo) {
+			return
+		}
 	}
 
 	// Si el ítem usado es un cofre de tesoro / MysteryVault, abrir recompensa oficial
