@@ -628,7 +628,7 @@ func (h *Handler) handleItemDepositReq(client *network.Client, pkt *protocol.Pac
 		return
 	}
 	// 0x00533EA3..0x00533EB5: depósito debe estar abierto -> 0x0F82
-	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 {
+	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		sendShortErr(errItemStorageFail)
 		return
 	}
@@ -691,7 +691,7 @@ func (h *Handler) handleItemWithdrawReq(client *network.Client, pkt *protocol.Pa
 		return
 	}
 	// 0x00534393..0x005343A1: depósito debe estar abierto -> 0x0F82
-	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 {
+	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		sendShortErr(errItemStorageFail)
 		return
 	}
@@ -776,7 +776,7 @@ func (h *Handler) handleItemOpenStoragePageReq(client *network.Client, pkt *prot
 		return
 	}
 	// 0x00536717: depósito cerrado -> 0x3007/0x0803
-	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 {
+	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DROP_REQ)
 		pw.WriteUint16(0x0803)
 		_ = client.SendPacket(pw)

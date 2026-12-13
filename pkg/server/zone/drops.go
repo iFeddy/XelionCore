@@ -778,6 +778,9 @@ func computeDropRateMultiplier(zMap *ZoneMap, killer *ZonePlayer, mobLevel uint8
 		if killer.AbDropRate != 0 {
 			mult += killer.AbDropRate
 		}
+		if killer.ChargedBonuses.DropRatePermille > 0 {
+			mult += killer.ChargedBonuses.DropRatePermille
+		}
 	}
 	if zMap != nil && zMap.FieldDropRateBonus != 0 {
 		mult += zMap.FieldDropRateBonus
@@ -947,7 +950,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 						if h.gameLogDispatcher != nil {
 							h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
 						}
-						if di != nil && killer != nil && killer.IsAutoPick && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+						if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 							h.autoPickDroppedItem(zMap, killer, di)
 						}
 					}
@@ -1001,7 +1004,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 					if h.gameLogDispatcher != nil {
 						h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(info.ID), 1)
 					}
-					if di != nil && killer != nil && killer.IsAutoPick && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+					if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 						h.autoPickDroppedItem(zMap, killer, di)
 					}
 				}
@@ -1093,7 +1096,7 @@ func (h *Handler) rollAndSpawnDropEntry(
 		h.gameLogDispatcher.EnqueueType6(1, ownerCharID, zMap.MapID, int(dx), int(dy), 0, int(info.ID), int64(qty))
 	}
 
-	if di != nil && killer != nil && killer.IsAutoPick && (allCanLoot || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+	if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (allCanLoot || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 		h.autoPickDroppedItem(zMap, killer, di)
 	}
 }

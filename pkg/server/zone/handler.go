@@ -3468,7 +3468,7 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 	// 0x00539BCD..0x00539BE9: Box 6 requiere storage abierto -> 0x0443
-	if (fromBox == 6 || toBox == 6) && !player.AccountStorageOpen && player.OpenNPCMobID == 0 {
+	if (fromBox == 6 || toBox == 6) && !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		sendSplitErr(0x0443)
 		return
 	}

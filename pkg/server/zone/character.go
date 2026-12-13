@@ -709,7 +709,7 @@ func (p *ZonePlayer) EffectiveStr() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Strength)+uint32(p.Str)+p.EquipStr, p.AbStr, p.AbStrRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Strength)+uint32(p.Str)+p.EquipStr, p.AbStr+p.ChargedBonuses.AllStatsBonus, p.AbStrRate)
 	if v < 1 {
 		return 1
 	}
@@ -720,7 +720,7 @@ func (p *ZonePlayer) EffectiveCon() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Constitution)+uint32(p.End)+p.EquipEnd, p.AbCon, p.AbConRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Constitution)+uint32(p.End)+p.EquipEnd, p.AbCon+p.ChargedBonuses.AllStatsBonus, p.AbConRate)
 	if v < 1 {
 		return 1
 	}
@@ -731,7 +731,7 @@ func (p *ZonePlayer) EffectiveDex() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Dexterity)+uint32(p.Dex)+p.EquipDex, p.AbDex, p.AbDexRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Dexterity)+uint32(p.Dex)+p.EquipDex, p.AbDex+p.ChargedBonuses.AllStatsBonus, p.AbDexRate)
 	if v < 1 {
 		return 1
 	}
@@ -742,7 +742,7 @@ func (p *ZonePlayer) EffectiveInt() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt, p.AbIntRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt+p.ChargedBonuses.AllStatsBonus, p.AbIntRate)
 	if v < 1 {
 		return 1
 	}
@@ -753,7 +753,7 @@ func (p *ZonePlayer) EffectiveMen() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.MentalPower)+uint32(p.Spr)+p.EquipSpr, p.AbMen, p.AbMenRate)
+	v := applyStatWithRate(uint32(p.LevelParam.MentalPower)+uint32(p.Spr)+p.EquipSpr, p.AbMen+p.ChargedBonuses.AllStatsBonus, p.AbMenRate)
 	if v < 1 {
 		return 1
 	}
@@ -817,7 +817,7 @@ func (p *ZonePlayer) EffectiveMinMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -829,7 +829,7 @@ func (p *ZonePlayer) EffectiveMaxMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -841,7 +841,7 @@ func (p *ZonePlayer) EffectiveMR() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate)
+	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -885,7 +885,7 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 	if baseHP < 1 {
 		baseHP = 1
 	}
-	scaled := (baseHP * (1000 + p.AbMaxHPRate)) / 1000
+	scaled := (baseHP * (1000 + p.AbMaxHPRate + p.ChargedBonuses.MaxHPRatePermille)) / 1000
 	total := scaled + p.AbMaxHP
 	if total < 1 {
 		return 1
@@ -905,7 +905,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 		return uint32(p.GMMaxSP)
 	}
 	if p.LevelParam.MaxSP <= 0 {
-		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)
+		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate+p.ChargedBonuses.MaxSPRatePermille)
 		if v < 1 {
 			return 1
 		}
@@ -916,7 +916,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 	if baseSP < 1 {
 		baseSP = 1
 	}
-	scaled := (baseSP * (1000 + p.AbMaxSPRate)) / 1000
+	scaled := (baseSP * (1000 + p.AbMaxSPRate + p.ChargedBonuses.MaxSPRatePermille)) / 1000
 	total := scaled + int(p.EquipMaxSP) + p.AbMaxSP
 	if total < 1 {
 		return 1
