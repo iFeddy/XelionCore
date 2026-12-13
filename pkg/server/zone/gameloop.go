@@ -331,6 +331,27 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
+		// Expirar ChargedBuffs vencidos y emitir PROTO_NC_CHARGED_BUFFTERMINATE_CMD (0x9004, 4B)
+		if len(p.ActiveChargedBuffs) > 0 {
+			var expiredKeys []uint32
+			for k, cb := range p.ActiveChargedBuffs {
+				if cb != nil && !cb.EndDate.IsZero() && now.After(cb.EndDate) {
+					expiredKeys = append(expiredKeys, k)
+				}
+			}
+			for _, k := range expiredKeys {
+				delete(p.ActiveChargedBuffs, k)
+				if gl.zMap.handler != nil && gl.zMap.handler.charRepo != nil && p.Char != nil {
+					_ = gl.zMap.handler.charRepo.DelChargedBuff(p.Char.ID, int(k))
+				}
+				if p.Client != nil {
+					termPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFTERMINATE_CMD)
+					termPkt.WriteUint32(k)
+					_ = p.Client.SendPacket(termPkt)
+				}
+			}
+		}
+
 		// Regeneración oficial por estado (Zone.exe sp_RecoverPoint_House / sp_RecoverPoint_Rest):
 		// Estado 4 = Tent (10%/s); Estado 6 = Rest/Sit (cada 3s); Estado 1 = Normal pasivo (cada 3s).
 		switch p.State {

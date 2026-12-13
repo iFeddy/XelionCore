@@ -341,7 +341,8 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 			Flags:       lot,
 		}
 		if err := h.charRepo.CreateItem(newItem); err == nil {
-			h.sendCellChange(client, 9, freeSlot, newItem, 0xFFFF)
+			h.initItemDefaultOptions(newItem)
+			h.sendCellChangeFull(client, 9, freeSlot, newItem, 0xFFFF)
 		}
 	}
 

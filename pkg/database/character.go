@@ -1021,6 +1021,7 @@ type MemoryCharacterRepository struct {
 	zoneNodes     map[uint16]*ZoneNodeInfo
 
 	titles              map[int][]*CharacterTitleData
+	chargedBuffs        map[int][]*ChargedBuffData
 	charStates          map[int][]*CharacterStateData
 	quests              map[int]map[int]*QuestData
 	autoPick            map[int]bool
@@ -1584,14 +1585,55 @@ func (r *MemoryCharacterRepository) SetCharacterTitleProgress(charNo int, titleT
 }
 
 func (r *MemoryCharacterRepository) GetChargedBuffs(charNo int) ([]*ChargedBuffData, error) {
-	return nil, nil
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	src := r.chargedBuffs[charNo]
+	if len(src) == 0 {
+		return nil, nil
+	}
+	out := make([]*ChargedBuffData, 0, len(src))
+	for _, b := range src {
+		if b != nil {
+			cp := *b
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
 }
 
 func (r *MemoryCharacterRepository) SetChargedBuff(charNo int, key int, id int16, useDate, endDate time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.chargedBuffs == nil {
+		r.chargedBuffs = make(map[int][]*ChargedBuffData)
+	}
+	for _, b := range r.chargedBuffs[charNo] {
+		if b != nil && b.Key == key {
+			b.ID = id
+			b.UseDate = useDate
+			b.EndDate = endDate
+			return nil
+		}
+	}
+	r.chargedBuffs[charNo] = append(r.chargedBuffs[charNo], &ChargedBuffData{
+		Key:     key,
+		ID:      id,
+		UseDate: useDate,
+		EndDate: endDate,
+	})
 	return nil
 }
 
 func (r *MemoryCharacterRepository) DelChargedBuff(charNo int, key int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	list := r.chargedBuffs[charNo]
+	for i, b := range list {
+		if b != nil && b.Key == key {
+			r.chargedBuffs[charNo] = append(list[:i], list[i+1:]...)
+			return nil
+		}
+	}
 	return nil
 }
 

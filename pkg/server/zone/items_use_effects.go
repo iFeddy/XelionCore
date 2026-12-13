@@ -119,22 +119,38 @@ func (h *Handler) applySpecialItemUseEffect(
 		if row := tbl.FindRow("ItemID", inxName); row != nil {
 			handle := row.GetUint16("Handle")
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
-			if keepHours <= 0 {
-				keepHours = 1
+			effEnum := row.GetUint32("EffectEnum")
+			// Solo buffs consumibles con duración > 0 (excluir costumes enum=9, weapon endure enum=27/28, revive=30, classchange=39)
+			if handle > 0 && keepHours > 0 && effEnum != 9 && effEnum != 27 && effEnum != 28 && effEnum != 30 && effEnum != 39 {
+				dur := time.Duration(keepHours) * time.Hour
+				now := time.Now()
+				endDate := now.Add(dur)
+				buffKey := uint32(handle)
+				if h.charRepo != nil {
+					_ = h.charRepo.SetChargedBuff(player.Char.ID, int(buffKey), int16(handle), now, endDate)
+				}
+				if player.ActiveChargedBuffs == nil {
+					player.ActiveChargedBuffs = make(map[uint32]*database.ChargedBuffData)
+				}
+				player.ActiveChargedBuffs[buffKey] = &database.ChargedBuffData{
+					Key:     int(buffKey),
+					ID:      int16(handle),
+					UseDate: now,
+					EndDate: endDate,
+				}
+				// Emitir PROTO_NC_CHARGED_BUFFSTART_CMD (0x9003, 14B PROTO_CHARGEDBUFF_INFO)
+				// para que el cliente muestre inmediatamente el buff pago y su tiempo pendiente en el menú.
+				if player.Client != nil {
+					keepSec := uint32(dur.Seconds())
+					startPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
+					startPkt.WriteUint16(handle)
+					startPkt.WriteUint32(keepSec)
+					startPkt.WriteUint32(keepSec)
+					startPkt.WriteUint32(buffKey)
+					_ = player.Client.SendPacket(startPkt)
+				}
+				return false, false, "", 0, 0
 			}
-			dur := time.Duration(keepHours) * time.Hour
-			now := time.Now()
-			if h.charRepo != nil {
-				_ = h.charRepo.SetChargedBuff(player.Char.ID, int(handle), int16(srcItem.ItemID), now, now.Add(dur))
-			}
-			strength := int(row.GetByte("StaStrength"))
-			if strength <= 0 {
-				strength = 1
-			}
-			if handle > 0 {
-				h.applyOneAbStateToPlayer(player, handle, inxName, strength, dur, true, nil)
-			}
-			return false, false, "", 0, 0
 		}
 	}
 

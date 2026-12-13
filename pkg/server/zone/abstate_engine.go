@@ -833,8 +833,13 @@ func (h *Handler) handleChargedBuffEraseReq(client *network.Client, pkt *protoco
 	if h.charRepo != nil {
 		_ = h.charRepo.DelChargedBuff(player.Char.ID, int(key))
 	}
+	if player.ActiveChargedBuffs != nil {
+		delete(player.ActiveChargedBuffs, key)
+	}
 
-	player.RemoveAbState(uint16(key))
+	termPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFTERMINATE_CMD)
+	termPkt.WriteUint32(key)
+	_ = client.SendPacket(termPkt)
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHARGEDBUFF_ERASE_ACK)
 	ack.WriteUint16(uint16(key))

@@ -1042,15 +1042,35 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	if h.charRepo != nil && p.Char != nil {
 		chargedBuffs, _ = h.charRepo.GetChargedBuffs(p.Char.ID)
 	}
-	buffPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARGEDBUFF_CMD)
-	buffPkt.WriteUint16(uint16(len(chargedBuffs))) // 0 si no tiene buffs (2 bytes de payload)
 	now := time.Now()
+	p.ActiveChargedBuffs = make(map[uint32]*database.ChargedBuffData)
+	var activeBuffs []*database.ChargedBuffData
 	for _, buff := range chargedBuffs {
+		if buff == nil {
+			continue
+		}
+		if !buff.EndDate.IsZero() && !buff.EndDate.After(now) {
+			if h.charRepo != nil && p.Char != nil {
+				_ = h.charRepo.DelChargedBuff(p.Char.ID, buff.Key)
+			}
+			continue
+		}
+		cp := *buff
+		p.ActiveChargedBuffs[uint32(buff.Key)] = &cp
+		activeBuffs = append(activeBuffs, &cp)
+	}
+	buffPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARGEDBUFF_CMD)
+	buffPkt.WriteUint16(uint16(len(activeBuffs))) // 0 si no tiene buffs (2 bytes de payload)
+	for _, buff := range activeBuffs {
 		timeLeft := uint32(0)
 		keepTime := uint32(0)
 		if !buff.EndDate.IsZero() && buff.EndDate.After(now) {
 			timeLeft = uint32(buff.EndDate.Sub(now).Seconds())
-			keepTime = uint32(buff.EndDate.Sub(buff.UseDate).Seconds())
+			if !buff.UseDate.IsZero() && buff.EndDate.After(buff.UseDate) {
+				keepTime = uint32(buff.EndDate.Sub(buff.UseDate).Seconds())
+			} else {
+				keepTime = timeLeft
+			}
 		}
 		buffPkt.WriteUint16(uint16(buff.ID))
 		buffPkt.WriteUint32(timeLeft)
@@ -2127,13 +2147,9 @@ func (h *Handler) handleChargedWithdraw(client *network.Client, pkt *protocol.Pa
 			sendWithdrawAck(0x1047)
 			return
 		}
-		// 0x00492AD5..0x00492AF1: tipo 0x18 inicializa cantidad/durabilidad = MaxLot
-		if h.itemStore != nil {
-			if info, ok := h.itemStore.GetItemInfo(entry.itemID); ok && info != nil && info.Class == 0x18 && info.MaxLot > 0 {
-				_ = h.charRepo.SetItemOption(newIt.ItemKey, iotAmount, int64(info.MaxLot))
-			}
-		}
-		h.sendCellChange(client, 9, freeSlots[i], newIt, 0xFFFF)
+		// Inicializar atributos temporales/durabilidad/cantidad por defecto (incluye Class 0x18/0x17/0x0A/0x1A/0x25)
+		h.initItemDefaultOptions(newIt)
+		h.sendCellChangeFull(client, 9, freeSlots[i], newIt, 0xFFFF)
 		if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 			h.gameLogDispatcher.EnqueueType6(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(newIt.ItemID), newIt.ItemKey)
 		}
@@ -3930,6 +3946,9 @@ func (h *Handler) canEquipItem(player *ZonePlayer, it *database.Item) bool {
 	if uint32(player.Char.Level) < effDemand {
 		return false
 	}
+	if h.isItemExpired(it) {
+		return false
+	}
 	allowed, known := h.itemStore.CanUseItemByClassID(it.ItemID, player.Char.Job)
 	return known && allowed
 }
@@ -4345,6 +4364,10 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	srcItem := h.findItemAt(player.Char.ID, invenType, int16(slot))
 	if srcItem == nil {
 		sendUseErr(0x0703, 0xFFFF)
+		return
+	}
+	if h.isItemExpired(srcItem) {
+		sendUseErr(0x0704, srcItem.ItemID)
 		return
 	}
 

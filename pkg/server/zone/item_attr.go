@@ -369,6 +369,9 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		for i := 0; i < 3 && 4+i*2+2 <= 12; i++ {
 			binary.LittleEndian.PutUint16(buf[4+i*2:6+i*2], c.SocketGems[i])
 		}
+	case 10: // Decoration / Costume (8B: UseableDateTime[0..4] + DeleteDateTime[4..8])
+		binary.LittleEndian.PutUint32(buf[0:4], c.UseableDateTime)
+		binary.LittleEndian.PutUint32(buf[4:8], c.DeleteDateTime)
 	case 23: // Riding / Mover (19B)
 		buf[0] = c.Grade
 		buf[1] = c.Upgrade
@@ -385,12 +388,18 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			buf[8] = 1
 		}
 		copy(buf[9:25], c.PetName)
-	case 2, 18, 24, 26, 27, 37: // 4-byte classes including CostumWeapon(26), CostumShield(37), ActionItem(27)
+	case 2, 18, 24, 26, 27, 37: // 4-byte classes including MiniHouseSkin(18), Amount(24), CostumWeapon(26), CostumShield(37), ActionItem(27)
 		val := c.Lot
 		if c.EndureEndTime > 0 && (c.ItemClass == 26 || c.ItemClass == 37) {
 			val = c.EndureEndTime
-		} else if c.ChargedNumber > 0 && c.ItemClass == 24 {
-			val = c.ChargedNumber
+		} else if c.UseableDateTime > 0 && c.ItemClass == 18 {
+			val = c.UseableDateTime
+		} else if c.ItemClass == 24 {
+			if c.Amount > 0 {
+				val = c.Amount
+			} else if c.ChargedNumber > 0 {
+				val = c.ChargedNumber
+			}
 		}
 		binary.LittleEndian.PutUint32(buf[0:4], val)
 	case 9: // Furniture (36B)
@@ -439,7 +448,14 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 			c.SocketGems[i] = binary.LittleEndian.Uint16(buf[4+i*2 : 6+i*2])
 		}
 		return c.parseTailOptions(buf[12], buf[13:])
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34:
+	case 10:
+		if len(buf) < 8 {
+			return false
+		}
+		c.UseableDateTime = binary.LittleEndian.Uint32(buf[0:4])
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[4:8])
+		return true
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39:
 		c.Lot = uint32(buf[0])
 		return true
 	case 1, 3, 21, 35:
@@ -456,6 +472,10 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		c.Lot = v
 		if c.ItemClass == 26 || c.ItemClass == 37 {
 			c.EndureEndTime = v
+		} else if c.ItemClass == 18 {
+			c.UseableDateTime = v
+		} else if c.ItemClass == 24 {
+			c.Amount = v
 		}
 		return true
 	case 23:
@@ -657,6 +677,7 @@ func (h *Handler) addItemToInventory(player *ZonePlayer, itemID uint16, lot uint
 	if err := h.charRepo.CreateItem(newIt); err != nil {
 		return nil, false
 	}
+	h.initItemDefaultOptions(newIt)
 	for i, opt := range opts {
 		if i >= 8 {
 			break
@@ -864,6 +885,101 @@ func (h *Handler) getMarketSearchType(inxName string) uint32 {
 }
 
 // encodeSHNDateTimestamp codifica la fecha actual + días en formato compacto uint32 compatible con ShineDateTime.
+// initItemDefaultOptions inicializa opciones temporales/durabilidad/cantidad por defecto
+// al crear un ítem en DB (ChargedEffect.shn, MoverMain.shn, ItemInfo.MaxLot para Class 24, Hungry para Class 23/36).
+func (h *Handler) initItemDefaultOptions(it *database.Item) {
+	if h == nil || it == nil || it.ItemKey <= 0 || h.charRepo == nil || h.itemStore == nil {
+		return
+	}
+	info, ok := h.itemStore.GetItemInfo(it.ItemID)
+	if !ok || info == nil {
+		return
+	}
+	now := time.Now()
+
+	// 1. ChargedEffect.shn: duración de ítems temporales (costumes enum=9, skins, muebles, armas/escudos cosméticos enum=28)
+	if tbl := h.getSHN("ChargedEffect"); tbl != nil && info.InxName != "" {
+		if row := tbl.FindRow("ItemID", info.InxName); row != nil {
+			keepHours := int(row.GetUint16("KeepTime_Hour"))
+			effEnum := row.GetUint32("EffectEnum")
+			effVal := row.GetUint16("EffectValue")
+			if keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 26 || info.Class == 36 || info.Class == 37) {
+				endTS := uint32(now.Add(time.Duration(keepHours) * time.Hour).Unix())
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(endTS))
+				if info.Class == 9 || info.Class == 26 || info.Class == 37 {
+					_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(endTS))
+				}
+			} else if effEnum == 28 && effVal > 0 && (info.Class == 26 || info.Class == 37) {
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(effVal))
+			}
+		}
+	}
+
+	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial 10000
+	if info.Class == 23 {
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
+		if durationHours := h.lookupMoverDurationHours(info.InxName); durationHours > 0 {
+			endTS := uint32(now.Add(time.Duration(durationHours) * time.Hour).Unix())
+			_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(endTS))
+		}
+	}
+
+	// 3. Class 24 (AmountHP / AmountMP): capacidad inicial (MaxLot o UseValueA)
+	if info.Class == 24 {
+		amount := uint32(info.MaxLot)
+		if amount == 0 {
+			if eff, hasEff := h.itemStore.GetItemUseEffect(info.InxName); hasEff && eff != nil && eff.UseValueA > 0 {
+				amount = uint32(eff.UseValueA)
+			}
+		}
+		if amount == 0 {
+			amount = 10000
+		}
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotAmount, int64(amount))
+	}
+
+	// 4. Class 36 (Pet / Minimon): Hungry inicial 10000
+	if info.Class == 36 {
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
+	}
+}
+
+// lookupMoverDurationHours busca DurationHour en MoverItem.shn -> MoverMain.shn para un InxName de Mover.
+func (h *Handler) lookupMoverDurationHours(itemInx string) int {
+	if h == nil || itemInx == "" {
+		return 0
+	}
+	moverInx := itemInx
+	if miTbl := h.getSHN("MoverItem"); miTbl != nil {
+		if row := miTbl.FindRow("ItemIDX", itemInx); row != nil {
+			if idx := strings.TrimSpace(row.GetString("MoverIDX")); idx != "" {
+				moverInx = idx
+			}
+		}
+	}
+	if mmTbl := h.getSHN("MoverMain"); mmTbl != nil {
+		if row := mmTbl.FindRow("MoverIDX", moverInx); row != nil {
+			return int(row.GetUint16("DurationHour"))
+		}
+	}
+	return 0
+}
+
+// isItemExpired devuelve true si el ítem tiene iotUseableDateTime > 0 y ya venció.
+func (h *Handler) isItemExpired(it *database.Item) bool {
+	if h == nil || it == nil || it.ItemKey <= 0 || h.charRepo == nil {
+		return false
+	}
+	opts, err := h.charRepo.GetItemOptions(it.ItemKey)
+	if err != nil || len(opts) == 0 {
+		return false
+	}
+	if ts, ok := opts[iotUseableDateTime]; ok && ts > 0 {
+		return time.Now().Unix() > ts
+	}
+	return false
+}
+
 func encodeShineEndTimeDays(baseTS uint32, addDays uint32) uint32 {
 	now := uint32(time.Now().Unix())
 	if baseTS > now {

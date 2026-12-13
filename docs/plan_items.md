@@ -104,3 +104,35 @@
 ### Bloque 4 — Item Use, ActiveSkill, Revive, Endurance, Utilities, Scrolls, Class Change, Furniture y Dice
 - **Estado:** **Completado**
 - **Alcance:** Corregir los 13 handlers en `handler.go`, `items_use_utilities.go`, `skills.go`, `stats_pvp.go`, `casino.go` (validaciones + Box 8 sin consumo + `case 7` Full HP/SP + cases 2/3/4/8 + `0x301A`, `USEABORT` limpiando timer de uso, `USE_ACTIVESKILL` con `UsedItemEffect`/LoS/rango/cooldown/`0xFFFF`, `REVIVEITEMUSE` con `0x483A`/`0x482B`/`0x481E`/`0x481F`/AbState `0x123`, endurance con `ChargedItemEffect` y tope, `BELONGED_CANCEL`, `CHAT_COLOR_CHANGE` aleatorio, `TERMEXTEND` en horas con tope 90d, `CLASS_CHANGE` por XOR de bits sin `0x3060`, `MAPLINK_SCROLL` consumiendo scroll, `MH_FURNITURE_ENDURE_KIT` con `0x8C61`, `DICE_GAME` con `0x2004`/dedup/`ItemID`). Tests unitarios y commit.
+
+---
+
+## Fase 2 — Ciclo de Vida, ChargedBuffs, Movers y Subclases `UseItem*`
+
+### Bloque 5 — ChargedBuffs (Menú + DB + Expiración) e Ítems Limitados (Timestamps + Serialización)
+- **Estado:** **Completado**
+- **Alcance:**
+  - `UseItemChargedBuff`: leer `ChargedEffect.shn` (`Handle`, `KeepTime_Hour`, `EffectEnum`, `EffectValue`, `StaStrength`), persistir correctamente en MySQL (corregir `SetChargedBuff` / `DelChargedBuff` con `Exec` + `SELECT @out_nRet` en `mysql_character.go`) e implementar almacenamiento real en `MemoryCharacterRepository`, emitir `PROTO_NC_CHAR_CHARGEDBUFF_CMD` (`0x101B`) / `PROTO_NC_CHAR_CLIENT_CHARGEDBUFF_CMD` (`0x104A`) al usar un buff pago para mostrarlo en el menú con su tiempo restante, y sincronizar `ActiveChargedBuffs` en `ZonePlayer`.
+  - Inicialización automática de atributos temporales (`iotUseableDateTime`, `iotEndureEndTime`, `iotAmount`, `iotPetHungry`) en un helper centralizado (`initItemDefaultOptions`) invocado en todos los puntos de creación de ítems (compra, ChargedInven, Mailbox, GM `&item`, drops, quests, cofres).
+  - Serialización completa en `item_attr.go` y `pkg/data/item/item.go`: soporte de `Class 10` (Decoration/Costume timestamp), `Class 18` (MiniHouseSkin), `Class 24` (`Amount`), `Class 36` (Pet), `Class 39` (ID Tickets).
+  - Expiración en `GameLoop`: tick periódico para vencer ChargedBuffs expirados y bloquear uso/equip de ítems caducados.
+  - Tests unitarios dedicados y commit.
+
+### Bloque 6 — Movers Completos (`Class 23`, `MoverMain`/`MoverItem`, `RIDE_ON`/`OFF`, `REGENMOVER`, `HorseFood`)
+- **Estado:** **Pendiente**
+- **Alcance:**
+  - Catálogo/lookup de `MoverItem.shn`, `MoverMain.shn` y `MoverAbility.shn` (`MoverID`, `RunSpeed`, `WalkSpeed`, `DurationHour`, `MaxCharSlot`, `CastingTime`, `CoolTime`).
+  - Manejo de `Class 23` (`UseItemRide`) en `handleItemUse`: **sin consumir/borrar el ítem**; soporte de montar/desmontar (`PROTO_NC_ACT_RIDE_ON_CMD` `0x203F`, `PROTO_NC_ACT_SOMEONERIDE_ON_CMD` `0x2040`, `PROTO_NC_ACT_RIDE_OFF_CMD` `0x2042`, `PROTO_NC_ACT_SOMEONERIDE_OFF_CMD` `0x2043`), spawn de entidad Mover (`ZoneMoverBrief` + `PROTO_NC_BRIEFINFO_REGENMOVER_CMD` `0x1C1A` / `0x1C1B`), actualización de velocidad (`PROTO_NC_MOVER_MOVESPEED_CMD` con `RunSpeed` de `MoverMain.shn`), y flag `DuringRide` (`iotDuringRide`) en el ítem.
+  - Corregir `handleMoverRideOn` / `handleMoverRideOff` / `handleRideFeeding` para usar los datos reales de `MoverMain.shn` y soportar monturas multi-plaza.
+  - Corregir `UseItemHorseFood` (`Class 22`, no `26`) para recargar `Hungry`/`EndureEndTime` del Mover (`Class 23` equipado o activo) y emitir `PROTO_NC_ACT_RIDE_HUNGRY_CMD` (`0x2046`).
+  - Tests unitarios dedicados y commit.
+
+### Bloque 7 — Subclases `UseItem*` Restantes, Cooldowns/Casting y Rutina de Minimon
+- **Estado:** **Pendiente**
+- **Alcance:**
+  - Corregir `UseItemAmountHP`/`AmountMP` (`Class 24` descontando de `iotAmount` y actualizando celda sin borrar hasta llegar a 0).
+  - Corregir `UseItemSkillScroll` (identificación real por `SkillCatalog` en vez de `Class == 13`).
+  - Implementar subclases `UseItem*` faltantes: `UseItemCapsule` (`Class 28`), `UseItemGBCoin` (`Class 29`), `MobCardOpen` (`Class 30`), `UseItemLicenseClear` (`LicenceClear`) y `WTL_*` (`Class 16`), `UseItemBossMobDetect` (`KQ_SoulCrystal`), `UseItemMiniHouse` (`Class 18`), `UseItemActionItem` (`Class 27`), `UseItemPet` (`Class 36`), `UseItemRoar`/`Propose`/`Divorce`/`GuildReName`, y disparo de eventos en Box 8 (`sp_ItemUseReq_Equip`).
+  - Cooldown real por ítem (`0x070D`) + `CastingTime` + cancelación con `PROTO_NC_ITEM_USEABORT_CMD` (`0x3019`).
+  - Rutina periódica de Minimon Auto-Use (`UseItemMinimon_NormalRoutine` / `ChargedRoutine` en `GameLoop`, carga de `MinimonAutoUseItem.shn`, y flag `IsUseItemMinimon` en `character.go`).
+  - Tests unitarios dedicados y commit.

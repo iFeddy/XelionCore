@@ -436,6 +436,7 @@ type ZonePlayer struct {
 	ActiveBooth          *PlayerBooth
 	MinimonNormalSlots   [12]uint16
 	MinimonChargedSlots  [12]uint16
+	ActiveChargedBuffs   map[uint32]*database.ChargedBuffData
 	ActiveProduce        *ProduceSession
 
 	// Campos de subsistemas de la Fase 15 (Quests, Instancias/KQ/GT/Wedding, MiniHouse, Pets y Casino)
