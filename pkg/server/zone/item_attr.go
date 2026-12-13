@@ -1087,15 +1087,8 @@ func isShineDateTimeExpired(raw int64, now time.Time) bool {
 	if u == ShineDateTimePermanent {
 		return false
 	}
-	// Si decodifica como ShineDateTime válido dentro de un rango razonable (2000..2200), comparar como ShineDateTime
-	if dt, ok := DecodeShineDateTime(u); ok && dt.Year() >= 2000 && dt.Year() <= 2200 {
-		// Distinguir Unix epoch actual (~1.7e9..2.0e9) de ShineDateTime:
-		// En ShineDateTime, bits 0..7 son year-2000 (0..99 para 2000..2099).
-		// En Unix epoch (1.7e9..2.1e9), si raw está dentro de +/-10 años de now.Unix(), tratarlo como Unix legacy.
-		unixNow := now.Unix()
-		if raw >= unixNow-10*365*86400 && raw <= unixNow+10*365*86400 {
-			return now.Unix() > raw
-		}
+	// Si decodifica como ShineDateTime válido dentro del rango operativo (2000..2100), comparar como ShineDateTime
+	if dt, ok := DecodeShineDateTime(u); ok && dt.Year() >= 2000 && dt.Year() <= 2100 {
 		return now.After(dt)
 	}
 	return now.Unix() > raw

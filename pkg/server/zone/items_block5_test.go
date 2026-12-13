@@ -184,7 +184,7 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 	if err := h.charRepo.CreateItem(it); err != nil {
 		t.Fatalf("CreateItem failed: %v", err)
 	}
-	_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, time.Now().Add(-time.Hour).Unix())
+	_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(EncodeShineDateTime(time.Now().Add(-time.Hour))))
 
 	if !h.isItemExpired(it) {
 		t.Fatalf("expected isItemExpired == true for past timestamp")

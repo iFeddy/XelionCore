@@ -155,3 +155,26 @@
   - Movers: broadcast `PROTO_NC_BRIEFINFO_MOVER_CMD` (`0x1C1B`) en `AddPlayer`, drenaje periódico de `Hungry` en `GameLoop`, bonos de `MoverAbility.shn`, sincronización multi-plaza y desmonte automático al atacar/morir/cambiar de mapa.
   - Subclases `UseItem*` restantes de `Zone.pdb`: tablas oficiales de cápsulas (`Class 28`), `UseItemGuildReName`, `UseItemGuildReType`, `UseItemPropose`, `UseItemImmediateDivorce`, `UseItemRoar`, `UseItemItemPackage`, `UseItemSkillDummy2Real`, y validación oficial contra `MinimonAutoUseItem.shn`.
   - Tests unitarios dedicados y commit.
+
+---
+
+## Fase 4 — Conexión Completa de los 18 SHNs de Servidor Restantes
+
+### Bloque 11 — Sets, Upgrades Acc/BR, GradeOptions, WeaponAttrib, Sockets, Drops, InvenDel (Eventos/KQ), DeletableBuff y Packages
+- **Estado:** **Completado**
+- **Alcance:**
+  - `SetItem.shn` + `SetItemEffect.shn`: cálculo de bonos de set por cantidad de piezas equipadas en Box 8 (`recalcPlayerEquipStatsFromDB`).
+  - `AccUpGradeInfo.shn` + `BRAccUpgradeInfo.shn` + `GradeItemOption.shn` + `WeaponAttrib.shn`: bonos de stats de accesorios/brazaletes mejorados, opciones por grado y atributos de arma.
+  - `EnchantSocketRate.shn`: probabilidad oficial de éxito en `handleItemEnchantAddNewSocketReq`.
+  - `ItemInvenDel.shn` + limpieza de ítems de eventos/KQ (`KQ_*` / `Class 33,34`): barrido automático en `WarpPlayer` y logout.
+  - `ChargedDeletableBuff.shn`: validar en `handleChargedBuffEraseReq` (`0x112E`) qué buffs pagos puede cancelar manualmente el jugador.
+  - `ItemPackage.shn`: soporte oficial de `UseItemItemPackage` al usar ítems listados en la tabla.
+  - `ItemDropLog.shn`: filtro de auditoría en `drops.go` para registrar en `GameLog` los drops de ítems relevantes.
+  - Tests unitarios dedicados y commit.
+
+### Bloque 12 — Motor `ItemAction*` Completo y Movers Avanzados (`MoverHG`, `MoverUpgradeEffect`, `MoverUseSkill`)
+- **Estado:** **Pendiente**
+- **Alcance:**
+  - `ItemAction.shn` + `ItemActionCondition.shn` + `ItemActionEffect.shn` + `ActionEffectAbState.shn`: motor completo de evaluación de condiciones, cooldowns y disparo de efectos/AbStates de gemas y ítems equipados.
+  - `MoverHG.shn` + `MoverUpgradeEffect.shn` + `MoverUseSkill.shn`: consumo de `Hungry` real por mover (`Tick`/`ConsumeHG`/`MaxHG`/`CreateHG`/`RestoreAmount`), bonos de `RunSpeed`/regen/cast por grado de mover y validación de skills casteables montado.
+  - Tests unitarios dedicados y commit.

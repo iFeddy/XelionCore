@@ -2488,10 +2488,11 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 	if !allowed {
 		return false
 	}
-	// Desmontar automáticamente al cambiar de mapa
+	// Desmontar automáticamente y limpiar ítems de evento/KQ (ItemInvenDel.shn) al cambiar de mapa
 	if player.State == 6 || player.MoverHandle != 0 || player.ActiveRideItemID != 0 {
 		h.dismountPlayerMover(player.Client, player)
 	}
+	h.cleanupEventAndKQItems(player)
 	h.resetPlayerNPCState(player)
 
 	var targetZoneNo uint16 = 1
@@ -2902,6 +2903,20 @@ func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
 	player.Char.Equips = equips
 	player.Char.EquipUpgrades = upgrades
 	player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, eqItems, optsByKey)
+	if h.itemStore != nil {
+		for _, eqIt := range eqItems {
+			if eqIt == nil {
+				continue
+			}
+			if info, ok := h.itemStore.GetItemInfo(eqIt.ItemID); ok && info != nil {
+				h.applyGradeItemOptions(player, info)
+				if upg := upgrades[byte(eqIt.Storage)]; upg > 0 {
+					h.applyAccAndBraceletUpgradeBonus(player, info, upg)
+				}
+			}
+		}
+	}
+	player.ActiveSetEffects = h.evaluateEquippedSetEffects(player, eqItems)
 }
 
 // syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo

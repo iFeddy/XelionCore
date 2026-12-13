@@ -117,6 +117,11 @@ func (h *Handler) applySpecialItemUseEffect(
 		}
 	}
 
+	// 1b. UseItemItemPackage (ItemPackage.shn): entrega Content x Number al inventario
+	if h.openItemPackage(player, inxName) {
+		return res
+	}
+
 	// 2. UseItemByAbstate::uib_Effect (Zone.exe VA 0x0059C310 -> StateItem.shn)
 	if tbl := h.getSHN("StateItem"); tbl != nil {
 		if row := tbl.FindRow("ItemIDX", inxName); row != nil {

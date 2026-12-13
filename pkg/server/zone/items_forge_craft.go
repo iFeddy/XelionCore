@@ -781,6 +781,14 @@ func (h *Handler) handleItemEnchantAddNewSocketReq(client *network.Client, pkt *
 		sendAck(errEnchantSocketMax, uint8(curCreated))
 		return
 	}
+	// Consultar tasa oficial de EnchantSocketRate.shn
+	if h.itemStore != nil {
+		if eqInfo, ok := h.itemStore.GetItemInfo(eq.ItemID); ok && eqInfo != nil && !h.rollEnchantSocketSuccess(uint8(eqInfo.Grade), int(curTotal)) {
+			h.consumeItemUnits(player, drill, 1)
+			sendAck(0x20A6, uint8(curCreated))
+			return
+		}
+	}
 	newCount, _, err := h.charRepo.EnchantAddSocket(player.Char.ID, eq.ItemKey, spDeleteKeyIfLast(drill), iotCreatedSocket)
 	if err != nil {
 		sendAck(errEnchantSocketMax, uint8(curCreated))

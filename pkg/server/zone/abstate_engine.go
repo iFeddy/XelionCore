@@ -830,6 +830,18 @@ func (h *Handler) handleChargedBuffEraseReq(client *network.Client, pkt *protoco
 		return
 	}
 
+	// Validar contra ChargedDeletableBuff.shn si el buff pago puede cancelarse manualmente
+	if player.ActiveChargedBuffs != nil {
+		if cb, exists := player.ActiveChargedBuffs[key]; exists && cb != nil {
+			if !h.isChargedBuffDeletable(uint16(cb.ID)) {
+				ack := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHARGEDBUFF_ERASE_ACK)
+				ack.WriteUint16(0)
+				_ = client.SendPacket(ack)
+				return
+			}
+		}
+	}
+
 	if h.charRepo != nil {
 		_ = h.charRepo.DelChargedBuff(player.Char.ID, int(key))
 	}

@@ -442,6 +442,7 @@ type ZonePlayer struct {
 	LastMinimonUseAt     time.Time
 	ActiveChargedBuffs   map[uint32]*database.ChargedBuffData
 	ChargedBonuses       ChargedBuffBonuses
+	ActiveSetEffects     []ActiveSetEffect
 	PendingItemUse       *PendingItemUseState
 	ActiveProduce        *ProduceSession
 
