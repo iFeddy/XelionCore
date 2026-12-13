@@ -409,7 +409,7 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		binary.LittleEndian.PutUint32(buf[12:16], c.HP)
 		buf[16] = c.Grade
 		binary.LittleEndian.PutUint16(buf[17:19], c.RareFailCount)
-	case 28: // Capsule (12B, ItemAttrCls_Capsule::iac_GetUseableDateTime 0x0063E410 -> +0x0A - 2 = buf[8..11])
+	case 29: // GBCoin (12B, Fiesta.bin.asm 0x006695d8: MOV EBX, 0xc -> 3 DWORDs)
 		if len(buf) >= 12 {
 			dt := c.UseableDateTime
 			if dt == 0 {
@@ -518,10 +518,10 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		c.UseableDateTime = binary.LittleEndian.Uint32(buf[0:4])
 		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[4:8])
 		return true
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 33, 34, 39:
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39:
 		c.Lot = uint32(buf[0])
 		return true
-	case 28: // Capsule (12B)
+	case 29: // GBCoin (12B, Fiesta.bin.asm 0x006695d8)
 		if len(buf) < 12 {
 			return false
 		}

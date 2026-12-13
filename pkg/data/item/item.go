@@ -37,7 +37,7 @@ func CalcAttrSizeForClass(itemClass uint8, numOpts int) int {
 		return 1 + (10 * numOpts)
 	case 10: // Decoration: 8 bytes fixed
 		return 8
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 29, 33, 34, 39: // Simple 1-byte classes (ByteLot, Scrolls, Gems, GBCoin(29), IDTickets(39), etc.)
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39: // Simple 1-byte classes (ByteLot, Scrolls, Gems, Capsule(28, Fiesta.bin.asm 0x0066959d), IDTickets(39), etc.)
 		return 1
 	case 1, 3, 21, 35: // 2-byte classes (WordLot, QuestLot, KQStep, ActiveSkill)
 		return 2
@@ -49,7 +49,7 @@ func CalcAttrSizeForClass(itemClass uint8, numOpts int) int {
 		return 0
 	case 23: // Riding
 		return 19
-	case 28: // Capsule (12 bytes, Zone.exe 0x0063ECA0)
+	case 29: // GBCoin (12 bytes, Fiesta.bin.asm 0x006695d8: MOV EBX, 0xc)
 		return 12
 	case 30: // CardCollect_Close
 		return 9
@@ -102,7 +102,7 @@ func BuildItemAttrBuffer(itemClass uint8, amount uint32, opts []ItemStatOption, 
 		buf[0] = byte(numOpts)
 	case 10: // Decoration: 8 bytes fixed
 		// Initialized to 8 clean bytes
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 29, 33, 34, 39: // 1 byte fixed
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39: // 1 byte fixed
 		if amount == 0 {
 			amount = 1
 		}

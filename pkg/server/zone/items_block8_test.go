@@ -94,17 +94,17 @@ func TestBlock8_ItemAttrASMVerifiedLayouts(t *testing.T) {
 		t.Errorf("Class 9 layout mismatch")
 	}
 
-	// 3. Class 28 (Capsule, 12B, Zone.exe 0x0063ECA0) & Class 29 (GBCoin, 1B, Zone.exe 0x0063E970)
-	if sz := item.CalcAttrSizeForClass(28, 0); sz != 12 {
-		t.Errorf("Class 28 (Capsule) size = %d, want 12", sz)
+	// 3. Class 28 (Capsule, 1B, Fiesta.bin.asm 0x0066959d: MOV EBX, 0x1) & Class 29 (GBCoin, 12B, Fiesta.bin.asm 0x006695d8: MOV EBX, 0xc)
+	if sz := item.CalcAttrSizeForClass(28, 0); sz != 1 {
+		t.Errorf("Class 28 (Capsule) size = %d, want 1", sz)
 	}
-	if sz := item.CalcAttrSizeForClass(29, 0); sz != 1 {
-		t.Errorf("Class 29 (GBCoin) size = %d, want 1", sz)
+	if sz := item.CalcAttrSizeForClass(29, 0); sz != 12 {
+		t.Errorf("Class 29 (GBCoin) size = %d, want 12", sz)
 	}
-	capIt := &ItemAttributeClass{ItemClass: 28, UseableDateTime: sdt}
-	bc := capIt.iac_fill2buffer()
+	gbIt := &ItemAttributeClass{ItemClass: 29, UseableDateTime: sdt}
+	bc := gbIt.iac_fill2buffer()
 	if len(bc) != 12 || binary.LittleEndian.Uint32(bc[8:12]) != sdt {
-		t.Errorf("Class 28 UseableDateTime@8 mismatch")
+		t.Errorf("Class 29 UseableDateTime@8 mismatch")
 	}
 
 	// 4. Class 36 (Pet, 26B, Zone.exe 0x004D06D0/0x00517D00)
