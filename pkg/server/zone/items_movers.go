@@ -132,7 +132,6 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 			ack.WriteByte(srcItem.StorageType)
 			_ = client.SendPacket(ack)
 			comp := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
-			comp.WriteUint16(srcItem.ItemID)
 			_ = client.SendPacket(comp)
 			return true
 		}
@@ -233,7 +232,6 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 	_ = client.SendPacket(ack)
 
 	comp := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
-	comp.WriteUint16(srcItem.ItemID)
 	_ = client.SendPacket(comp)
 	return true
 }
@@ -280,8 +278,8 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	}
 
 	if client != nil {
+		// PROTO_NC_MOVER_RIDE_OFF_CMD (0xCC06, 0B payload)
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_OFF_CMD)
-		ack.WriteUint16(0)
 		_ = client.SendPacket(ack)
 	}
 	someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_OFF_CMD)

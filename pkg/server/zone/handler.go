@@ -1796,7 +1796,9 @@ func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet
 
 	var runSpd uint16 = 220
 	var walkSpd uint16 = 110
+	var mvGrade uint8 = 0
 	if mv := player.CurrentMap.GetMover(moverHnd); mv != nil {
+		mvGrade = mv.Grade
 		if def, ok := h.lookupMoverDefByID(mv.ID); ok && def != nil {
 			if slot >= def.MaxCharSlot {
 				h.sendMoverFail(client, protocol.PROTO_NC_MOVER_RIDE_ON_FAIL_CMD, 0x306C)
@@ -1822,14 +1824,14 @@ func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_ON_CMD)
 	ack.WriteUint16(moverHnd)
 	ack.WriteByte(slot)
-	ack.WriteByte(0)
+	ack.WriteByte(mvGrade)
 	_ = client.SendPacket(ack)
 
 	someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_ON_CMD)
 	someonePw.WriteUint16(player.MapObjectID)
 	someonePw.WriteUint16(moverHnd)
 	someonePw.WriteByte(slot)
-	someonePw.WriteByte(0)
+	someonePw.WriteByte(mvGrade)
 	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
 	// PROTO_NC_MOVER_MOVESPEED_CMD (0xCC0D, 6B): nMoverHandle(2) + nWalk(2) + nRun(2)
@@ -4477,8 +4479,9 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 						StartY:     player.Char.YPos,
 					}
 					player.ItemUseEndAt = endAt
+					// PROTO_NC_ACT_CREATECASTBAR (0x2047, 2B: uint16 Millisec)
 					castPw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_CREATECASTBAR)
-					castPw.WriteUint32(castMs)
+					castPw.WriteUint16(uint16(castMs))
 					_ = client.SendPacket(castPw)
 					return
 				}
@@ -4523,8 +4526,8 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 			_ = h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
 		}
 		sendUseErr(0x0700, usedItemID)
+		// PROTO_NC_ITEM_USECOMPLETE_CMD (0x301A, 0B payload, Zone.exe 0x0053FE8C)
 		compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
-		compCmd.WriteUint16(usedItemID)
 		_ = client.SendPacket(compCmd)
 		return
 	}
@@ -4658,10 +4661,9 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 		player.CurrentMap.Broadcast(someUse, 0)
 	}
 
-	// Enviar PROTO_NC_ITEM_USE_ACK (0x3016, 5B) y PROTO_NC_ITEM_USECOMPLETE_CMD (0x301A, 0x0053FE8C)
+	// Enviar PROTO_NC_ITEM_USE_ACK (0x3016, 5B) y PROTO_NC_ITEM_USECOMPLETE_CMD (0x301A, 0B, Zone.exe 0x0053FE8C)
 	sendUseErr(0x0700, usedItemID)
 	compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
-	compCmd.WriteUint16(usedItemID)
 	_ = client.SendPacket(compCmd)
 
 	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0) o UseSilverWings/MemoryFeather
