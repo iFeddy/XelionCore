@@ -52,6 +52,7 @@ func (h *Handler) handleItemUseAbortCmd(client *network.Client, pkt *protocol.Pa
 	if !checkItemStateMask(player, 0x46) {
 		return
 	}
+	h.cancelPendingItemUse(player)
 	player.ItemUseEndAt = time.Time{}
 }
 

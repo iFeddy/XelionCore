@@ -167,6 +167,7 @@ func (h *Handler) applySpecialItemUseEffect(
 					startPkt.WriteUint32(buffKey)
 					_ = player.Client.SendPacket(startPkt)
 				}
+				h.recalcPlayerChargedBuffs(player)
 				return res
 			}
 		}

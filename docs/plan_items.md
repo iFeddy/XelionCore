@@ -143,7 +143,7 @@
   - Tests unitarios de paridad binaria y expiración en vivo + commit.
 
 ### Bloque 9 — Efectos Reales de los 42 `EffectEnum` de `ChargedEffect.shn` + CastingTime/Cooldowns Reales
-- **Estado:** **Pendiente**
+- **Estado:** **Completado**
 - **Alcance:**
   - Desensamblar `so_ply_ChargedBuff` y el despacho de `EffectEnum` en `re/XelZone.exe` e implementar los efectos reales en gameplay (slots extra de inventario/storage/booth, bonos de EXP/Drop/QuestExp, ATK/DEF/HP/SP/LP, `StorageAnywhere`, `ExpHold`, `MailboxGlobal`, `AutoPathFind`, etc.).
   - Implementar barra de casteo real (`PROTO_NC_ACT_CREATECASTBAR` `0x2047` / `PROTO_NC_ACT_CANCELCASTBAR` `0x2048`), ejecución diferida en `GameLoop` cancelable por movimiento/daño/`USEABORT`, y persistencia de cooldowns en DB (`SetItemActionCoolTime`).

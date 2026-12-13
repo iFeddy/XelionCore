@@ -350,6 +350,14 @@ func (gl *MapGameLoop) tick1s() {
 					_ = p.Client.SendPacket(termPkt)
 				}
 			}
+			if len(expiredKeys) > 0 && gl.zMap.handler != nil {
+				gl.zMap.handler.recalcPlayerChargedBuffs(p)
+			}
+		}
+
+		// Completar o cancelar ítems en casteo diferido (CastingTime > 0)
+		if gl.zMap.handler != nil && p.PendingItemUse != nil {
+			gl.zMap.handler.tickPendingItemUse(p, now)
 		}
 
 		// Rutina periódica de Minimon Auto-Use (UseItemMinimon_NormalRoutine / ChargedRoutine)

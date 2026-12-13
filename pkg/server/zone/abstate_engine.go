@@ -836,6 +836,7 @@ func (h *Handler) handleChargedBuffEraseReq(client *network.Client, pkt *protoco
 	if player.ActiveChargedBuffs != nil {
 		delete(player.ActiveChargedBuffs, key)
 	}
+	h.recalcPlayerChargedBuffs(player)
 
 	termPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFTERMINATE_CMD)
 	termPkt.WriteUint32(key)

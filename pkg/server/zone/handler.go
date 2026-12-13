@@ -1078,6 +1078,9 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 		buffPkt.WriteUint32(uint32(buff.Key))
 	}
 	_ = p.Client.SendPacket(buffPkt)
+	if len(p.ActiveChargedBuffs) > 0 {
+		h.recalcPlayerChargedBuffs(p)
+	}
 
 	// 9. 0x103D - PROTO_NC_CHAR_CLIENT_SKILL_CMD (Solo si tiene skills activas, con PartMark = 3)
 	if len(activeSkills) > 0 {
@@ -4409,14 +4412,12 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 
 	usedItemID := srcItem.ItemID
 	usedItemName := ""
-	var usedItemInfo *item.ItemInfo
 	if h.itemStore != nil {
 		info, ok := h.itemStore.GetItemInfo(usedItemID)
 		if !ok || info == nil {
 			sendUseErr(0x0703, usedItemID)
 			return
 		}
-		usedItemInfo = info
 		usedItemName = info.InxName
 		// 0x00541960..0x0054197F: DemandLv > Level -> 0x0708
 		if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
@@ -4453,6 +4454,63 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 			return
 		}
 	}
+
+	// Si el ítem declara CastingTime > 0 en ItemInfoServer.shn (y no estamos completando un casteo ya vencido),
+	// iniciar barra de casteo (PROTO_NC_ACT_CREATECASTBAR 0x2047) y diferir ejecución a GameLoop.
+	if invenType == 9 && usedItemName != "" {
+		if tbl := h.getSHN("ItemInfoServer"); tbl != nil {
+			if row := tbl.FindRow("InxName", usedItemName); row != nil {
+				if castMs := row.GetUint32("CastingTime"); castMs > 0 {
+					endAt := nowUse.Add(time.Duration(castMs) * time.Millisecond)
+					player.PendingItemUse = &PendingItemUseState{
+						Slot:       slot,
+						InvenType:  invenType,
+						ItemKey:    srcItem.ItemKey,
+						ItemID:     usedItemID,
+						CompleteAt: endAt,
+						StartX:     player.Char.XPos,
+						StartY:     player.Char.YPos,
+					}
+					player.ItemUseEndAt = endAt
+					castPw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_CREATECASTBAR)
+					castPw.WriteUint32(castMs)
+					_ = client.SendPacket(castPw)
+					return
+				}
+			}
+		}
+	}
+
+	h.executeItemUseNow(client, player, slot, invenType)
+}
+
+// executeItemUseNow ejecuta inmediatamente el efecto y consumo de un ítem (llamado directo o al completar CastingTime).
+func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, slot byte, invenType byte) {
+	if player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	sendUseErr := func(code uint16, itemID uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_ACK)
+		ack.WriteUint16(code)
+		ack.WriteUint16(itemID)
+		ack.WriteByte(invenType)
+		_ = client.SendPacket(ack)
+	}
+	srcItem := h.findItemAt(player.Char.ID, invenType, int16(slot))
+	if srcItem == nil {
+		sendUseErr(0x0703, 0xFFFF)
+		return
+	}
+	usedItemID := srcItem.ItemID
+	usedItemName := ""
+	var usedItemInfo *item.ItemInfo
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(usedItemID); ok && info != nil {
+			usedItemInfo = info
+			usedItemName = info.InxName
+		}
+	}
+	nowUse := time.Now()
 
 	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara evento/efecto sin consumir el ítem equipado
 	if invenType == 8 {
@@ -4556,14 +4614,18 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
 	}
 
-	// Registrar cooldown si el ítem declara CoolTime > 0 en ItemInfoServer.shn
+	// Registrar y persistir cooldown si el ítem declara CoolTime > 0 en ItemInfoServer.shn
 	if tbl := h.getSHN("ItemInfoServer"); tbl != nil && usedItemName != "" {
 		if row := tbl.FindRow("InxName", usedItemName); row != nil {
 			if ct := row.GetUint32("CoolTime"); ct > 0 {
 				if player.ItemCooldowns == nil {
 					player.ItemCooldowns = make(map[uint16]time.Time)
 				}
-				player.ItemCooldowns[usedItemID] = nowUse.Add(time.Duration(ct) * time.Millisecond)
+				cdEnd := nowUse.Add(time.Duration(ct) * time.Millisecond)
+				player.ItemCooldowns[usedItemID] = cdEnd
+				if h.charRepo != nil {
+					_ = h.charRepo.SetItemActionCoolTime(player.Char.ID, int16(usedItemID), cdEnd)
+				}
 			}
 		}
 	}

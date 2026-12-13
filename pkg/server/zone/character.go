@@ -441,6 +441,8 @@ type ZonePlayer struct {
 	MinimonChargedSlots  [12]uint16
 	LastMinimonUseAt     time.Time
 	ActiveChargedBuffs   map[uint32]*database.ChargedBuffData
+	ChargedBonuses       ChargedBuffBonuses
+	PendingItemUse       *PendingItemUseState
 	ActiveProduce        *ProduceSession
 
 	// Campos de subsistemas de la Fase 15 (Quests, Instancias/KQ/GT/Wedding, MiniHouse, Pets y Casino)
@@ -749,7 +751,7 @@ func (p *ZonePlayer) EffectiveMinWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -761,7 +763,7 @@ func (p *ZonePlayer) EffectiveMaxWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -773,7 +775,7 @@ func (p *ZonePlayer) EffectiveAC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate)
+	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -858,7 +860,7 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 		return uint32(p.GMMaxHP)
 	}
 	if p.LevelParam.MaxHP <= 0 {
-		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
+		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate+p.ChargedBonuses.MaxHPRatePermille)
 		if v < 1 {
 			return 1
 		}
