@@ -3788,6 +3788,8 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 	if h.getBelongRule(srcItem.ItemID).PutOnBelonged && h.charRepo != nil {
 		_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotIsPutOnBelonged, 1)
 	}
+	// Fiesta.bin.asm 0x0051dd02..0x0051dd21: activar contador de ítems temporales Charged (ItemGradeType==4) al primer equip
+	h.activateTimedItemIfNeeded(srcItem)
 
 	dstEquip := h.findItemAt(player.Char.ID, 8, int16(equipSlot))
 	invenLoc := (uint16(9) << 10) | (uint16(invenSlot) & 0x03FF)
@@ -4723,6 +4725,8 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 			_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
 			h.sendCellChange(client, invenType, int16(slot), srcItem, 0xFFFF)
 		}
+	} else if h.activateTimedItemIfNeeded(srcItem) {
+		h.sendCellChangeFull(client, invenType, int16(slot), srcItem, 0xFFFF)
 	}
 
 	// Broadcast PROTO_NC_ITEM_SOMEONEUSE_CMD (0x3029, 12B)

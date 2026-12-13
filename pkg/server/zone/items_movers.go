@@ -137,6 +137,9 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		}
 	}
 
+	// Activar contador de expiración en el primer uso si es Mover temporal Charged (ItemGradeType == 4)
+	h.activateTimedItemIfNeeded(srcItem)
+
 	// Leer grado/hungry del mover desde tItemOptions
 	var grade uint8
 	var hungry uint16 = 10000

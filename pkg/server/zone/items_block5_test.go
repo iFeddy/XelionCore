@@ -156,15 +156,23 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 		t.Errorf("Class 39 attr size = %d, want 1", sz)
 	}
 
-	// 2. Verificar initItemDefaultOptions para costume de 30 días (Menian_RedA01_2) y mover de 30 días (M_Sidecar01_2)
+	// 2. Verificar que ítems temporales Charged (ItemGradeType==4: Menian_RedA01_2, M_Sidecar01_2)
+	//    nacen con DateTime=0 (sin activar) y se activan recién al primer equip/uso (Fiesta.bin.asm 0x0051dd02).
 	if cosInfo, ok := h.itemStore.GetItemInfoByName("Menian_RedA01_2"); ok && cosInfo != nil {
 		cosIt, created := h.addItemToInventory(player, cosInfo.ID, 1, nil)
 		if !created || cosIt == nil {
 			t.Fatalf("createItemInBag failed for Menian_RedA01_2")
 		}
 		opts, _ := h.charRepo.GetItemOptions(cosIt.ItemKey)
+		if opts[iotUseableDateTime] != 0 || opts[iotDeleteDateTime] != 0 {
+			t.Errorf("Menian_RedA01_2 (ItemGradeType=4) should start with DateTime=0 before first equip, got %d/%d", opts[iotUseableDateTime], opts[iotDeleteDateTime])
+		}
+		if !h.activateTimedItemIfNeeded(cosIt) {
+			t.Fatalf("activateTimedItemIfNeeded should activate Menian_RedA01_2 on first equip")
+		}
+		opts, _ = h.charRepo.GetItemOptions(cosIt.ItemKey)
 		if dt, ok := DecodeShineDateTime(uint32(opts[iotUseableDateTime])); !ok || !dt.After(time.Now()) {
-			t.Errorf("expected Menian_RedA01_2 to have future ShineDateTime, got raw=%d (%v)", opts[iotUseableDateTime], dt)
+			t.Errorf("expected Menian_RedA01_2 to have future ShineDateTime after equip, got raw=%d (%v)", opts[iotUseableDateTime], dt)
 		}
 	}
 	if mvInfo, ok := h.itemStore.GetItemInfoByName("M_Sidecar01_2"); ok && mvInfo != nil {
@@ -173,11 +181,18 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 			t.Fatalf("createItemInBag failed for M_Sidecar01_2")
 		}
 		opts, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-		if dt, ok := DecodeShineDateTime(uint32(opts[iotUseableDateTime])); !ok || !dt.After(time.Now()) {
-			t.Errorf("expected M_Sidecar01_2 to have future ShineDateTime, got raw=%d (%v)", opts[iotUseableDateTime], dt)
+		if opts[iotUseableDateTime] != 0 || opts[iotDeleteDateTime] != 0 {
+			t.Errorf("M_Sidecar01_2 (ItemGradeType=4) should start with DateTime=0 before first use, got %d/%d", opts[iotUseableDateTime], opts[iotDeleteDateTime])
 		}
 		if opts[iotPetHungry] != 10000 {
 			t.Errorf("expected M_Sidecar01_2 to have iotPetHungry=10000, got %d", opts[iotPetHungry])
+		}
+		if !h.activateTimedItemIfNeeded(mvIt) {
+			t.Fatalf("activateTimedItemIfNeeded should activate M_Sidecar01_2 on first use")
+		}
+		opts, _ = h.charRepo.GetItemOptions(mvIt.ItemKey)
+		if dt, ok := DecodeShineDateTime(uint32(opts[iotUseableDateTime])); !ok || !dt.After(time.Now()) {
+			t.Errorf("expected M_Sidecar01_2 to have future ShineDateTime after use, got raw=%d (%v)", opts[iotUseableDateTime], dt)
 		}
 	}
 

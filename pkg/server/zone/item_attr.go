@@ -389,9 +389,6 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		if dt == 0 {
 			dt = c.UseableDateTime
 		}
-		if dt == 0 {
-			dt = ShineDateTimePermanent
-		}
 		binary.LittleEndian.PutUint32(buf[2:6], dt)
 		if c.DuringRide {
 			buf[7] |= 0x80 // bit 15 of word at buf[6..7] (0x0063F560: shr ax, 0xf)
@@ -945,6 +942,21 @@ func (h *Handler) getMarketSearchType(inxName string) uint32 {
 }
 
 // encodeSHNDateTimestamp codifica la fecha actual + días en formato compacto uint32 compatible con ShineDateTime.
+// isItemChargedGrade devuelve true si el ítem tiene ItemGradeType == 4 (IGT_CHARGED) en ItemInfo.shn.
+// En el cliente oficial (Fiesta.bin.asm 0x0051dd02 / 0x006d286d), los ítems temporales con ItemGradeType == 4
+// nacen con DateTime = 0 (sin activar) y empiezan a contar recién en el primer equip/uso.
+func (h *Handler) isItemChargedGrade(inxName string) bool {
+	if h == nil || inxName == "" {
+		return false
+	}
+	if tbl := h.getSHN("ItemInfo"); tbl != nil {
+		if row := tbl.FindRow("InxName", inxName); row != nil {
+			return row.GetInt("ItemGradeType") == 4
+		}
+	}
+	return false
+}
+
 // initItemDefaultOptions inicializa opciones temporales/durabilidad/cantidad por defecto
 // al crear un ítem en DB (ChargedEffect.shn, MoverMain.shn, ItemInfo.MaxLot para Class 24, Hungry para Class 23/36).
 func (h *Handler) initItemDefaultOptions(it *database.Item) {
@@ -956,14 +968,16 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 		return
 	}
 	now := time.Now()
+	isCharged := h.isItemChargedGrade(info.InxName)
 
-	// 1. ChargedEffect.shn: duración de ítems temporales en formato oficial ShineDateTime (Zone.exe 0x0063E510)
+	// 1. ChargedEffect.shn: duración de ítems temporales en formato oficial ShineDateTime (Zone.exe 0x0063E510).
+	// Los ítems con ItemGradeType == 4 (Cash/Charged) nacen con DateTime = 0 y se activan al primer equip/uso.
 	if tbl := h.getSHN("ChargedEffect"); tbl != nil && info.InxName != "" {
 		if row := tbl.FindRow("ItemID", info.InxName); row != nil {
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
 			effEnum := row.GetUint32("EffectEnum")
 			effVal := row.GetUint16("EffectValue")
-			if keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 26 || info.Class == 27 || info.Class == 36 || info.Class == 37) {
+			if !isCharged && keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 26 || info.Class == 27 || info.Class == 36 || info.Class == 37) {
 				sdt := EncodeShineDateTime(now.Add(time.Duration(keepHours) * time.Hour))
 				_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
 				_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
@@ -979,10 +993,13 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial 10000
 	if info.Class == 23 {
 		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
-		if durationHours := h.lookupMoverDurationHours(info.InxName); durationHours > 0 {
-			sdt := EncodeShineDateTime(now.Add(time.Duration(durationHours) * time.Hour))
-			_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
-			_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
+		durationHours := h.lookupMoverDurationHours(info.InxName)
+		if durationHours > 0 {
+			if !isCharged {
+				sdt := EncodeShineDateTime(now.Add(time.Duration(durationHours) * time.Hour))
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
+			}
 		} else {
 			_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(ShineDateTimePermanent))
 		}
@@ -1006,6 +1023,48 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 	if info.Class == 36 {
 		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
 	}
+}
+
+// activateTimedItemIfNeeded inicia el contador de expiración (ShineDateTime) de un ítem temporal
+// Charged (ItemGradeType == 4) en su primer equip/uso si todavía tenía DateTime == 0.
+func (h *Handler) activateTimedItemIfNeeded(it *database.Item) bool {
+	if h == nil || it == nil || it.ItemKey <= 0 || h.charRepo == nil || h.itemStore == nil {
+		return false
+	}
+	info, ok := h.itemStore.GetItemInfo(it.ItemID)
+	if !ok || info == nil {
+		return false
+	}
+	if opts, err := h.charRepo.GetItemOptions(it.ItemKey); err == nil {
+		if opts[iotUseableDateTime] > 0 || opts[iotDeleteDateTime] > 0 {
+			return false // ya activado o permanente
+		}
+	}
+	hours := 0
+	if info.Class == 23 {
+		hours = h.lookupMoverDurationHours(info.InxName)
+	}
+	if hours == 0 {
+		if tbl := h.getSHN("ChargedEffect"); tbl != nil && info.InxName != "" {
+			if row := tbl.FindRow("ItemID", info.InxName); row != nil {
+				keepHours := int(row.GetUint16("KeepTime_Hour"))
+				effEnum := row.GetUint32("EffectEnum")
+				if keepHours > 0 && (effEnum == 9 || effEnum == 28 || info.Class == 9 || info.Class == 10 || info.Class == 18 || info.Class == 23 || info.Class == 26 || info.Class == 27 || info.Class == 36 || info.Class == 37) {
+					hours = keepHours
+				}
+			}
+		}
+	}
+	if hours <= 0 {
+		return false
+	}
+	sdt := EncodeShineDateTime(time.Now().Add(time.Duration(hours) * time.Hour))
+	_ = h.charRepo.SetItemOption(it.ItemKey, iotUseableDateTime, int64(sdt))
+	_ = h.charRepo.SetItemOption(it.ItemKey, iotDeleteDateTime, int64(sdt))
+	if info.Class == 9 || info.Class == 26 || info.Class == 37 {
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotEndureEndTime, int64(sdt))
+	}
+	return true
 }
 
 // lookupMoverDurationHours busca DurationHour en MoverItem.shn -> MoverMain.shn para un InxName de Mover.
@@ -1042,6 +1101,9 @@ const ShineDateTimePermanent uint32 = 0x76BBECFF
 func EncodeShineDateTime(t time.Time) uint32 {
 	if t.IsZero() {
 		return ShineDateTimePermanent
+	}
+	if t.Year() < 2255 {
+		t = t.Local()
 	}
 	yr := t.Year() - 2000
 	if yr < 0 {
