@@ -433,6 +433,11 @@ func TestFase14_ForgeGemsRandomOptDismantleMixProduceAndUtilities(t *testing.T) 
 		prodBuf := make([]byte, 2)
 		binary.LittleEndian.PutUint16(prodBuf, prodID)
 		h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_ACT_PRODUCE_CAST_REQ, prodBuf))
+		if p.ActiveProduce == nil {
+			t.Fatalf("expected ActiveProduce session started")
+		}
+		p.ActiveProduce.CompleteAt = time.Now().Add(-time.Second)
+		h.tickActiveProduce(p, time.Now())
 		if len(conn.findByOpcode(protocol.PROTO_NC_ACT_PRODUCE_MAKE_CMD)) == 0 {
 			t.Fatalf("expected PROTO_NC_ACT_PRODUCE_MAKE_CMD")
 		}

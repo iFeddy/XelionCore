@@ -522,11 +522,24 @@ type ItemOptionPair struct {
 	Value uint16
 }
 
+// ProduceMaterialReq representa un material reservado para completar un crafteo diferido.
+type ProduceMaterialReq struct {
+	ItemKey int64
+	Slot    int16
+	Qty     uint32
+}
+
 // ProduceSession representa una sesión activa de crafteo (`0x2035` PROTO_NC_ACT_PRODUCE_CAST_REQ).
 type ProduceSession struct {
-	ProductID  uint16
-	StartedAt  time.Time
-	CastMillis int
+	ProductID    uint16
+	ResultItemID uint16
+	ResultLot    uint32
+	StartedAt    time.Time
+	CompleteAt   time.Time
+	CastMillis   int
+	StartX       int
+	StartY       int
+	Materials    []ProduceMaterialReq
 }
 
 // GetHandle implementa GridEntity para ZonePlayer.

@@ -1469,34 +1469,98 @@ func (h *Handler) handleActProduceCastReq(client *network.Client, pkt *protocol.
 		return
 	}
 
+	castMs := row.GetInt("CastTime")
+	if castMs <= 0 {
+		castMs = 1000
+	}
+	mats := make([]ProduceMaterialReq, 0, len(toConsume))
+	for _, c := range toConsume {
+		mats = append(mats, ProduceMaterialReq{
+			ItemKey: c.it.ItemKey,
+			Slot:    c.it.Storage,
+			Qty:     c.qty,
+		})
+	}
+	now := time.Now()
 	player.ActiveProduce = &ProduceSession{
-		ProductID:  prodID,
-		StartedAt:  time.Now(),
-		CastMillis: 1000,
+		ProductID:    prodID,
+		ResultItemID: prodInfo.ID,
+		ResultLot:    prodLot,
+		StartedAt:    now,
+		CompleteAt:   now.Add(time.Duration(castMs) * time.Millisecond),
+		CastMillis:   castMs,
+		StartX:       player.Char.XPos,
+		StartY:       player.Char.YPos,
+		Materials:    mats,
 	}
 	suc := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PRODUCE_CAST_SUC_ACK)
 	suc.WriteUint16(prodID)
 	suc.WriteUint16(errProduceSuccess)
 	_ = client.SendPacket(suc)
+}
 
-	for _, c := range toConsume {
-		h.consumeItemUnits(player, c.it, c.qty)
+// tickActiveProduce completa un crafteo diferido al vencer CastMillis o lo cancela si el jugador se mueve/muere.
+func (h *Handler) tickActiveProduce(player *ZonePlayer, now time.Time) {
+	if h == nil || player == nil || player.ActiveProduce == nil || player.Char == nil || h.charRepo == nil {
+		return
 	}
-	created, ok := h.addItemToInventory(player, prodInfo.ID, prodLot, nil)
-	if !ok {
+	sess := player.ActiveProduce
+	if player.State == 3 || player.Char.XPos != sess.StartX || player.Char.YPos != sess.StartY {
 		player.ActiveProduce = nil
-		sendFail(errProduceFull)
+		if player.CurrentMap != nil {
+			abortCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PRODUCE_CASTABORT_CMD)
+			abortCmd.WriteUint16(player.MapObjectID)
+			player.CurrentMap.Broadcast(abortCmd, 0)
+		}
+		return
+	}
+	if now.Before(sess.CompleteAt) {
 		return
 	}
 	player.ActiveProduce = nil
 
-	makeCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PRODUCE_MAKE_CMD)
-	makeCmd.WriteUint16(prodInfo.ID)
-	makeCmd.WriteUint16(errProduceSuccess)
-	_ = client.SendPacket(makeCmd)
+	sendFail := func(code uint16) {
+		if player.Client == nil {
+			return
+		}
+		fail := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PRODUCE_CAST_FAIL_ACK)
+		fail.WriteUint16(sess.ProductID)
+		fail.WriteUint16(code)
+		_ = player.Client.SendPacket(fail)
+	}
 
+	// Revalidar materiales antes de consumir
+	var resolved []*database.Item
+	for _, m := range sess.Materials {
+		it := h.findItemAt(player.Char.ID, 9, m.Slot)
+		if it == nil || it.ItemKey != m.ItemKey || uint32(it.Flags) < m.Qty {
+			sendFail(errProduceNoMat)
+			return
+		}
+		resolved = append(resolved, it)
+	}
+	if _, hasSpace := h.findFreeInvenSlot(player.Char.ID); !hasSpace {
+		sendFail(errProduceFull)
+		return
+	}
+
+	for i, m := range sess.Materials {
+		h.consumeItemUnits(player, resolved[i], m.Qty)
+	}
+	created, ok := h.addItemToInventory(player, sess.ResultItemID, sess.ResultLot, nil)
+	if !ok {
+		sendFail(errProduceFull)
+		return
+	}
+
+	if player.Client != nil {
+		makeCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PRODUCE_MAKE_CMD)
+		makeCmd.WriteUint16(sess.ResultItemID)
+		makeCmd.WriteUint16(errProduceSuccess)
+		_ = player.Client.SendPacket(makeCmd)
+	}
 	if h.gameLogDispatcher != nil {
-		h.gameLogDispatcher.EnqueueTypeD(3, player.Char.ID, created.ItemKey, int(prodInfo.ID), int(prodLot))
+		h.gameLogDispatcher.EnqueueTypeD(3, player.Char.ID, created.ItemKey, int(sess.ResultItemID), int(sess.ResultLot))
 	}
 }
 
