@@ -102,8 +102,17 @@ func TestFase08_Control8_Functional_SP_Remediation(t *testing.T) {
 	repo := database.NewMySQLAccountRepository(db)
 
 	t.Run("ReturnUser_ItemFromDB", func(t *testing.T) {
-		// SetReturnUserItem ejecuta CALL usp_ReturnUser_SetUserItem(1, @ret)
-		err := repo.SetReturnUserItem(1)
+		// SetReturnUserItem ejecuta CALL usp_ReturnUser_SetUserItem(testUserNo, @ret)
+		// Usamos un userNo sintético con limpieza (defer antes de db.Close) para no ensuciar tChargeItem de userNo=1.
+		const testReturnUserNo = 999802
+		defer func() {
+			_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = ?", testReturnUserNo)
+			_, _ = db.Exec("DELETE FROM tChargeItem WHERE userNo = ?", testReturnUserNo)
+		}()
+		_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = ?", testReturnUserNo)
+		_, _ = db.Exec("DELETE FROM tChargeItem WHERE userNo = ?", testReturnUserNo)
+
+		err := repo.SetReturnUserItem(testReturnUserNo)
 		if err != nil {
 			t.Fatalf("SetReturnUserItem falló: %v", err)
 		}
