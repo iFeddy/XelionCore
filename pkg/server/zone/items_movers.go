@@ -174,6 +174,10 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 
 		runSpd := moverRunSpeedScale(def.RunSpeed)
 		walkSpd := moverWalkSpeedScale(def.WalkSpeed)
+		// Aplicar bono de velocidad de MoverUpgradeEffect.shn según el grado del Mover
+		if upEff, hasUp := h.lookupMoverUpgradeEffect(grade); hasUp && upEff.RunSpeed > 0 {
+			runSpd += moverRunSpeedScale(upEff.RunSpeed)
+		}
 
 		player.MoverHandle = moverHnd
 		player.MoverSlot = 0
@@ -341,7 +345,24 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 	}
 	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
 	iac := NewItemAttributeFromDB(target, opts, h.itemStore)
+	// Consultar MoverHG.shn para RestoreAmount y MaxHG reales del Mover
+	maxHG := uint16(10000)
+	if h.itemStore != nil {
+		if mInfo, ok := h.itemStore.GetItemInfo(target.ItemID); ok && mInfo != nil {
+			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG {
+				if hg.RestoreAmount > 0 {
+					feedAmount = hg.RestoreAmount
+				}
+				if hg.MaxHG > 0 {
+					maxHG = hg.MaxHG
+				}
+			}
+		}
+	}
 	newHungry := iac.iac_FoodEat(feedAmount)
+	if newHungry > maxHG {
+		newHungry = maxHG
+	}
 	_ = h.charRepo.SetItemOption(target.ItemKey, iotPetHungry, int64(newHungry))
 
 	if player.Client != nil {
@@ -439,10 +460,18 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 	if v, ok := opts[iotPetHungry]; ok && v >= 0 {
 		curHungry = uint16(v)
 	}
-	if curHungry <= 100 {
+	consume := uint16(100)
+	if h.itemStore != nil {
+		if mInfo, ok := h.itemStore.GetItemInfo(mvIt.ItemID); ok && mInfo != nil {
+			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG && hg.ConsumeHG > 0 {
+				consume = hg.ConsumeHG
+			}
+		}
+	}
+	if curHungry <= consume {
 		curHungry = 0
 	} else {
-		curHungry -= 100
+		curHungry -= consume
 	}
 	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, int64(curHungry))
 	if player.Client != nil {
@@ -454,4 +483,100 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 	if curHungry == 0 {
 		h.dismountPlayerMover(player.Client, player)
 	}
+}
+
+// MoverHGDef modela una fila de MoverHG.shn (hambre/estamina por MoverIDX).
+type MoverHGDef struct {
+	MoverIDX      string
+	FeedType      uint8
+	RestoreAmount uint16
+	MaxHG         uint16
+	CreateHG      uint16
+	Tick          uint32
+	ConsumeHG     uint16
+}
+
+// MoverUpgradeEffectDef modela una fila de MoverUpgradeEffect.shn (bonos por grado 0..5).
+type MoverUpgradeEffectDef struct {
+	RunSpeed         uint16
+	HPSPRecoveryTick uint32
+	HPSPRecovery     uint16
+	CastingTime      uint32
+	CastingCoolTime  uint32
+	AbStateIDX       string
+	Strength         uint8
+}
+
+// lookupMoverHG consulta MoverHG.shn por ItemIDX / MoverIDX.
+func (h *Handler) lookupMoverHG(itemInx string) (MoverHGDef, bool) {
+	var out MoverHGDef
+	if h == nil || itemInx == "" {
+		return out, false
+	}
+	moverInx := itemInx
+	if miTbl := h.getSHN("MoverItem"); miTbl != nil {
+		if row := miTbl.FindRow("ItemIDX", itemInx); row != nil {
+			if idx := strings.TrimSpace(row.GetString("MoverIDX")); idx != "" {
+				moverInx = idx
+			}
+		}
+	}
+	tbl := h.getSHN("MoverHG")
+	if tbl == nil {
+		return out, false
+	}
+	row := tbl.FindRow("MoverIDX", moverInx)
+	if row == nil {
+		return out, false
+	}
+	return MoverHGDef{
+		MoverIDX:      moverInx,
+		FeedType:      uint8(row.GetInt("FeedType")),
+		RestoreAmount: uint16(row.GetInt("RestoreAmount")),
+		MaxHG:         uint16(row.GetInt("MaxHG")),
+		CreateHG:      uint16(row.GetInt("CreateHG")),
+		Tick:          uint32(row.GetInt("Tick")),
+		ConsumeHG:     uint16(row.GetInt("ConsumeHG")),
+	}, true
+}
+
+// lookupMoverUpgradeEffect consulta MoverUpgradeEffect.shn por grado del Mover (0..5).
+func (h *Handler) lookupMoverUpgradeEffect(grade uint8) (MoverUpgradeEffectDef, bool) {
+	var out MoverUpgradeEffectDef
+	if h == nil {
+		return out, false
+	}
+	tbl := h.getSHN("MoverUpgradeEffect")
+	if tbl == nil || int(grade) >= len(tbl.Rows) {
+		return out, false
+	}
+	r := &tbl.Rows[grade]
+	return MoverUpgradeEffectDef{
+		RunSpeed:         uint16(r.GetInt("RunSpeed")),
+		HPSPRecoveryTick: uint32(r.GetInt("HPSPRecoveryTick")),
+		HPSPRecovery:     uint16(r.GetInt("HPSPRecovery")),
+		CastingTime:      uint32(r.GetInt("CastingTime")),
+		CastingCoolTime:  uint32(r.GetInt("CastingCoolTime")),
+		AbStateIDX:       strings.TrimSpace(r.GetString("AbStateIDX")),
+		Strength:         uint8(r.GetInt("Strength")),
+	}, true
+}
+
+// canUseSkillWhileMounted consulta MoverUseSkill.shn para validar si un skill puede lanzarse montado.
+func (h *Handler) canUseSkillWhileMounted(moverIDX string, skillInx string) bool {
+	if h == nil || moverIDX == "" || skillInx == "" {
+		return false
+	}
+	tbl := h.getSHN("MoverUseSkill")
+	if tbl == nil || len(tbl.Rows) == 0 {
+		return false
+	}
+	for i := range tbl.Rows {
+		r := &tbl.Rows[i]
+		if strings.EqualFold(strings.TrimSpace(r.GetString("MoverIDX")), moverIDX) &&
+			strings.EqualFold(strings.TrimSpace(r.GetString("ActiveSkillIDX")), skillInx) {
+			return true
+		}
+	}
+	return false
 }

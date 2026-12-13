@@ -83,8 +83,8 @@ func TestBlock6_ModernMoverSummonDismountAndHorseFood(t *testing.T) {
 		t.Errorf("expected iotDuringRide=0 after dismount, got %d", optsAfter[iotDuringRide])
 	}
 
-	// 2. HorseFood (Class 22: Hay) recarga Hungry y emite PROTO_NC_ACT_RIDE_HUNGRY_CMD (0x2046)
-	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 5000)
+	// 2. HorseFood (Class 22: Hay) recarga Hungry (escala MoverHG.shn MaxHG=100) y emite PROTO_NC_ACT_RIDE_HUNGRY_CMD (0x2046)
+	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 50)
 	hayInfo, ok := h.itemStore.GetItemInfoByName("Hay")
 	if !ok || hayInfo == nil || hayInfo.Class != 22 {
 		t.Fatalf("Hay (Class 22) not found in ItemInfo.shn")
@@ -99,8 +99,8 @@ func TestBlock6_ModernMoverSummonDismountAndHorseFood(t *testing.T) {
 	h.handleItemUse(player.Client, protocol.NewPacket(reqFeed.Data()))
 
 	optsFed, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-	if optsFed[iotPetHungry] <= 5000 {
-		t.Errorf("expected iotPetHungry > 5000 after Hay, got %d", optsFed[iotPetHungry])
+	if optsFed[iotPetHungry] <= 50 {
+		t.Errorf("expected iotPetHungry > 50 after Hay, got %d", optsFed[iotPetHungry])
 	}
 	hungryPkts := conn.findByOpcode(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
 	if len(hungryPkts) == 0 || len(hungryPkts[0].Payload) < 2 {

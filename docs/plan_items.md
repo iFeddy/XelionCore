@@ -173,7 +173,7 @@
   - Tests unitarios dedicados y commit.
 
 ### Bloque 12 — Motor `ItemAction*` Completo y Movers Avanzados (`MoverHG`, `MoverUpgradeEffect`, `MoverUseSkill`)
-- **Estado:** **Pendiente**
+- **Estado:** **Completado**
 - **Alcance:**
   - `ItemAction.shn` + `ItemActionCondition.shn` + `ItemActionEffect.shn` + `ActionEffectAbState.shn`: motor completo de evaluación de condiciones, cooldowns y disparo de efectos/AbStates de gemas y ítems equipados.
   - `MoverHG.shn` + `MoverUpgradeEffect.shn` + `MoverUseSkill.shn`: consumo de `Hungry` real por mover (`Tick`/`ConsumeHG`/`MaxHG`/`CreateHG`/`RestoreAmount`), bonos de `RunSpeed`/regen/cast por grado de mover y validación de skills casteables montado.
