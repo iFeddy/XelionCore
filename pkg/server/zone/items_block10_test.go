@@ -9,7 +9,7 @@ import (
 )
 
 func TestBlock10_MoverAOIHungryDrainMultiSeatAndMinimonSHN(t *testing.T) {
-	h, zMap, player, conn := setupItemBlockTestEnv(t)
+	h, zMap, player, _ := setupItemBlockTestEnv(t)
 	ds, err := LoadAllData("../../../data")
 	if err != nil {
 		t.Fatalf("LoadAllData: %v", err)
@@ -67,32 +67,13 @@ func TestBlock10_MoverAOIHungryDrainMultiSeatAndMinimonSHN(t *testing.T) {
 		t.Errorf("M_Sidecar01_2 (ConsumeHG=0) should NOT drain or dismount, got Hungry=%d State=%d", optsNoDrain[iotPetHungry], player.State)
 	}
 
-	//    - Buscar un Mover con ConsumeHG > 0 en MoverHG.shn (o simularlo con ItemID sin fila -> consume=1)
-	//      y verificar protección de JewelCarrot, emisión de 0xCC0A y auto-desmontaje al llegar a 0.
-	mvIt.ItemID = 1 // sin entrada en MoverHG -> consume=1
-	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 2)
-	player.ChargedBonuses.MoverNoHungryDrain = true
+	//    - Un ítem sin entrada en MoverHG.shn tampoco debe inventar drenaje ni desmontar.
+	mvIt.ItemID = 1
+	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, 50)
 	gl.Step30s()
-	optsProtected, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-	if optsProtected[iotPetHungry] != 2 {
-		t.Errorf("JewelCarrot (MoverNoHungryDrain) should prevent hungry drain, got %d", optsProtected[iotPetHungry])
-	}
-
-	player.ChargedBonuses.MoverNoHungryDrain = false
-	clearCapture(conn)
-	gl.Step30s()
-	optsDrained, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
-	if optsDrained[iotPetHungry] != 1 {
-		t.Errorf("expected Hungry drained to 1, got %d", optsDrained[iotPetHungry])
-	}
-	if pkts := conn.findByOpcode(protocol.PROTO_NC_MOVER_HUNGRY_CMD); len(pkts) == 0 {
-		t.Errorf("expected PROTO_NC_MOVER_HUNGRY_CMD (0xCC0A) on modern mover drain")
-	}
-
-	// Segundo drain llega a 0 -> auto-desmonta
-	gl.Step30s()
-	if player.State != 1 || player.MoverHandle != 0 {
-		t.Errorf("expected auto-dismount when Hungry hits 0, got State=%d Handle=%d", player.State, player.MoverHandle)
+	optsUnlisted, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
+	if optsUnlisted[iotPetHungry] != 50 || player.State != 6 {
+		t.Errorf("unlisted Mover should NOT invent drain, got Hungry=%d State=%d", optsUnlisted[iotPetHungry], player.State)
 	}
 
 	// 5. Validación oficial contra MinimonAutoUseItem.shn

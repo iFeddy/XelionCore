@@ -1024,7 +1024,7 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 		}
 	}
 
-	// 3. Class 24 (AmountHP / AmountMP): capacidad inicial (MaxLot o UseValueA)
+	// 3. Class 24 (AmountHP / AmountMP): capacidad inicial desde ItemInfo.MaxLot o ItemUseEffect.UseValueA
 	if info.Class == 24 {
 		amount := uint32(info.MaxLot)
 		if amount == 0 {
@@ -1032,10 +1032,9 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 				amount = uint32(eff.UseValueA)
 			}
 		}
-		if amount == 0 {
-			amount = 10000
+		if amount > 0 {
+			_ = h.charRepo.SetItemOption(it.ItemKey, iotAmount, int64(amount))
 		}
-		_ = h.charRepo.SetItemOption(it.ItemKey, iotAmount, int64(amount))
 	}
 
 	// 4. Class 36 (Pet / Minimon): Hungry inicial 10000

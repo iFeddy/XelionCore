@@ -363,8 +363,8 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 	}
 	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
 	iac := NewItemAttributeFromDB(target, opts, h.itemStore)
-	// Consultar MoverHG.shn para RestoreAmount y MaxHG reales del Mover
-	maxHG := uint16(10000)
+	// Consultar MoverHG.shn para RestoreAmount y MaxHG reales del Mover (sin hardcodear 2500/10000)
+	var maxHG uint16
 	if h.itemStore != nil {
 		if mInfo, ok := h.itemStore.GetItemInfo(target.ItemID); ok && mInfo != nil {
 			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG {
@@ -377,8 +377,11 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 			}
 		}
 	}
+	if feedAmount == 0 {
+		return 0, false
+	}
 	newHungry := iac.iac_FoodEat(feedAmount)
-	if newHungry > maxHG {
+	if maxHG > 0 && newHungry > maxHG {
 		newHungry = maxHG
 	}
 	_ = h.charRepo.SetItemOption(target.ItemKey, iotPetHungry, int64(newHungry))
@@ -494,12 +497,9 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 			}
 		}
 	}
-	// Si MoverHG.shn declara ConsumeHG == 0 (ej. M_Sidecar01_2), la montura no consume nafta ni debe desmontarse sola.
-	if hasHGEntry && consume == 0 {
+	// Si MoverHG.shn no define ConsumeHG > 0 (ej. M_Sidecar01_2 tiene ConsumeHG=0), no drenar nada.
+	if !hasHGEntry || consume == 0 {
 		return
-	}
-	if !hasHGEntry {
-		consume = 1
 	}
 	if curHungry <= consume {
 		curHungry = 0

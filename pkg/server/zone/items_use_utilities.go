@@ -363,14 +363,29 @@ func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Pac
 		sendAck(0, 0x1A86) // 0x005196F0: target faltante/inválido
 		return
 	}
-	addEndure := uint32(1000)
-	maxEndure := uint32(10000)
+	addEndure := uint32(0)
+	maxEndure := uint32(0)
 	if h.itemStore != nil {
 		if info, ok := h.itemStore.GetItemInfo(kit.ItemID); ok && info != nil {
 			if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
 				addEndure = uint32(eff.UseValueA)
 			}
 		}
+		if tInfo, ok := h.itemStore.GetItemInfo(target.ItemID); ok && tInfo != nil {
+			if tbl := h.getSHN("ChargedEffect"); tbl != nil && tInfo.InxName != "" {
+				if row := tbl.FindRow("ItemID", tInfo.InxName); row != nil {
+					if ev := row.GetUint16("EffectValue"); ev > 0 {
+						maxEndure = uint32(ev)
+					}
+				}
+			}
+		}
+	}
+	if addEndure == 0 {
+		addEndure = 1000
+	}
+	if maxEndure == 0 {
+		maxEndure = 10000
 	}
 	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
 	curVal := uint32(opts[iotEndureEndTime])

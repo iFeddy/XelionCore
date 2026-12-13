@@ -188,13 +188,15 @@ func (h *Handler) applySpecialItemUseEffect(
 
 	// 4. UseItemHorseFood::uib_Effect (Zone.exe VA 0x00596600): Class 22 (Hay/FlyStone/Sap/Meat)
 	if info.Class == 22 && h.charRepo != nil {
-		var feedAmt uint16 = 2500
+		var feedAmt uint16
 		if h.itemStore != nil {
 			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
 				feedAmt = eff.UseValueA
 			}
 		}
-		_, _ = h.feedPlayerMover(player, feedAmt)
+		if _, fed := h.feedPlayerMover(player, feedAmt); !fed {
+			res.skipConsume = true
+		}
 		return res
 	}
 
@@ -221,7 +223,7 @@ func (h *Handler) applySpecialItemUseEffect(
 
 	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): emite acción/emote sin consumir el ítem
 	if info.Class == 27 {
-		emoticonID := uint8(1)
+		var emoticonID uint8
 		if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
 			if row := tbl.FindRow("InxName", inxName); row != nil {
 				if e := row.GetUint16("EmoticonID"); e > 0 {
@@ -229,7 +231,7 @@ func (h *Handler) applySpecialItemUseEffect(
 				}
 			}
 		}
-		if player.Client != nil {
+		if player.Client != nil && emoticonID > 0 {
 			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_ACTIONBYITEM_ACK)
 			ack.WriteUint16(0x0700)
 			ack.WriteByte(emoticonID)
@@ -244,6 +246,8 @@ func (h *Handler) applySpecialItemUseEffect(
 		if h.itemStore != nil {
 			if rewardID := h.rollCapsuleReward(info); rewardID > 0 {
 				_, _ = h.addItemToInventory(player, rewardID, 1, nil)
+			} else {
+				res.skipConsume = true
 			}
 		}
 		return res
@@ -378,8 +382,14 @@ func (h *Handler) applyAmountPoolPotion(player *ZonePlayer, srcItem *database.It
 	if curAmt == 0 {
 		if info != nil && info.MaxLot > 0 {
 			curAmt = info.MaxLot
-		} else {
-			curAmt = 10000
+		} else if h.itemStore != nil && info != nil {
+			if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
+				curAmt = uint32(eff.UseValueA)
+			}
+		}
+		if curAmt == 0 {
+			res.skipConsume = true
+			return res
 		}
 	}
 
@@ -556,16 +566,24 @@ func (h *Handler) rollCapsuleReward(info *item.ItemInfo) uint16 {
 	if h == nil || h.itemStore == nil || info == nil {
 		return 0
 	}
+	// 1. Tabla oficial TreasureReward.json
 	if tr, ok := h.itemStore.GetContainer(info.InxName); ok && tr != nil && len(tr.Rewards) > 0 {
 		chosen := tr.Rewards[rand.Intn(len(tr.Rewards))]
 		if ri, ok := h.itemStore.GetItemInfoByName(chosen.ItemID); ok && ri != nil {
 			return ri.ID
 		}
 	}
-	// Fallback a poción estándar si la cápsula no tiene tabla dedicada
-	if fallback, ok := h.itemStore.GetItemInfoByName("HPPotion01"); ok && fallback != nil {
-		return fallback.ID
+	// 2. ItemPackage.shn (si la cápsula está definida como paquete)
+	if tbl := h.getSHN("ItemPackage"); tbl != nil {
+		if row := tbl.FindRow("ItemInx", info.InxName); row != nil {
+			if content := strings.TrimSpace(row.GetString("Content")); content != "" {
+				if ri, ok := h.itemStore.GetItemInfoByName(content); ok && ri != nil {
+					return ri.ID
+				}
+			}
+		}
 	}
+	// Sin fallback inventado: si la cápsula no tiene recompensas declaradas en datos oficiales, devolver 0.
 	return 0
 }
 
