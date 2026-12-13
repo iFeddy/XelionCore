@@ -575,9 +575,9 @@ func (h *Handler) rollCapsuleReward(info *item.ItemInfo) uint16 {
 			return ri.ID
 		}
 	}
-	// 2. ItemPackage.shn (si la cápsula está definida como paquete)
+	// 2. ItemPackage.shn (si la cápsula está definida como paquete; columna oficial: ItemID)
 	if tbl := h.getSHN("ItemPackage"); tbl != nil {
-		if row := tbl.FindRow("ItemInx", info.InxName); row != nil {
+		if row := tbl.FindRow("ItemID", info.InxName); row != nil {
 			if content := strings.TrimSpace(row.GetString("Content")); content != "" {
 				if ri, ok := h.itemStore.GetItemInfoByName(content); ok && ri != nil {
 					return ri.ID

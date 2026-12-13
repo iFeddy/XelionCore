@@ -49,8 +49,8 @@ func TestKQRewards_AxialListAndShineRewardPipeline(t *testing.T) {
 	bridge := &memWMSBridge{}
 	h.SetWMSBridge(bridge)
 
-	if ds.KQStore == nil || len(ds.KQStore.ShineRewards) != 435 {
-		t.Fatalf("expected 435 ShineReward rows loaded in DataStore.KQStore")
+	if ds.KQStore == nil || len(ds.KQStore.ShineRewards) != 437 {
+		t.Fatalf("expected 437 ShineReward rows loaded in DataStore.KQStore")
 	}
 
 	// Pick a KingdomQuestRew row that grants items/exp/cen/fame (row 0 has 8 ShineReward slots)

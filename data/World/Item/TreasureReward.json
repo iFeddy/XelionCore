@@ -98,5 +98,7969 @@
         "rate": 800000
       }
     ]
+  },
+  {
+    "containerId": "LuckyCapsule",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "LuckyCapsuleRed",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "LuckyCapsuleBlue",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "LuckyCapsuleRedGold",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "D_LuckyCapsule01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "D_LuckyCapsule02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "D_LuckyCapsule03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "LuckyCapsuleBlue_2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "HunterPouch04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "HunterPouch05",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "NR_PresentBox",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "WC_Pack1_DE",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "WC_Pack2_ES",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "WC_Pack3_FR",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "WC_Pack4_EN",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "WC_Pack5_US",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_10",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_11",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_12",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_13",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_14",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_15",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_16",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_17",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_18",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_19",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_21",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_22",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_23",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_25",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_26",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Attend_Day_27",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "BRVault_00",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_10",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_11",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_12",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_13",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_14",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_15",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_16",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_17",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_18",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_19",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_20",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_21",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_22",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_23",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_24",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSword_Teva_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Mace_Teva_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Hammer_Teva_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSword_Cypian_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Mace_Cypian_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Hammer_Cypian_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSword_Apoline_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Mace_Apoline_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Hammer_Apoline_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_1hSword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_2hSword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Axe_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Wand_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Staff_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Mace_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Hammer_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Bow_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Xbow_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Dsword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Claws_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Blade_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_1hSword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_2hSword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Axe_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Wand_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Staff_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Mace_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Hammer_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Bow_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Xbow_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Dsword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Claws_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Blade_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_1hSword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_2hSword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Axe_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Wand_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Staff_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Mace_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Hammer_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Bow_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Xbow_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Dsword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Claws_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox_Blade_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_1hSword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_2hSword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Axe_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Wand_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Staff_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Mace_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Hammer_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Bow_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Xbow_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Dsword_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Claws_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Blade_Teva_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_1hSword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_2hSword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Axe_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Wand_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Staff_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Mace_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Hammer_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Bow_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Xbow_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Dsword_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Claws_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Blade_Cypian_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_1hSword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_2hSword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Axe_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Wand_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Staff_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Mace_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Hammer_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Bow_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Xbow_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Dsword_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Claws_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "GwBox2_Blade_Apoline_10k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "RoG_QBox_Hat_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "RoG_QBox_Body_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "RoG_QBox_Legs_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "RoG_QBox_Shoes_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "RoG_QBox_Weapon_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_HallRewardBag01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_HallRewardBag02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_HallRewardBag03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MV_Hwin2021_M",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MV_Hwin2021_Hat",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MV_Hwin2021_Cos",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Xmas_Bag01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Xmas_Bag02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Xmas_Bag03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ski_Bag01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ski_Bag02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ski_Bag03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV05",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PresentBox_EV06",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T1_RF9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T2_RF9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SPT_T3_RF9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "VoidVault_1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "XmasPresent01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "XmasPresent02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "XmasPresent03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "XmasPresent04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_05",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_06",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_07",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_08",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_09",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_10",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_11",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_12",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_13",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_14",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_15",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_16",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_17",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_18",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_19",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_20",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_21",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_22",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_23",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_24",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_25",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_26",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_27",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_28",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_29",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_30",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_31",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_32",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_33",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MTX_Pack_34",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Glad_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Kni_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "HK_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Guar_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Shr_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ran_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "War_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wiz_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Cls_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ass_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Sen_Tained_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Fire_Box_A",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ice_Box_A",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wind_Box_A",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Earth_Box_A",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Fire_Box_B",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ice_Box_B",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wind_Box_B",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Earth_Box_B",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Fire_Box_C",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ice_Box_C",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wind_Box_C",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Earth_Box_C",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Fire_Box_D",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ice_Box_D",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wind_Box_D",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Earth_Box_D",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSwShield_Emerald_5k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_MaceCShield_Emerald_5k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_HammerCShield_Emerald_5k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSwShield_Emerald_15k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_MaceCShield_Emerald_15k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_HammerCShield_Emerald_15k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSwShield_Emerald_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_MaceCShield_Emerald_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_HammerCShield_Emerald_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Xmas_Vault_Acc",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Xmas_Vault_Cos",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q05",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q06",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_VBox24_Q07",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV05",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_RaulBag_EV06",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "CosW_Fbox_3k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "CosW_CboxH_3k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "CosW_CboxM_3k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_Easter24_Box_R1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_Easter24_Box_R2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_Easter24_Box_R3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_Easter24_Box_R4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "IR_Run_Bag",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Glad_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Kni_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "HK_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Guar_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Shr_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ran_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "War_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wiz_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Cls_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ass_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Sen_Celestial_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Collect3_Neck_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Collect3_Ear_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Collect3_Rings_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_1",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_2",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_3",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_4",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_5",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_6",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_7",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_8",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_9",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_10",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_11",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_12",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_13",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_14",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_15",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_16",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_17",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_18",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_19",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_20",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_21",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_22",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_23",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Advent_Day_2024_24",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PiolenaBox01",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PiolenaBox02",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PiolenaBox03",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "E_PiolenaBox04",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "SplashWarDay1Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Glad_Valiance_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Kni_Fortitude_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "HK_Crimathea_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Guar_Crimathea_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Shr_Akavach_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ran_Akavach_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "War_Vonymanu_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Wiz_Vonymanu_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Cls_Mutocoatl_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Ass_Mutocoatl_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Sen_Semegeton_Box",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MimicChestA",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSword_Legel_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_1hSword_Kali_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Mace_Legel_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Mace_Kali_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Hammer_Legel_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "Box_Hammer_Kali_25k",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_Chest1st",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_Chest2nd",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_Chest3rd",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_AttireVault",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_PetVault",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
+  },
+  {
+    "containerId": "MRace_MountVault",
+    "dummyId": "",
+    "minLot": 2,
+    "maxLot": 2,
+    "rewards": [
+      {
+        "itemId": "BestLowHpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      },
+      {
+        "itemId": "BestLowSpPotion",
+        "lot": 10,
+        "upgradeMin": 0,
+        "upgradeMax": 0,
+        "rate": 1000000
+      }
+    ]
   }
 ]

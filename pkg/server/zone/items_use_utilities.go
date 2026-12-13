@@ -858,44 +858,82 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 
 	var granted []*database.Item
 	if container, ok := h.itemStore.GetContainer(info.InxName); ok && container != nil && len(container.Rewards) > 0 {
-		totalRate := 0
-		for _, r := range container.Rewards {
-			if r.Rate > 0 {
-				totalRate += r.Rate
-			}
-		}
-		var picked *item.TreasureRewardItem
-		if totalRate > 0 {
-			roll := rand.Intn(totalRate)
-			acc := 0
+		if container.MinLot >= len(container.Rewards) && container.MinLot > 1 {
+			// Entrega múltiple garantizada (ej. cápsulas/cofres con minLot == len(rewards))
 			for i := range container.Rewards {
 				r := &container.Rewards[i]
-				if r.Rate <= 0 {
-					continue
-				}
-				acc += r.Rate
-				if roll < acc {
-					picked = r
-					break
+				if rwInfo, ok := h.itemStore.GetItemInfoByName(r.ItemID); ok && rwInfo != nil {
+					lot := uint32(r.Lot)
+					if lot == 0 {
+						lot = 1
+					}
+					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
+						granted = append(granted, created)
+					}
 				}
 			}
 		} else {
-			picked = &container.Rewards[0]
-		}
-		if picked != nil {
-			if rwInfo, ok := h.itemStore.GetItemInfoByName(picked.ItemID); ok && rwInfo != nil {
-				lot := uint32(picked.Lot)
-				if lot == 0 {
-					lot = 1
+			totalRate := 0
+			for _, r := range container.Rewards {
+				if r.Rate > 0 {
+					totalRate += r.Rate
 				}
-				if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
-					granted = append(granted, created)
+			}
+			var picked *item.TreasureRewardItem
+			if totalRate > 0 {
+				roll := rand.Intn(totalRate)
+				acc := 0
+				for i := range container.Rewards {
+					r := &container.Rewards[i]
+					if r.Rate <= 0 {
+						continue
+					}
+					acc += r.Rate
+					if roll < acc {
+						picked = r
+						break
+					}
+				}
+			} else {
+				picked = &container.Rewards[0]
+			}
+			if picked != nil {
+				if rwInfo, ok := h.itemStore.GetItemInfoByName(picked.ItemID); ok && rwInfo != nil {
+					lot := uint32(picked.Lot)
+					if lot == 0 {
+						lot = 1
+					}
+					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
+						granted = append(granted, created)
+					}
 				}
 			}
 		}
 	} else if mvTbl := h.getSHN("MysteryVaultServer"); mvTbl != nil {
+		// BaseClass: Fighter=0 (1..5), Cleric=2 (6..10), Archer=1 (11..15), Mage=3 (16..20), Trickster=4 (21..25), Crusader=5 (26..27)
+		baseCls := uint32(6)
+		if player.Char != nil {
+			switch {
+			case player.Char.Job >= 1 && player.Char.Job <= 5:
+				baseCls = 0
+			case player.Char.Job >= 6 && player.Char.Job <= 10:
+				baseCls = 2
+			case player.Char.Job >= 11 && player.Char.Job <= 15:
+				baseCls = 1
+			case player.Char.Job >= 16 && player.Char.Job <= 20:
+				baseCls = 3
+			case player.Char.Job >= 21 && player.Char.Job <= 25:
+				baseCls = 4
+			case player.Char.Job >= 26 && player.Char.Job <= 27:
+				baseCls = 5
+			}
+		}
 		for _, r := range mvTbl.Rows {
 			if strings.EqualFold(r.GetString("MV_GroupItemInx"), info.InxName) {
+				reqCls := r.GetUint32("ChrClass")
+				if reqCls != 6 && reqCls != baseCls {
+					continue
+				}
 				rwIdx := strings.TrimSpace(r.GetString("ItemInx"))
 				if rwInfo, ok := h.itemStore.GetItemInfoByName(rwIdx); ok && rwInfo != nil {
 					lot := r.GetUint32("Lot")
@@ -904,7 +942,6 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 					}
 					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
 						granted = append(granted, created)
-						break
 					}
 				}
 			}
