@@ -113,6 +113,43 @@ func TestBlock8_ItemAttrASMVerifiedLayouts(t *testing.T) {
 	if len(bp) != 26 || binary.LittleEndian.Uint32(bp[0:4]) != 999 || bp[25] != 1 {
 		t.Errorf("Class 36 layout mismatch")
 	}
+
+	// 5. Class 5 (Weapon, 65B): los 3 slots de WeaponTitle (buf[7..8], [13..14], [19..20]) deben ser 0xFFFF si están vacíos
+	//    para que el cliente no muestre "Creador <>" ni títulos fantasma (Fiesta.bin.asm 0x00520ca8).
+	wpnEmpty := &ItemAttributeClass{ItemClass: 5, Upgrade: 3}
+	bw := wpnEmpty.iac_fill2buffer()
+	if len(bw) != 65 {
+		t.Fatalf("Class 5 len = %d, want 65", len(bw))
+	}
+	for _, off := range []int{7, 13, 19} {
+		if got := binary.LittleEndian.Uint16(bw[off : off+2]); got != 0xFFFF {
+			t.Errorf("Class 5 empty WeaponTitle@%d = 0x%04X, want 0xFFFF", off, got)
+		}
+	}
+	parsedEmpty := &ItemAttributeClass{ItemClass: 5}
+	if !parsedEmpty.iac_fill2struct(bw) || parsedEmpty.WPLicenseMob != 0 || parsedEmpty.WPKillCount != 0 {
+		t.Errorf("Class 5 empty round-trip mismatch: lic=%d kills=%d", parsedEmpty.WPLicenseMob, parsedEmpty.WPKillCount)
+	}
+
+	// Con licencia activa: Slot 0 lleva WPLicenseMob@7 y WPKillCount@9, Slots 1 y 2 siguen en 0xFFFF
+	wpnLic := &ItemAttributeClass{ItemClass: 5, WPLicenseMob: 1234, WPKillCount: 42}
+	bwl := wpnLic.iac_fill2buffer()
+	if got := binary.LittleEndian.Uint16(bwl[7:9]); got != 1234 {
+		t.Errorf("Class 5 WPLicenseMob@7 = %d, want 1234", got)
+	}
+	if got := binary.LittleEndian.Uint32(bwl[9:13]); got != 42 {
+		t.Errorf("Class 5 WPKillCount@9 = %d, want 42", got)
+	}
+	if got := binary.LittleEndian.Uint16(bwl[13:15]); got != 0xFFFF {
+		t.Errorf("Class 5 slot1@13 = 0x%04X, want 0xFFFF", got)
+	}
+	if got := binary.LittleEndian.Uint16(bwl[19:21]); got != 0xFFFF {
+		t.Errorf("Class 5 slot2@19 = 0x%04X, want 0xFFFF", got)
+	}
+	parsedLic := &ItemAttributeClass{ItemClass: 5}
+	if !parsedLic.iac_fill2struct(bwl) || parsedLic.WPLicenseMob != 1234 || parsedLic.WPKillCount != 42 {
+		t.Errorf("Class 5 licensed round-trip mismatch: lic=%d kills=%d", parsedLic.WPLicenseMob, parsedLic.WPKillCount)
+	}
 }
 
 func TestBlock8_LiveExpirationInGameLoopBox8AndBox9(t *testing.T) {

@@ -85,6 +85,12 @@ func BuildItemAttrBuffer(itemClass uint8, amount uint32, opts []ItemStatOption, 
 		buf[12] = byte((numOpts << 1) | 1)
 		writeStatOptions(buf[13:], opts)
 	case 5: // Weapon: offset 64 holds (numOpts << 1) | 1
+		// Fiesta.bin.asm 0x00520ca8 / 0x00522cd8: los 3 slots de WeaponTitle/License (6B c/u en
+		// buf[7..12], buf[13..18], buf[19..24]) usan 0xFFFF como centinela de slot vacío;
+		// dejar 0x0000 hace que el cliente muestre 3 títulos falsos y "Creador <>" en el tooltip.
+		binary.LittleEndian.PutUint16(buf[7:9], 0xFFFF)
+		binary.LittleEndian.PutUint16(buf[13:15], 0xFFFF)
+		binary.LittleEndian.PutUint16(buf[19:21], 0xFFFF)
 		buf[64] = byte((numOpts << 1) | 1)
 		writeStatOptions(buf[65:], opts)
 	case 4: // Amulet / Ring: offset 37 holds (numOpts << 1) | 1

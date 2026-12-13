@@ -350,15 +350,12 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			buf[1] |= 0x01
 		}
 		buf[2] = c.CreatedSocket
-		for i := 0; i < 3; i++ {
-			if 4+i*2+2 <= len(buf) {
-				binary.LittleEndian.PutUint16(buf[4+i*2:6+i*2], c.SocketGems[i])
-			}
-		}
-		if c.WPTitleID != 0 {
-			binary.LittleEndian.PutUint16(buf[10:12], c.WPTitleID)
-			binary.LittleEndian.PutUint16(buf[12:14], c.WPLicenseMob)
-			binary.LittleEndian.PutUint32(buf[14:18], c.WPKillCount)
+		// Fiesta.bin.asm 0x00520ca0..0x00520ce7 / 0x00522cbb..0x00522cd8:
+		// 3 slots de WeaponTitle/License de 6B c/u en buf[7..12], buf[13..18], buf[19..24].
+		// Centinela de slot vacío = 0xFFFF (BuildItemAttrBuffer ya los inicializa en 0xFFFF).
+		if c.WPLicenseMob != 0 && c.WPLicenseMob != 0xFFFF {
+			binary.LittleEndian.PutUint16(buf[7:9], c.WPLicenseMob)
+			binary.LittleEndian.PutUint32(buf[9:13], c.WPKillCount)
 		}
 		// ItemAttrCls_Weapon::iac_GetDeteleDateTime (0x0063E390): +0x3D - 2 = buf[59..62]
 		if c.DeleteDateTime != 0 && len(buf) >= 63 {
@@ -470,12 +467,13 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		c.Upgrade = buf[0]
 		c.IsPutOnBelonged = (buf[1] & 0x01) != 0
 		c.CreatedSocket = buf[2]
-		for i := 0; i < 3; i++ {
-			c.SocketGems[i] = binary.LittleEndian.Uint16(buf[4+i*2 : 6+i*2])
+		if lic := binary.LittleEndian.Uint16(buf[7:9]); lic != 0xFFFF {
+			c.WPLicenseMob = lic
+			c.WPKillCount = binary.LittleEndian.Uint32(buf[9:13])
+		} else {
+			c.WPLicenseMob = 0
+			c.WPKillCount = 0
 		}
-		c.WPTitleID = binary.LittleEndian.Uint16(buf[10:12])
-		c.WPLicenseMob = binary.LittleEndian.Uint16(buf[12:14])
-		c.WPKillCount = binary.LittleEndian.Uint32(buf[14:18])
 		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[59:63])
 		return c.parseTailOptions(buf[64], buf[65:])
 	case 6, 7, 8, 38:
