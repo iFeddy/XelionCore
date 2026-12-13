@@ -569,7 +569,9 @@ func writeCardCollectBlock(pw *protocol.PacketWriter, charID uint32, cards []*da
 	for _, c := range cards {
 		var rt uint32
 		if !c.RegistTime.IsZero() {
-			rt = database.PackShineDateTime(c.RegistTime)
+			// Fiesta.bin.asm 0x004bbb4e (mktime) / 0x0049cbd1 -> 0x004e9710:
+			// RegistTime es un timestamp Unix de 32 bits (time_t).
+			rt = uint32(c.RegistTime.Unix())
 		}
 		pw.WriteUint32(rt)
 		pw.WriteUint32(uint32(c.SerialNo))

@@ -16,6 +16,7 @@ type specialUseResult struct {
 	hpChanged   bool
 	spChanged   bool
 	skipConsume bool
+	errCode     uint16
 	warpMap     string
 	warpX       int
 	warpY       int
@@ -246,10 +247,11 @@ func (h *Handler) applySpecialItemUseEffect(
 		if h.itemStore != nil {
 			if rewardID := h.rollCapsuleReward(info); rewardID > 0 {
 				_, _ = h.addItemToInventory(player, rewardID, 1, nil)
-			} else {
-				res.skipConsume = true
+				return res
 			}
 		}
+		res.skipConsume = true
+		res.errCode = 0x0703
 		return res
 	}
 

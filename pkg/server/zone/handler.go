@@ -1230,10 +1230,9 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	}
 	_ = p.Client.SendPacket(titlesPkt)
 
-	// 16. 0x10E4 / 0x10E7 / 0x10EA (Colección de Cartas, Favoritos y Recompensas)
-	h.sendPlayerCollectionOnLogin(p)
-
-	// 17. 0x1802 - PROTO_NC_MAP_LOGIN_ACK (CRÍTICO: Absolutamente el último paquete del bloque)
+	// 16. 0x1802 - PROTO_NC_MAP_LOGIN_ACK (CRÍTICO: Absolutamente el último paquete del bloque)
+	// Nota: 0x10E4/0x10E7/0x10EA (Colección de Cartas) se envían en handleClientReady porque
+	// Fiesta.bin.asm (0x0049cbb6) descarta el paquete si CardCollectUI ([EBX+0x1314]) aún es NULL.
 	extraPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_LOGIN_ACK)
 	p.WriteDetailedInfoExtra(extraPkt, false)
 	_ = p.Client.SendPacket(extraPkt)
@@ -1265,6 +1264,10 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 		pw.WriteByte(boothSize)
 		_ = client.SendPacket(pw)
 	}
+
+	// Fiesta.bin.asm 0x0049cbb0 / 0x0049cc30 / 0x0049cc90: enviar 0x10E4/0x10E7/0x10EA
+	// una vez que el cliente inicializó CardCollectUI ([EBX + 0x1314] != NULL tras 0x1802).
+	h.sendPlayerCollectionOnLogin(player)
 
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
@@ -4626,9 +4629,11 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 		}
 	}
 
-	// Si el ítem usado es un cofre de tesoro / MysteryVault, abrir recompensa oficial
+	// Si el ítem usado es un cofre de tesoro / MysteryVault / KQBox, abrir recompensa oficial
 	if _, opened := h.openTreasureChestItem(player, srcItem); opened {
 		sendUseErr(0x0700, usedItemID)
+		compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+		_ = client.SendPacket(compCmd)
 		return
 	}
 
@@ -4687,6 +4692,15 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 
 	// Subclases UseEffect::UseItem* (StatClear, SkillErase, AmountHP/MP, StateItem, ChargedBuff, SkillScroll, HorseFood, Capsule, GBCoin, MobCard, WTL, MiniHouse, ActionItem, Pet)
 	specRes := h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
+	if specRes.errCode != 0 {
+		sendUseErr(specRes.errCode, usedItemID)
+		compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
+		_ = client.SendPacket(compCmd)
+		// Fiesta.bin.c:27639 (0x301B -> dat_a8d120 = 0): desbloquea el inventario si quedó pendiente.
+		unlockCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_PICKOTHER_ACK)
+		_ = client.SendPacket(unlockCmd)
+		return
+	}
 	if specRes.hpChanged {
 		hpChanged = true
 	}

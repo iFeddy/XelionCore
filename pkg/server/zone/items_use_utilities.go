@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/item"
+	"github.com/iFeddy/XelionCore/pkg/data/kq"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -907,6 +908,63 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 					}
 				}
 			}
+		}
+	} else if h.dataStore != nil && h.dataStore.KQStore != nil {
+		// KingdomQuestRew.shn -> ShineReward.shn (cajas KQBox_* como KQBox_KingSlime)
+		for i := range h.dataStore.KQStore.Rewards {
+			rew := &h.dataStore.KQStore.Rewards[i]
+			if !strings.EqualFold(strings.TrimSpace(rew.BoxItemIndex()), info.InxName) {
+				continue
+			}
+			for slot := 0; slot < len(rew.Reward); slot++ {
+				if rew.Reward[slot] == 0 {
+					continue
+				}
+				rate := int(rew.RewardRate[slot])
+				if rate > 0 && rand.Intn(1000) >= rate {
+					continue
+				}
+				sr, ok := h.dataStore.KQStore.GetShineReward(rew.Reward[slot])
+				if !ok || sr == nil || sr.RewardType != kq.ShineRewardTypeItem {
+					continue
+				}
+				itemID, _, found := h.igc_Getitem(sr.ArgumentString(), player.Char.Job)
+				if !found || itemID == 0xFFFF {
+					continue
+				}
+				qty := sr.Quantity
+				if qty == 0 {
+					qty = 1
+				}
+				if created, added := h.addItemToInventory(player, itemID, qty, nil); added {
+					granted = append(granted, created)
+				}
+			}
+			// Si ningún roll salió por RNG, garantizar al menos el primer ítem válido de la caja KQ.
+			if len(granted) == 0 {
+				for slot := 0; slot < len(rew.Reward); slot++ {
+					if rew.Reward[slot] == 0 {
+						continue
+					}
+					sr, ok := h.dataStore.KQStore.GetShineReward(rew.Reward[slot])
+					if !ok || sr == nil || sr.RewardType != kq.ShineRewardTypeItem {
+						continue
+					}
+					itemID, _, found := h.igc_Getitem(sr.ArgumentString(), player.Char.Job)
+					if !found || itemID == 0xFFFF {
+						continue
+					}
+					qty := sr.Quantity
+					if qty == 0 {
+						qty = 1
+					}
+					if created, added := h.addItemToInventory(player, itemID, qty, nil); added {
+						granted = append(granted, created)
+						break
+					}
+				}
+			}
+			break
 		}
 	}
 
