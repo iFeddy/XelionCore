@@ -146,10 +146,16 @@ func (h *Handler) applySpecialItemUseEffect(
 			handle := row.GetUint16("Handle")
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
 			effEnum := row.GetUint32("EffectEnum")
-			if handle > 0 && keepHours > 0 && effEnum != 9 && effEnum != 27 && effEnum != 28 && effEnum != 30 && effEnum != 39 {
-				dur := time.Duration(keepHours) * time.Hour
+			if handle > 0 && (keepHours > 0 || effEnum == 2) && effEnum != 9 && effEnum != 27 && effEnum != 28 && effEnum != 30 && effEnum != 39 {
 				now := time.Now()
-				endDate := now.Add(dur)
+				var endDate time.Time
+				endSDT := ShineDateTimePermanent
+				if keepHours > 0 {
+					endDate = now.Add(time.Duration(keepHours) * time.Hour)
+					endSDT = EncodeShineDateTime(endDate)
+				} else {
+					endDate = time.Date(2255, time.December, 31, 23, 59, 0, 0, time.Local)
+				}
 				buffKey := uint32(handle)
 				if h.charRepo != nil {
 					_ = h.charRepo.SetChargedBuff(player.Char.ID, int(buffKey), int16(handle), now, endDate)
@@ -164,12 +170,14 @@ func (h *Handler) applySpecialItemUseEffect(
 					EndDate: endDate,
 				}
 				if player.Client != nil {
-					keepSec := uint32(dur.Seconds())
+					// PROTO_CHARGEDBUFF_INFO (14B, Fiesta.bin.asm 0x006d2540 / 0x004b5f4d / 0x004d9fa0):
+					// +0x00 uint32 ChargedBuffKey, +0x04 uint16 ChargedBuffID (Handle),
+					// +0x06 uint32 UseDate (ShineDateTime), +0x0A uint32 EndDate (ShineDateTime)
 					startPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
-					startPkt.WriteUint16(handle)
-					startPkt.WriteUint32(keepSec)
-					startPkt.WriteUint32(keepSec)
 					startPkt.WriteUint32(buffKey)
+					startPkt.WriteUint16(handle)
+					startPkt.WriteUint32(EncodeShineDateTime(now))
+					startPkt.WriteUint32(endSDT)
 					_ = player.Client.SendPacket(startPkt)
 				}
 				h.recalcPlayerChargedBuffs(player)

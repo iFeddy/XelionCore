@@ -70,24 +70,30 @@ func TestBlock5_ChargedBuffUsePersistAndTerminate(t *testing.T) {
 	}
 
 	// 2. Verificar emisión de PROTO_NC_CHARGED_BUFFSTART_CMD (0x9003, 14B)
+	// Layout oficial Fiesta.bin.asm (0x006d2540 / 0x004b5f4d / 0x004d9fa0):
+	// +0x00 uint32 ChargedBuffKey, +0x04 uint16 ChargedBuffID (Handle),
+	// +0x06 uint32 UseDate (ShineDateTime), +0x0A uint32 EndDate (ShineDateTime)
 	startPkts := conn.findByOpcode(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
 	if len(startPkts) == 0 || len(startPkts[0].Payload) != 14 {
 		t.Fatalf("expected PROTO_NC_CHARGED_BUFFSTART_CMD (14B), got count=%d", len(startPkts))
 	}
 	startPayload := startPkts[0].Payload
-	gotHandle := binary.LittleEndian.Uint16(startPayload[0:2])
-	gotRemain := binary.LittleEndian.Uint32(startPayload[2:6])
-	gotKeep := binary.LittleEndian.Uint32(startPayload[6:10])
-	gotKey := binary.LittleEndian.Uint32(startPayload[10:14])
-	if gotHandle != expectedHandle {
-		t.Errorf("BUFFSTART handle = %d, want %d", gotHandle, expectedHandle)
-	}
-	wantSec := uint32(expectedHours * 3600)
-	if gotRemain != wantSec || gotKeep != wantSec {
-		t.Errorf("BUFFSTART remain/keep = %d/%d, want %d", gotRemain, gotKeep, wantSec)
-	}
+	gotKey := binary.LittleEndian.Uint32(startPayload[0:4])
+	gotHandle := binary.LittleEndian.Uint16(startPayload[4:6])
+	gotUseSDT := binary.LittleEndian.Uint32(startPayload[6:10])
+	gotEndSDT := binary.LittleEndian.Uint32(startPayload[10:14])
 	if gotKey != uint32(expectedHandle) {
-		t.Errorf("BUFFSTART key = %d, want %d", gotKey, expectedHandle)
+		t.Errorf("BUFFSTART key@0 = %d, want %d", gotKey, expectedHandle)
+	}
+	if gotHandle != expectedHandle {
+		t.Errorf("BUFFSTART handle@4 = %d, want %d", gotHandle, expectedHandle)
+	}
+	useDT, useOK := DecodeShineDateTime(gotUseSDT)
+	endDT, endOK := DecodeShineDateTime(gotEndSDT)
+	if !useOK || !endOK {
+		t.Errorf("BUFFSTART UseDate/EndDate invalid ShineDateTime: 0x%08X / 0x%08X", gotUseSDT, gotEndSDT)
+	} else if endDT.Sub(useDT) < time.Duration(expectedHours)*time.Hour-2*time.Minute {
+		t.Errorf("BUFFSTART duration = %v, want ~%dh", endDT.Sub(useDT), expectedHours)
 	}
 
 	// 3. Verificar expiración en GameLoop -> emite PROTO_NC_CHARGED_BUFFTERMINATE_CMD (0x9004, 4B) y limpia DB
@@ -201,5 +207,76 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 
 	if got := lastErrU16(t, conn, protocol.PROTO_NC_ITEM_USE_ACK); got != 0x0704 {
 		t.Errorf("expected PROTO_NC_ITEM_USE_ACK 0x0704 for expired item, got 0x%04X", got)
+	}
+}
+
+func TestBlock5_ServerTimeNotifyAndAddInventory1Hour(t *testing.T) {
+	h, zMap, player, conn := setupItemBlockTestEnv(t)
+	ds, err := LoadAllData("../../../data")
+	if err != nil {
+		t.Fatalf("LoadAllData: %v", err)
+	}
+	h.dataStore = ds
+	h.itemStore = ds.ItemStore
+	h.fieldStore = ds.FieldStore
+	zMap.handler = h
+
+	// 1. Verificar PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0849, 37B)
+	clearCapture(conn)
+	sample := time.Date(2026, time.December, 13, 14, 35, 22, 0, time.UTC)
+	h.sendServerTimeNotify(player.Client, sample)
+
+	tmPkts := conn.findByOpcode(protocol.PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD)
+	if len(tmPkts) != 1 || len(tmPkts[0].Payload) != 37 {
+		t.Fatalf("expected 1 PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (37B), got count=%d", len(tmPkts))
+	}
+	p := tmPkts[0].Payload
+	if sec := int32(binary.LittleEndian.Uint32(p[0:4])); sec != 22 {
+		t.Errorf("tm_sec = %d, want 22", sec)
+	}
+	if min := int32(binary.LittleEndian.Uint32(p[4:8])); min != 35 {
+		t.Errorf("tm_min = %d, want 35", min)
+	}
+	if hour := int32(binary.LittleEndian.Uint32(p[8:12])); hour != 14 {
+		t.Errorf("tm_hour = %d, want 14", hour)
+	}
+	if mday := int32(binary.LittleEndian.Uint32(p[12:16])); mday != 13 {
+		t.Errorf("tm_mday = %d, want 13", mday)
+	}
+	if mon := int32(binary.LittleEndian.Uint32(p[16:20])); mon != 11 { // Dec = 11 (0-based)
+		t.Errorf("tm_mon = %d, want 11", mon)
+	}
+	if yr := int32(binary.LittleEndian.Uint32(p[20:24])); yr != 126 { // 2026 - 1900 = 126
+		t.Errorf("tm_year = %d, want 126", yr)
+	}
+
+	// 2. Verificar AddInventory01_4 (1 hora, Handle=757, EffectEnum=2):
+	//    emite 0x9003 con Handle=757 en offset +4 y expande Box 9 de 96 a 120 slots.
+	info, ok := h.itemStore.GetItemInfoByName("AddInventory01_4")
+	if !ok || info == nil {
+		t.Skip("AddInventory01_4 not found in ItemInfo.shn")
+	}
+	if got := playerBagMaxSlots(player, 9); got != 96 {
+		t.Fatalf("initial playerBagMaxSlots(9) = %d, want 96", got)
+	}
+	it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 0, ItemID: info.ID, Flags: 1}
+	if err := h.charRepo.CreateItem(it); err != nil {
+		t.Fatalf("CreateItem failed: %v", err)
+	}
+	clearCapture(conn)
+	req := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_REQ)
+	req.WriteByte(0)
+	req.WriteByte(9)
+	h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
+
+	if got := playerBagMaxSlots(player, 9); got != 120 {
+		t.Errorf("playerBagMaxSlots(9) after AddInventory01_4 = %d, want 120", got)
+	}
+	buffPkts := conn.findByOpcode(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
+	if len(buffPkts) != 1 || len(buffPkts[0].Payload) != 14 {
+		t.Fatalf("expected 1 PROTO_NC_CHARGED_BUFFSTART_CMD (14B), got count=%d", len(buffPkts))
+	}
+	if gotHandle := binary.LittleEndian.Uint16(buffPkts[0].Payload[4:6]); gotHandle != 757 {
+		t.Errorf("AddInventory01_4 BUFFSTART handle@4 = %d, want 757", gotHandle)
 	}
 }

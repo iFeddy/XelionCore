@@ -1062,20 +1062,22 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	buffPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_CHARGEDBUFF_CMD)
 	buffPkt.WriteUint16(uint16(len(activeBuffs))) // 0 si no tiene buffs (2 bytes de payload)
 	for _, buff := range activeBuffs {
-		timeLeft := uint32(0)
-		keepTime := uint32(0)
-		if !buff.EndDate.IsZero() && buff.EndDate.After(now) {
-			timeLeft = uint32(buff.EndDate.Sub(now).Seconds())
-			if !buff.UseDate.IsZero() && buff.EndDate.After(buff.UseDate) {
-				keepTime = uint32(buff.EndDate.Sub(buff.UseDate).Seconds())
-			} else {
-				keepTime = timeLeft
-			}
+		useDT := buff.UseDate
+		if useDT.IsZero() {
+			useDT = now
 		}
-		buffPkt.WriteUint16(uint16(buff.ID))
-		buffPkt.WriteUint32(timeLeft)
-		buffPkt.WriteUint32(keepTime)
+		useSDT := EncodeShineDateTime(useDT)
+		endSDT := ShineDateTimePermanent
+		if !buff.EndDate.IsZero() {
+			endSDT = EncodeShineDateTime(buff.EndDate)
+		}
+		// PROTO_CHARGEDBUFF_INFO (14B, Fiesta.bin.asm 0x006d2540 / 0x004d9fa0):
+		// +0x00 uint32 ChargedBuffKey, +0x04 uint16 ChargedBuffID (Handle),
+		// +0x06 uint32 UseDate (ShineDateTime), +0x0A uint32 EndDate (ShineDateTime)
 		buffPkt.WriteUint32(uint32(buff.Key))
+		buffPkt.WriteUint16(uint16(buff.ID))
+		buffPkt.WriteUint32(useSDT)
+		buffPkt.WriteUint32(endSDT)
 	}
 	_ = p.Client.SendPacket(buffPkt)
 	if len(p.ActiveChargedBuffs) > 0 {
@@ -1249,6 +1251,10 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Add player to map and broadcast spawn
 	player.CurrentMap.AddPlayer(player)
 
+	// Fiesta.bin.asm 0x004a4420: enviar PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0849, 37B)
+	// para inicializar dat_a80918 (struct tm del servidor, usado por tooltips de ítems temporales).
+	h.sendServerTimeNotify(client, time.Now())
+
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
 
@@ -1266,6 +1272,34 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	if h.gameLogDispatcher != nil && player.Char != nil {
 		h.gameLogDispatcher.EnqueueType1(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0)
 	}
+}
+
+// sendServerTimeNotify envía PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0849, 37B):
+// 36 bytes de C struct tm (9 x int32: sec, min, hour, mday, mon[0..11], year-1900, wday[0..6], yday[0..365], isdst)
+// + 1 byte nTimeZone (int8). Inicializa dat_a80918 en Fiesta.bin (0x004a4420) para tooltips de ítems temporales.
+func (h *Handler) sendServerTimeNotify(client *network.Client, now time.Time) {
+	if client == nil {
+		return
+	}
+	isDST := int32(0)
+	if now.IsDST() {
+		isDST = 1
+	}
+	_, offsetSec := now.Zone()
+	tzHours := int8(offsetSec / 3600)
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD)
+	pw.WriteInt32(int32(now.Second()))
+	pw.WriteInt32(int32(now.Minute()))
+	pw.WriteInt32(int32(now.Hour()))
+	pw.WriteInt32(int32(now.Day()))
+	pw.WriteInt32(int32(now.Month() - 1))
+	pw.WriteInt32(int32(now.Year() - 1900))
+	pw.WriteInt32(int32(now.Weekday()))
+	pw.WriteInt32(int32(now.YearDay() - 1))
+	pw.WriteInt32(isDST)
+	pw.WriteByte(byte(tzHours))
+	_ = client.SendPacket(pw)
 }
 
 func (h *Handler) handleWalk(client *network.Client, pkt *protocol.Packet) {
