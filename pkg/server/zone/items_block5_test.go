@@ -184,8 +184,8 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 		if opts[iotUseableDateTime] != 0 || opts[iotDeleteDateTime] != 0 {
 			t.Errorf("M_Sidecar01_2 (ItemGradeType=4) should start with DateTime=0 before first use, got %d/%d", opts[iotUseableDateTime], opts[iotDeleteDateTime])
 		}
-		if opts[iotPetHungry] != 10000 {
-			t.Errorf("expected M_Sidecar01_2 to have iotPetHungry=10000, got %d", opts[iotPetHungry])
+		if opts[iotPetHungry] <= 0 {
+			t.Errorf("expected M_Sidecar01_2 to have iotPetHungry > 0 (from MoverHG.shn), got %d", opts[iotPetHungry])
 		}
 		if !h.activateTimedItemIfNeeded(mvIt) {
 			t.Fatalf("activateTimedItemIfNeeded should activate M_Sidecar01_2 on first use")

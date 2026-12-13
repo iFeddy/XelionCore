@@ -140,9 +140,13 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 	// Activar contador de expiración en el primer uso si es Mover temporal Charged (ItemGradeType == 4)
 	h.activateTimedItemIfNeeded(srcItem)
 
-	// Leer grado/hungry del mover desde tItemOptions
+	// Leer grado/hungry del mover desde tItemOptions y clampear contra MoverHG.shn (MaxHG)
 	var grade uint8
-	var hungry uint16 = 10000
+	var maxHG uint16 = 1000
+	if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG && hg.MaxHG > 0 {
+		maxHG = hg.MaxHG
+	}
+	hungry := maxHG
 	if h.charRepo != nil && srcItem.ItemKey > 0 {
 		if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
 			if g, ok := opts[iotMoverGrade]; ok && g > 0 {
@@ -151,6 +155,10 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 			if hu, ok := opts[iotPetHungry]; ok && hu > 0 {
 				hungry = uint16(hu)
 			}
+		}
+		if hungry > maxHG {
+			hungry = maxHG
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotPetHungry, int64(hungry))
 		}
 		_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringRide, 1)
 	}
@@ -209,6 +217,13 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		spdPw.WriteUint16(walkSpd)
 		spdPw.WriteUint16(runSpd)
 		player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+
+		// PROTO_NC_MOVER_HUNGRY_CMD (0xCC0A, 2B): nHungry(2).
+		// CRÍTICO (Fiesta.bin.asm 0x004b3da0..0x004b3de2 / 0x004f46fa): sin 0xCC0A con nHungry > 0,
+		// el HUD queda en 0/-1000 y el cliente bloquea el movimiento hasta recibir 0xCC0A -> 0x48d810.
+		hgPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_HUNGRY_CMD)
+		hgPw.WriteUint16(hungry)
+		_ = client.SendPacket(hgPw)
 	} else {
 		// Montura clásica (PROTO_NC_ACT_RIDE_ON_CMD 0x203F + PROTO_NC_ACT_SOMEONERIDE_ON_CMD 0x2040)
 		player.ActiveRideItemID = srcItem.ItemID

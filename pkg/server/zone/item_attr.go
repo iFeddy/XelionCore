@@ -1005,9 +1005,13 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 		}
 	}
 
-	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial 10000
+	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial desde MoverHG.shn
 	if info.Class == 23 {
-		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
+		initHungry := int64(1000)
+		if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG && hg.MaxHG > 0 {
+			initHungry = int64(hg.MaxHG)
+		}
+		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, initHungry)
 		durationHours := h.lookupMoverDurationHours(info.InxName)
 		if durationHours > 0 {
 			if !isCharged {

@@ -56,6 +56,11 @@ func TestBlock6_ModernMoverSummonDismountAndHorseFood(t *testing.T) {
 	if pkts := conn.findByOpcode(protocol.PROTO_NC_MOVER_RIDE_ON_CMD); len(pkts) == 0 {
 		t.Errorf("expected PROTO_NC_MOVER_RIDE_ON_CMD (0xCC02)")
 	}
+	if hgPkts := conn.findByOpcode(protocol.PROTO_NC_MOVER_HUNGRY_CMD); len(hgPkts) == 0 || len(hgPkts[0].Payload) != 2 {
+		t.Errorf("expected PROTO_NC_MOVER_HUNGRY_CMD (0xCC0A, 2B) on mount to unlock movement and set HUD fuel")
+	} else if gotHG := uint16(hgPkts[0].Payload[0]) | (uint16(hgPkts[0].Payload[1]) << 8); gotHG == 0 {
+		t.Errorf("expected 0xCC0A nHungry > 0, got 0")
+	}
 	opts, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
 	if opts[iotDuringRide] != 1 {
 		t.Errorf("expected iotDuringRide=1 while mounted, got %d", opts[iotDuringRide])
