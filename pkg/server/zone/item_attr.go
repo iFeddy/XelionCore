@@ -44,6 +44,8 @@ const (
 	iotPetHungry           int16 = 536
 	iotDuringRide          int16 = 537
 	iotDuringPetSummon     int16 = 538
+	iotCardStar            int16 = 539
+	iotCardSerial          int16 = 540
 	iotRandomOptSlotBase   int16 = 600 // 600..607 -> (Type << 16) | Value
 )
 
@@ -83,6 +85,8 @@ type ItemAttributeClass struct {
 	WPTitleID         uint16
 	WPLicenseMob      uint16
 	WPKillCount       uint32
+	CardStar          uint8
+	CardSerial        uint32
 }
 
 // NewItemAttributeFromDB construye un ItemAttributeClass poblado desde un database.Item + tItemOptions.
@@ -169,6 +173,12 @@ func NewItemAttributeFromDB(it *database.Item, opts map[int16]int64, itemStore *
 	}
 	if v, ok := opts[iotWPKillCount]; ok {
 		iac.WPKillCount = uint32(v)
+	}
+	if v, ok := opts[iotCardStar]; ok {
+		iac.CardStar = uint8(v)
+	}
+	if v, ok := opts[iotCardSerial]; ok {
+		iac.CardSerial = uint32(v)
 	}
 	if v, ok := opts[iotPetID]; ok {
 		iac.PetID = uint16(v)
@@ -440,6 +450,11 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		binary.LittleEndian.PutUint32(buf[3:7], c.DeleteDateTime)
 		binary.LittleEndian.PutUint32(buf[23:27], c.EndureEndTime)
 		buf[27] = c.EndureGrade
+	case 31: // CardCollect (5B, Fiesta.bin.asm 0x004b3719/0x004b3728): buf[0]=StarRate, buf[1..4]=Serial
+		if len(buf) >= 5 {
+			buf[0] = c.CardStar
+			binary.LittleEndian.PutUint32(buf[1:5], c.CardSerial)
+		}
 	}
 	return buf
 }

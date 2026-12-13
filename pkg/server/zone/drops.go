@@ -565,6 +565,10 @@ func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint6
 	if p == nil || p.Char == nil || baseExp == 0 {
 		return 0
 	}
+	// ChargedEffect enum 38 (ExpHold): bloquea ganancia de experiencia mientras esté activo
+	if p.ChargedBonuses.ExpHold {
+		return 0
+	}
 
 	// 1. Curva por diferencia de nivel (playerLevel - mobLevel)
 	exp := baseExp
@@ -580,10 +584,14 @@ func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint6
 		}
 	}
 
-	// 2. Multiplicadores de jugador: AbState (SAA_EXPRATE) + RestExp, acotados a Common.MaxExpBonus (3000 = 300%)
+	// 2. Multiplicadores de jugador: AbState (SAA_EXPRATE) + ChargedBuff (EXPCard/SoulEvolution) + RestExp,
+	// acotados a Common.MaxExpBonus (3000 = 300%, o más si el ChargedBuff supera 300%).
 	bonusRate := 1000
 	if p.AbExpRate > 0 {
 		bonusRate += p.AbExpRate
+	}
+	if p.ChargedBonuses.ExpRatePermille > 0 {
+		bonusRate += p.ChargedBonuses.ExpRatePermille
 	}
 	if restAdd := h.getRestExpAddRate(p); restAdd > 0 {
 		bonusRate += restAdd

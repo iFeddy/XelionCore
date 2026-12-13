@@ -1255,6 +1255,17 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// para inicializar dat_a80918 (struct tm del servidor, usado por tooltips de ítems temporales).
 	h.sendServerTimeNotify(client, time.Now())
 
+	// Si tiene AddShopSlot activo al entrar al mapa, re-notificar tamaño de Booth (0x9010, máx 20)
+	if player.ChargedBonuses.ExtraBoothSlots > 0 {
+		boothSize := byte(5 + player.ChargedBonuses.ExtraBoothSlots)
+		if boothSize > 20 {
+			boothSize = 20
+		}
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD)
+		pw.WriteByte(boothSize)
+		_ = client.SendPacket(pw)
+	}
+
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
 

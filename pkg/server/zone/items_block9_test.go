@@ -58,12 +58,15 @@ func TestBlock9_ChargedEffectGameplayBonusesAndCastingBar(t *testing.T) {
 		if player.ChargedBonuses.ExtraBoothSlots <= 0 {
 			t.Errorf("expected ExtraBoothSlots > 0 after AddShopSlot01_2")
 		}
-		if pkts := conn.findByOpcode(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD); len(pkts) == 0 {
+		if pkts := conn.findByOpcode(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD); len(pkts) == 0 || len(pkts[0].Payload) < 1 {
 			t.Errorf("expected PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD (0x9010)")
+		} else if pkts[0].Payload[0] != 15 {
+			t.Errorf("0x9010 boothSize = %d, want 15 (base 5 + 10, max 20)", pkts[0].Payload[0])
 		}
 	}
 
 	// 3. Usar EXPCard01_1 (enum=18 -> ExpRatePermille) y ExpHold (enum=38 -> ExpHold=true)
+	baseExp := h.applyLevelDiffAndPlayerExpBonuses(player, 100, player.Char.Level)
 	if info, ok := h.itemStore.GetItemInfoByName("EXPCard01_1"); ok && info != nil {
 		it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 2, ItemID: info.ID, Flags: 1}
 		_ = h.charRepo.CreateItem(it)
@@ -73,6 +76,10 @@ func TestBlock9_ChargedEffectGameplayBonusesAndCastingBar(t *testing.T) {
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 		if player.ChargedBonuses.ExpRatePermille <= 0 {
 			t.Errorf("expected ExpRatePermille > 0 after EXPCard01_1")
+		}
+		boostedExp := h.applyLevelDiffAndPlayerExpBonuses(player, 100, player.Char.Level)
+		if boostedExp != baseExp*2 {
+			t.Errorf("applyLevelDiffAndPlayerExpBonuses with EXPCard01_1 = %d, want %d (2x base %d)", boostedExp, baseExp*2, baseExp)
 		}
 	}
 	if info, ok := h.itemStore.GetItemInfoByName("ExpHold"); ok && info != nil {
@@ -84,6 +91,9 @@ func TestBlock9_ChargedEffectGameplayBonusesAndCastingBar(t *testing.T) {
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 		if !player.ChargedBonuses.ExpHold {
 			t.Errorf("expected ChargedBonuses.ExpHold == true after ExpHold")
+		}
+		if heldExp := h.applyLevelDiffAndPlayerExpBonuses(player, 100, player.Char.Level); heldExp != 0 {
+			t.Errorf("applyLevelDiffAndPlayerExpBonuses with ExpHold = %d, want 0", heldExp)
 		}
 	}
 

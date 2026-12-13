@@ -68,27 +68,41 @@ func TestBlock7_AmountPoolSubclassesCooldownsAndMinimon(t *testing.T) {
 		}
 	}
 
-	// 3. MobCardOpen (Class 30: CC_Closed): otorga carta Class 31
+	// 3. MobCardOpen (Class 30: CC_Closed): otorga carta Class 31 + emite PROTO_NC_COLLECT_CARDOPEN_CMD (0xC407) con err=0x2B80
 	if info, ok := h.itemStore.GetItemInfoByName("CC_Closed"); ok && info != nil {
 		it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 2, ItemID: info.ID, Flags: 1}
 		_ = h.charRepo.CreateItem(it)
+		clearCapture(conn)
 		req := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_REQ)
 		req.WriteByte(2)
 		req.WriteByte(9)
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 
 		items, _ := h.charRepo.GetCharacterItems(player.Char.ID)
-		foundCard := false
+		var grantedCard *database.Item
 		for _, ci := range items {
 			if ci != nil && ci.StorageType == 9 {
 				if cInfo, ok := h.itemStore.GetItemInfo(ci.ItemID); ok && cInfo != nil && cInfo.Class == 31 {
-					foundCard = true
+					grantedCard = ci
 					break
 				}
 			}
 		}
-		if !foundCard {
+		if grantedCard == nil {
 			t.Errorf("MobCardOpen expected a Class 31 card granted in Box 9")
+		} else {
+			openPkts := conn.findByOpcode(protocol.PROTO_NC_COLLECT_CARDOPEN_CMD)
+			if len(openPkts) == 0 || len(openPkts[0].Payload) < 3 {
+				t.Fatalf("MobCardOpen expected PROTO_NC_COLLECT_CARDOPEN_CMD (0xC407), got count=%d", len(openPkts))
+			}
+			gotErr := uint16(openPkts[0].Payload[0]) | (uint16(openPkts[0].Payload[1]) << 8)
+			gotSlot := openPkts[0].Payload[2]
+			if gotErr != 0x2B80 {
+				t.Errorf("0xC407 err = 0x%04X, want 0x2B80", gotErr)
+			}
+			if int16(gotSlot) != grantedCard.Storage {
+				t.Errorf("0xC407 slot = %d, want %d", gotSlot, grantedCard.Storage)
+			}
 		}
 	}
 

@@ -418,18 +418,90 @@ func (h *Handler) grantRandomMobCard(player *ZonePlayer) {
 	if h == nil || player == nil || h.itemStore == nil {
 		return
 	}
-	var cards []uint16
-	for id := uint16(1); id < 65000; id++ {
-		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Class == 31 {
-			cards = append(cards, id)
-			if len(cards) >= 64 {
-				break
+	sendCardOpenErr := func(code uint16) {
+		if player.Client == nil {
+			return
+		}
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_COLLECT_CARDOPEN_CMD)
+		pw.WriteUint16(code)
+		pw.WriteByte(0)
+		_ = player.Client.SendPacket(pw)
+	}
+
+	// Seleccionar carta Class 31 oficial desde CollectCatalog (CollectCard.shn) para que el cliente
+	// la encuentre en 0x4c2f80 (Fiesta.bin.asm 0x004b373d) y reproduzca la animación completa.
+	type cardCandidate struct {
+		itemID    uint16
+		cardID    uint16
+		gradeType int
+	}
+	var candidates []cardCandidate
+	if h.dataStore != nil && h.dataStore.CollectCatalog != nil {
+		for _, cd := range h.dataStore.CollectCatalog.CardsByID {
+			if cd == nil || cd.ItemInx == "" {
+				continue
+			}
+			if info, ok := h.itemStore.GetItemInfoByName(cd.ItemInx); ok && info != nil && info.Class == 31 {
+				candidates = append(candidates, cardCandidate{
+					itemID:    info.ID,
+					cardID:    cd.CardID,
+					gradeType: cd.CardGradeType,
+				})
 			}
 		}
 	}
-	if len(cards) > 0 {
-		chosen := cards[rand.Intn(len(cards))]
-		_, _ = h.addItemToInventory(player, chosen, 1, nil)
+	if len(candidates) == 0 {
+		for id := uint16(1); id < 65000; id++ {
+			if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Class == 31 {
+				candidates = append(candidates, cardCandidate{itemID: id, gradeType: 1})
+				if len(candidates) >= 64 {
+					break
+				}
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		sendCardOpenErr(0x2B81)
+		return
+	}
+
+	chosen := candidates[rand.Intn(len(candidates))]
+	newCard, ok := h.addItemToInventory(player, chosen.itemID, 1, nil)
+	if !ok || newCard == nil {
+		sendCardOpenErr(0x2B81)
+		return
+	}
+
+	// Calcular estrellas (CollectCardStarRate.shn) y número de serie oficial de la carta
+	star := byte(1)
+	if h.dataStore != nil && h.dataStore.CollectCatalog != nil {
+		star = h.dataStore.CollectCatalog.RollStar(chosen.gradeType)
+	}
+	var serial uint32 = uint32(newCard.ItemKey)
+	if h.charRepo != nil && chosen.cardID > 0 {
+		var nextSerial int64 = 1
+		if serials, err := h.charRepo.GetCollectionSerialList(); err == nil {
+			nextSerial = serials[int(chosen.cardID)] + 1
+		}
+		_ = h.charRepo.SetCollectionSerialCount(int(chosen.cardID), nextSerial)
+		serial = uint32(nextSerial)
+	}
+	if h.charRepo != nil && newCard.ItemKey > 0 {
+		_ = h.charRepo.SetItemOption(newCard.ItemKey, iotCardStar, int64(star))
+		_ = h.charRepo.SetItemOption(newCard.ItemKey, iotCardSerial, int64(serial))
+	}
+	if player.Client != nil {
+		// 1. Actualizar celda en Box 9 con Star + Serial (5B) para que Fiesta.bin 0x004b3708 los lea
+		h.sendCellChangeFull(player.Client, newCard.StorageType, newCard.Storage, newCard, 0xFFFF)
+
+		// 2. Emitir PROTO_NC_COLLECT_CARDOPEN_CMD (0xC407): err=0x2B80 (éxito), Slot=Box9 slot, CardInform
+		//    (Fiesta.bin.asm 0x004b36e0..0x004b3768: sin este paquete la animación queda en blanco bloqueada)
+		openPkt := protocol.NewPacketWriter(protocol.PROTO_NC_COLLECT_CARDOPEN_CMD)
+		openPkt.WriteUint16(0x2B80)
+		openPkt.WriteByte(byte(newCard.Storage))
+		openPkt.WriteUint16(newCard.ItemID)
+		openPkt.WriteBytes(h.buildItemAttrFromDB(newCard))
+		_ = player.Client.SendPacket(openPkt)
 	}
 }
 

@@ -713,15 +713,28 @@ func (h *Handler) handleCollectCardRegistReq(client *network.Client, pkt *protoc
 		return
 	}
 
-	star := h.dataStore.CollectCatalog.RollStar(cardDef.CardGradeType)
-
-	// Generar número de serie global del servidor para la carta
-	var nextSerial int64 = 1
-	if serials, err := h.charRepo.GetCollectionSerialList(); err == nil {
-		nextSerial = serials[int(cardDef.CardID)] + 1
+	// Si la carta ya tiene Star/Serial asignados al abrirse (MobCardOpen), preservarlos al registrarla
+	var star byte
+	var nextSerial int64
+	if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
+		if v, ok := opts[iotCardStar]; ok && v > 0 {
+			star = byte(v)
+		}
+		if v, ok := opts[iotCardSerial]; ok && v > 0 {
+			nextSerial = v
+		}
 	}
-	if err := h.charRepo.SetCollectionSerialCount(int(cardDef.CardID), nextSerial); err != nil {
-		log.Printf("[Zone][Collect] SetCollectionSerialCount err: %v", err)
+	if star == 0 {
+		star = h.dataStore.CollectCatalog.RollStar(cardDef.CardGradeType)
+	}
+	if nextSerial == 0 {
+		nextSerial = 1
+		if serials, err := h.charRepo.GetCollectionSerialList(); err == nil {
+			nextSerial = serials[int(cardDef.CardID)] + 1
+		}
+		if err := h.charRepo.SetCollectionSerialCount(int(cardDef.CardID), nextSerial); err != nil {
+			log.Printf("[Zone][Collect] SetCollectionSerialCount err: %v", err)
+		}
 	}
 
 	if err := h.charRepo.RegisterCollectionCard(player.Char.ID, int(cardDef.CardID), nextSerial, star, srcItem.ItemKey); err != nil {
