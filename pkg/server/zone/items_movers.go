@@ -186,21 +186,22 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 
 		rideCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_ON_CMD)
 		rideCmd.WriteUint16(moverHnd)
-		rideCmd.WriteByte(0) // slot 0 (conductor)
-		rideCmd.WriteByte(0)
+		rideCmd.WriteByte(0)     // slot 0 (conductor)
+		rideCmd.WriteByte(grade) // nGrade
 		_ = client.SendPacket(rideCmd)
 
 		someonePw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_SOMEONE_RIDE_ON_CMD)
 		someonePw.WriteUint16(player.MapObjectID)
 		someonePw.WriteUint16(moverHnd)
 		someonePw.WriteByte(0)
-		someonePw.WriteByte(0)
+		someonePw.WriteByte(grade)
 		player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
+		// PROTO_NC_MOVER_MOVESPEED_CMD (0xCC0D, 6B): nMoverHandle(2) + nWalk(2) + nRun(2)
 		spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
-		spdPw.WriteUint16(player.MapObjectID)
-		spdPw.WriteUint16(runSpd)
+		spdPw.WriteUint16(moverHnd)
 		spdPw.WriteUint16(walkSpd)
+		spdPw.WriteUint16(runSpd)
 		player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
 	} else {
 		// Montura clásica (PROTO_NC_ACT_RIDE_ON_CMD 0x203F + PROTO_NC_ACT_SOMEONERIDE_ON_CMD 0x2040)
@@ -287,11 +288,14 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	someonePw.WriteUint16(player.MapObjectID)
 	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
-	spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
-	spdPw.WriteUint16(player.MapObjectID)
-	spdPw.WriteUint16(player.GetMoveSpeed(false))
-	spdPw.WriteUint16(player.GetMoveSpeed(true))
-	player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+	// Restaurar velocidad del personaje al desmontar (PROTO_NC_ACT_MOVESPEED_CMD o MOVER_MOVESPEED_CMD si el mover sigue vivo)
+	if oldHnd != 0 {
+		spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
+		spdPw.WriteUint16(oldHnd)
+		spdPw.WriteUint16(player.GetMoveSpeed(true))
+		spdPw.WriteUint16(player.GetMoveSpeed(false))
+		player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
+	}
 
 	if oldHnd != 0 {
 		if mv := player.CurrentMap.GetMover(oldHnd); mv != nil {

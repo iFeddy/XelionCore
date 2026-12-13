@@ -1832,10 +1832,11 @@ func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet
 	someonePw.WriteByte(0)
 	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
+	// PROTO_NC_MOVER_MOVESPEED_CMD (0xCC0D, 6B): nMoverHandle(2) + nWalk(2) + nRun(2)
 	spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
-	spdPw.WriteUint16(player.MapObjectID)
-	spdPw.WriteUint16(player.MoverSpeed)
+	spdPw.WriteUint16(moverHnd)
 	spdPw.WriteUint16(walkSpd)
+	spdPw.WriteUint16(player.MoverSpeed)
 	player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
 
 	if h.gameLogDispatcher != nil && player.Char != nil {
