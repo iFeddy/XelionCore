@@ -743,13 +743,13 @@ func (h *Handler) handleCollectCardRegistReq(client *network.Client, pkt *protoc
 		return
 	}
 
-	// Consumir 1 carta del inventario
+	// Consumir 1 carta del inventario:
+	// usp_Collection_setCard ya elimina la fila de tItem cuando se pasa itemKey (Flags <= 1).
 	if srcItem.Flags > 1 {
 		srcItem.Flags--
 		_ = h.charRepo.UpdateItemFlags(srcItem.ItemKey, int(srcItem.Flags))
 		h.sendCellChange(client, 9, int16(invenSlot), srcItem, 0xFFFF)
 	} else {
-		_ = h.charRepo.DeleteItem(srcItem.ItemKey)
 		h.sendCellChange(client, 9, int16(invenSlot), nil, 0xFFFF)
 	}
 
