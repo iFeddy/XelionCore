@@ -996,7 +996,7 @@ func (h *Handler) handleRandomOptionChangeReq(client *network.Client, pkt *proto
 	}
 
 	// 0x00520EC7..0x0052107C: estado/trade/riding/bounds -> 0x3249
-	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil || player.MoverHandle != 0 || int16(itemSlot) >= bagMaxSlots(9) || int16(stuffSlot) >= bagMaxSlots(9) {
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil || player.MoverHandle != 0 || int16(itemSlot) >= playerBagMaxSlots(player, 9) || int16(stuffSlot) >= playerBagMaxSlots(player, 9) {
 		sendAck(errRandomOptBadState, nil)
 		return
 	}

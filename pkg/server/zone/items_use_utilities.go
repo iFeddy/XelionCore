@@ -116,7 +116,7 @@ func (h *Handler) handleMinimonEquipReq(client *network.Client, pkt *protocol.Pa
 		sendEquipAck(0x0282)
 		return
 	}
-	if int16(slotNo) >= bagMaxSlots(9) || (equipSlot != 0x19 && equipSlot != 0x1C) {
+	if int16(slotNo) >= playerBagMaxSlots(player, 9) || (equipSlot != 0x19 && equipSlot != 0x1C) {
 		sendEquipAck(0x0283)
 		return
 	}
@@ -502,7 +502,7 @@ func (h *Handler) handleChatColorChangeReq(client *network.Client, pkt *protocol
 		sendAck(0x3604, 0)
 		return
 	}
-	if int16(slot) >= bagMaxSlots(9) {
+	if int16(slot) >= playerBagMaxSlots(player, 9) {
 		sendAck(0x3603, 0)
 		return
 	}
@@ -585,7 +585,7 @@ func (h *Handler) handleTermExtendReq(client *network.Client, pkt *protocol.Pack
 		_ = client.SendPacket(ack)
 	}
 	// 0x0051EC0E: estado/trade/booth/slot -> 0x361A; mapa -> 0x361C
-	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil || int16(extSlot) >= bagMaxSlots(9) || int16(termSlot) >= bagMaxSlots(9) {
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil || int16(extSlot) >= playerBagMaxSlots(player, 9) || int16(termSlot) >= playerBagMaxSlots(player, 9) {
 		sendAck(0x361A)
 		return
 	}

@@ -336,7 +336,7 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 		return
 	}
 	// 0x00539172..0x00539190: slot >= bagSize -> 0x0384
-	if int16(slot) >= bagMaxSlots(9) {
+	if int16(slot) >= playerBagMaxSlots(player, 9) {
 		sendSellAck(errItemSellBadSlot)
 		return
 	}

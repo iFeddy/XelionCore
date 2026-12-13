@@ -2029,8 +2029,9 @@ func (h *Handler) findFreeInvenSlots(charID int, needed int) ([]int16, bool) {
 			used[it.Storage] = true
 		}
 	}
+	maxSlots := h.charBagMaxSlots(charID, 9)
 	slots := make([]int16, 0, needed)
-	for s := int16(0); s < 96 && len(slots) < needed; s++ {
+	for s := int16(0); s < maxSlots && len(slots) < needed; s++ {
 		if !used[s] {
 			slots = append(slots, s)
 			used[s] = true
@@ -2850,7 +2851,8 @@ func (h *Handler) findFreeInvenSlot(charID int) (int16, bool) {
 			used[it.Storage] = true
 		}
 	}
-	for slot := int16(0); slot < 96; slot++ {
+	maxSlots := h.charBagMaxSlots(charID, 9)
+	for slot := int16(0); slot < maxSlots; slot++ {
 		if !used[slot] {
 			return slot, true
 		}
@@ -3031,6 +3033,29 @@ func bagMaxSlots(box uint8) int16 {
 	}
 }
 
+// playerBagMaxSlots devuelve la capacidad de slots del jugador para `box`,
+// sumando páginas extra de mochila (EffectEnum=2 AddInventory: +24 slots/página, máx 6 páginas = 144).
+func playerBagMaxSlots(player *ZonePlayer, box uint8) int16 {
+	base := bagMaxSlots(box)
+	if player != nil && box == 9 && player.ChargedBonuses.ExtraInvenPages > 0 {
+		ext := base + int16(player.ChargedBonuses.ExtraInvenPages)*24
+		if ext > 144 {
+			ext = 144
+		}
+		return ext
+	}
+	return base
+}
+
+func (h *Handler) charBagMaxSlots(charID int, box uint8) int16 {
+	if h != nil {
+		if p := h.findPlayerByCharID(charID); p != nil {
+			return playerBagMaxSlots(p, box)
+		}
+	}
+	return bagMaxSlots(box)
+}
+
 func isRelocFromBox(box uint8) bool {
 	switch box {
 	case 0, 2, 3, 4, 6, 9, 13, 14, 15, 16, 18:
@@ -3202,7 +3227,7 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 	}
 
 	// Bounds de slot (0x00536BA4..0x00536BDF -> 0x0244)
-	if fromSlot < 0 || fromSlot >= bagMaxSlots(fromBox) || toSlot < 0 || toSlot >= bagMaxSlots(toBox) {
+	if fromSlot < 0 || fromSlot >= playerBagMaxSlots(player, fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
 		sendRelocErr(0x0244)
 		return
 	}
@@ -3389,7 +3414,7 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 	}
 
 	// 0x00539ED0..0x00539F93: slot bounds -> 0x0445
-	if fromSlot < 0 || fromSlot >= bagMaxSlots(fromBox) || toSlot < 0 || toSlot >= bagMaxSlots(toBox) {
+	if fromSlot < 0 || fromSlot >= playerBagMaxSlots(player, fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
 		sendSplitErr(0x0445)
 		return
 	}
@@ -3460,7 +3485,7 @@ func (h *Handler) handleItemEquip(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 	// 0x0052B9B7..0x0052BA18: invenSlot < BagMax -> 0x0283
-	if int16(invenSlot) >= bagMaxSlots(9) {
+	if int16(invenSlot) >= playerBagMaxSlots(player, 9) {
 		sendEquipErr(0x0283)
 		return
 	}
@@ -3519,7 +3544,7 @@ func (h *Handler) handleItemRingEquip(client *network.Client, pkt *protocol.Pack
 		return
 	}
 	// 0x0052C698..0x0052C6ED: bounds & slot anillo -> 0x0283
-	if int16(invenSlot) >= bagMaxSlots(9) || (ringSlot != 0x0F && ringSlot != 0x10) {
+	if int16(invenSlot) >= playerBagMaxSlots(player, 9) || (ringSlot != 0x0F && ringSlot != 0x10) {
 		sendEquipErr(0x0283)
 		return
 	}
@@ -3935,7 +3960,7 @@ func (h *Handler) findFreeInvenSlotsExcluding(charID int, excludeSlot int16, nee
 	if err != nil {
 		return nil, false
 	}
-	maxSlots := bagMaxSlots(9)
+	maxSlots := h.charBagMaxSlots(charID, 9)
 	used := make([]bool, maxSlots)
 	for _, it := range items {
 		if it != nil && it.StorageType == 9 && it.Storage >= 0 && it.Storage < maxSlots {
@@ -4064,7 +4089,7 @@ func (h *Handler) handleItemUnequip(client *network.Client, pkt *protocol.Packet
 		sendUnequipErr(0x02C2)
 		return
 	}
-	if int16(equipSlot) >= bagMaxSlots(8) || int16(invenSlot) >= bagMaxSlots(9) {
+	if int16(equipSlot) >= bagMaxSlots(8) || int16(invenSlot) >= playerBagMaxSlots(player, 9) {
 		sendUnequipErr(0x02C2)
 		return
 	}
@@ -4166,7 +4191,7 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 	// 0x0052A3F4 / 0x0052A37F: cajas válidas {3,8,9,13,14,16}, inválida -> 0x0303
-	if !isDropAllowedBox(box) || slot < 0 || slot >= bagMaxSlots(box) {
+	if !isDropAllowedBox(box) || slot < 0 || slot >= playerBagMaxSlots(player, box) {
 		sendDropErr(0x0303)
 		return
 	}
@@ -4401,7 +4426,7 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 	// 0x0054180C..0x00541899: solo invenType 8 o 9 y bounds -> 0x0702 (sin coerción 0->9)
-	if (invenType != 9 && invenType != 8) || int16(slot) >= bagMaxSlots(invenType) {
+	if (invenType != 9 && invenType != 8) || int16(slot) >= playerBagMaxSlots(player, invenType) {
 		sendUseErr(0x0702, 0xFFFF)
 		return
 	}

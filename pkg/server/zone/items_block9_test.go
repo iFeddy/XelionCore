@@ -131,4 +131,21 @@ func TestBlock9_ChargedEffectGameplayBonusesAndCastingBar(t *testing.T) {
 			t.Errorf("expected deferred HPPotion01 to heal HP above 500, got %d", player.Char.CurHP)
 		}
 	}
+
+	// 5. AddInventory01_2 (enum=2): expande Box 9 de 96 a 120 slots (playerBagMaxSlots + findFreeInvenSlots)
+	if info, ok := h.itemStore.GetItemInfoByName("AddInventory01_2"); ok && info != nil {
+		it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 5, ItemID: info.ID, Flags: 1}
+		_ = h.charRepo.CreateItem(it)
+		req := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_REQ)
+		req.WriteByte(5)
+		req.WriteByte(9)
+		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
+
+		if got := playerBagMaxSlots(player, 9); got != 120 {
+			t.Errorf("expected playerBagMaxSlots(9) == 120 after AddInventory01_2, got %d", got)
+		}
+		if slots, ok := h.findFreeInvenSlots(player.Char.ID, 100); !ok || len(slots) != 100 {
+			t.Errorf("expected findFreeInvenSlots(100) to succeed with expanded bag, ok=%v len=%d", ok, len(slots))
+		}
+	}
 }
