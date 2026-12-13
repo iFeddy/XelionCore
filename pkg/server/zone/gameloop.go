@@ -355,6 +355,11 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
+		// Desmontar automáticamente si el jugador muere
+		if p.State == 3 && (p.MoverHandle != 0 || p.ActiveRideItemID != 0) && gl.zMap.handler != nil {
+			gl.zMap.handler.dismountPlayerMover(p.Client, p)
+		}
+
 		// Completar o cancelar ítems en casteo diferido (CastingTime > 0)
 		if gl.zMap.handler != nil && p.PendingItemUse != nil {
 			gl.zMap.handler.tickPendingItemUse(p, now)
@@ -607,6 +612,8 @@ func (gl *MapGameLoop) tick30s() {
 			}
 			// Expiración automática en vivo de ítems temporales en Box 8 y Box 9
 			gl.zMap.handler.tickExpiredInventoryItems(p, now)
+			// Drenaje periódico de Hungry en Movers activos (respeta JewelCarrot)
+			gl.zMap.handler.tickMoverHungryDrain(p)
 			// Auto-guardado periódico CHARSAVE (Zone.exe ws_save2DB 0x00455A10: cada 0x258=600 ticks = 60s)
 			if p.Char != nil && gl.zMap.handler.charRepo != nil {
 				if p.LastSaveAt.IsZero() {

@@ -2484,6 +2484,10 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 	if !allowed {
 		return false
 	}
+	// Desmontar automáticamente al cambiar de mapa
+	if player.State == 6 || player.MoverHandle != 0 || player.ActiveRideItemID != 0 {
+		h.dismountPlayerMover(player.Client, player)
+	}
 	h.resetPlayerNPCState(player)
 
 	var targetZoneNo uint16 = 1

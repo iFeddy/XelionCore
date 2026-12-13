@@ -350,3 +350,106 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 	}
 	return newHungry, true
 }
+
+// MoverAbilityBonus modela los bonos pasivos de MoverAbility.shn por (MoverIDX, MoverLv).
+type MoverAbilityBonus struct {
+	HP    uint32
+	WCMin uint32
+	WCMax uint32
+	MAMin uint32
+	MAMax uint32
+	AC    uint16
+	MR    uint16
+	TH    uint16
+	TB    uint16
+}
+
+// lookupMoverAbility consulta MoverAbility.shn por (MoverIDX, MoverLv).
+func (h *Handler) lookupMoverAbility(moverIDX string, moverLv uint8) (MoverAbilityBonus, bool) {
+	var out MoverAbilityBonus
+	if h == nil || moverIDX == "" {
+		return out, false
+	}
+	tbl := h.getSHN("MoverAbility")
+	if tbl == nil {
+		return out, false
+	}
+	for i := range tbl.Rows {
+		r := &tbl.Rows[i]
+		if strings.EqualFold(strings.TrimSpace(r.GetString("MoverIDX")), moverIDX) && r.GetByte("MoverLv") == moverLv {
+			return MoverAbilityBonus{
+				HP:    r.GetUint32("HP"),
+				WCMin: r.GetUint32("WCMin"),
+				WCMax: r.GetUint32("WCMax"),
+				MAMin: r.GetUint32("MAMin"),
+				MAMax: r.GetUint32("MAMax"),
+				AC:    r.GetUint16("AC"),
+				MR:    r.GetUint16("MR"),
+				TH:    r.GetUint16("TH"),
+				TB:    r.GetUint16("TB"),
+			}, true
+		}
+	}
+	return out, false
+}
+
+// syncMoverPosition actualiza la posición del ZoneMoverBrief y de los pasajeros multi-plaza cuando el conductor se mueve.
+func (h *Handler) syncMoverPosition(driver *ZonePlayer, x, y int) {
+	if driver == nil || driver.CurrentMap == nil || driver.MoverHandle == 0 || driver.MoverSlot != 0 {
+		return
+	}
+	mv := driver.CurrentMap.GetMover(driver.MoverHandle)
+	if mv == nil {
+		return
+	}
+	mv.X = int32(x)
+	mv.Y = int32(y)
+	for s := 1; s < len(mv.SlotHandle); s++ {
+		passObjID := mv.SlotHandle[s]
+		if passObjID == 0 {
+			continue
+		}
+		for _, p := range driver.CurrentMap.GetPlayers() {
+			if p != nil && p.MapObjectID == passObjID && p.Char != nil {
+				p.Char.XPos = x
+				p.Char.YPos = y
+				break
+			}
+		}
+	}
+}
+
+// tickMoverHungryDrain drena periódicamente la estamina (Hungry) del Mover mientras está montado.
+// Respeta JewelCarrot (ChargedBonuses.MoverNoHungryDrain) y desmonta automáticamente si Hungry llega a 0.
+func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	if player.State != 6 || player.ActiveMoverItemKey <= 0 || player.ChargedBonuses.MoverNoHungryDrain {
+		return
+	}
+	mvIt := h.findItemAt(player.Char.ID, 9, player.ActiveMoverSlot)
+	if mvIt == nil {
+		return
+	}
+	opts, _ := h.charRepo.GetItemOptions(mvIt.ItemKey)
+	curHungry := uint16(10000)
+	if v, ok := opts[iotPetHungry]; ok && v >= 0 {
+		curHungry = uint16(v)
+	}
+	if curHungry <= 100 {
+		curHungry = 0
+	} else {
+		curHungry -= 100
+	}
+	_ = h.charRepo.SetItemOption(mvIt.ItemKey, iotPetHungry, int64(curHungry))
+	if player.Client != nil {
+		h.sendCellChangeFull(player.Client, 9, mvIt.Storage, mvIt, 0xFFFF)
+		hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+		hungryPkt.WriteUint16(curHungry)
+		_ = player.Client.SendPacket(hungryPkt)
+	}
+	if curHungry == 0 {
+		h.dismountPlayerMover(player.Client, player)
+	}
+}

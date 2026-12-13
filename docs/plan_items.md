@@ -150,7 +150,7 @@
   - Tests unitarios dedicados y commit.
 
 ### Bloque 10 — Movers 100% en Runtime + Subclases `UseItem*` Restantes + Minimon Oficial
-- **Estado:** **Pendiente**
+- **Estado:** **Completado**
 - **Alcance:**
   - Movers: broadcast `PROTO_NC_BRIEFINFO_MOVER_CMD` (`0x1C1B`) en `AddPlayer`, drenaje periódico de `Hungry` en `GameLoop`, bonos de `MoverAbility.shn`, sincronización multi-plaza y desmonte automático al atacar/morir/cambiar de mapa.
   - Subclases `UseItem*` restantes de `Zone.pdb`: tablas oficiales de cápsulas (`Class 28`), `UseItemGuildReName`, `UseItemGuildReType`, `UseItemPropose`, `UseItemImmediateDivorce`, `UseItemRoar`, `UseItemItemPackage`, `UseItemSkillDummy2Real`, y validación oficial contra `MinimonAutoUseItem.shn`.

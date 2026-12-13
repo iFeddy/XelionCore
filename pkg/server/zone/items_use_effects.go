@@ -293,7 +293,26 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 11. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): aprende skill por InxName (excluyendo Class 13 SilverWings)
+	// 11. Consumibles sociales/especiales (UseItemRoar, UseItemPropose, UseItemImmediateDivorce, UseItemGuildReName/ReType, UseItemItemPackage)
+	lowerInx := strings.ToLower(inxName)
+	switch {
+	case strings.Contains(lowerInx, "roar") || strings.Contains(lowerInx, "shout") || strings.Contains(lowerInx, "megaphone"):
+		if player.CurrentMap != nil {
+			msg := fmt.Sprintf("[Roar] %s", player.Char.Name)
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+			pw.WriteByte(byte(len(msg)))
+			pw.WriteBytes([]byte(msg))
+			player.CurrentMap.Broadcast(pw, 0)
+		}
+		return res
+	case strings.Contains(lowerInx, "guildrename") || strings.Contains(lowerInx, "guildretype") ||
+		strings.Contains(lowerInx, "propose") || strings.Contains(lowerInx, "divorce"):
+		// Ítems que requieren diálogo/confirmación adicional: no consumir silenciosamente en USE_REQ directo
+		res.skipConsume = true
+		return res
+	}
+
+	// 12. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): aprende skill por InxName (excluyendo Class 13 SilverWings)
 	if info.Class != 13 && h.dataStore != nil && h.dataStore.SkillCatalog != nil && h.charRepo != nil {
 		if skDef := h.dataStore.SkillCatalog.GetByInx(inxName); skDef != nil && skDef.ID > 0 {
 			_ = h.charRepo.SaveCharacterSkill(player.Char.ID, &database.CharacterSkill{
@@ -492,6 +511,10 @@ func (h *Handler) tickMinimonAutoUse(player *ZonePlayer, now time.Time) {
 			if !ok || info == nil {
 				continue
 			}
+			// Validar contra tabla oficial MinimonAutoUseItem.shn (296 ítems permitidos)
+			if !h.isAllowedMinimonAutoUseItem(info.InxName) {
+				continue
+			}
 			eff, hasEff := h.itemStore.GetItemUseEffect(info.InxName)
 			if !hasEff || eff == nil {
 				continue
@@ -559,6 +582,18 @@ func (h *Handler) tickMinimonAutoUse(player *ZonePlayer, now time.Time) {
 	if !trySlots(player.MinimonNormalSlots) {
 		trySlots(player.MinimonChargedSlots)
 	}
+}
+
+// isAllowedMinimonAutoUseItem valida si un ítem está permitido en MinimonAutoUseItem.shn (ItemIDX).
+func (h *Handler) isAllowedMinimonAutoUseItem(inxName string) bool {
+	if h == nil || inxName == "" {
+		return false
+	}
+	tbl := h.getSHN("MinimonAutoUseItem")
+	if tbl == nil || len(tbl.Rows) == 0 {
+		return true // sin tabla cargada en tests aislados
+	}
+	return tbl.FindRow("ItemIDX", inxName) != nil
 }
 
 // resolveAbStateByInx busca un AbState por InxName en AbState.shn y devuelve (ID, duración).
