@@ -3,6 +3,7 @@ package zone
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"math/rand"
 	"sync"
 	"time"
@@ -572,28 +573,36 @@ func (h *Handler) handleGambleCoinVipCardUIOpenReq(client *network.Client, pkt *
 // handleGambleCoinBuyReq maneja PROTO_NC_GAMBLE_COIN_BUY_REQ (0xBC0F).
 func (h *Handler) handleGambleCoinBuyReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player.Char == nil || pkt.Reader.Remaining() < 8 {
+	if !ok || player == nil || player.Char == nil || pkt.Reader.Remaining() < 8 {
 		return
 	}
 	coins, _ := pkt.Reader.ReadUint64()
-	costCen := int64(coins * 100) // 1 Coin = 100 Copper
 
 	var errCode uint16
-	if coins == 0 {
-		errCode = 0x280c // Zone.exe sp_NC_GAMBLE_COIN_BUY_REQ: range/0
-	} else if player.Char.TCharacterState.Money < costCen {
-		errCode = 0x280d // insufficient money
+	const maxBuyCoins = uint64(math.MaxInt64) / 100
+	player.moneyMu.Lock()
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		errCode = 0x280c
+	} else if coins == 0 || coins > maxBuyCoins || player.CasinoCoins > math.MaxUint64-coins {
+		errCode = 0x280c // Zone.exe sp_NC_GAMBLE_COIN_BUY_REQ: range/0/overflow
 	} else {
-		player.Char.TCharacterState.Money -= costCen
-		player.CasinoCoins += coins
-		if h.charRepo != nil {
-			_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
-			_ = h.charRepo.AddGambleCoin(player.Char.ID, 0, int64(coins))
-		}
-		if h.gameLogDispatcher != nil {
-			_ = h.gameLogDispatcher.EnqueueTypeI(3, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(coins), int(costCen))
+		costCen := int64(coins * 100) // 1 Coin = 100 Copper (seguro: coins <= MaxInt64/100)
+		if player.Char.TCharacterState.Money < 0 || player.Char.TCharacterState.Money < costCen {
+			errCode = 0x280d // insufficient money
+		} else {
+			player.Char.TCharacterState.Money -= costCen
+			player.CasinoCoins += coins
+			if h.charRepo != nil {
+				_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
+				_ = h.charRepo.AddGambleCoin(player.Char.ID, 0, int64(coins))
+			}
+			if h.gameLogDispatcher != nil {
+				_ = h.gameLogDispatcher.EnqueueTypeI(3, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(coins), int(costCen))
+			}
 		}
 	}
+	curCoins := player.CasinoCoins
+	player.moneyMu.Unlock()
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_BUY_ACK)
 	ack.WriteUint16(errCode)
@@ -601,7 +610,7 @@ func (h *Handler) handleGambleCoinBuyReq(client *network.Client, pkt *protocol.P
 
 	if errCode == 0 {
 		cCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_CHANGE_CMD)
-		cCmd.WriteUint64(player.CasinoCoins)
+		cCmd.WriteUint64(curCoins)
 		_ = client.SendPacket(cCmd)
 	}
 }
@@ -609,28 +618,38 @@ func (h *Handler) handleGambleCoinBuyReq(client *network.Client, pkt *protocol.P
 // handleGambleCoinSellReq maneja PROTO_NC_GAMBLE_COIN_SELL_REQ (0xBC13).
 func (h *Handler) handleGambleCoinSellReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player.Char == nil || pkt.Reader.Remaining() < 8 {
+	if !ok || player == nil || player.Char == nil || pkt.Reader.Remaining() < 8 {
 		return
 	}
 	coins, _ := pkt.Reader.ReadUint64()
-	gainCen := int64(coins * 100)
 
 	var errCode uint16
-	if coins == 0 {
-		errCode = 0x2814 // Zone.exe sp_NC_GAMBLE_COIN_SELL_REQ: range/0
+	const maxSellCoins = uint64(math.MaxInt64) / 100
+	player.moneyMu.Lock()
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		errCode = 0x2814
+	} else if coins == 0 || coins > maxSellCoins {
+		errCode = 0x2814 // Zone.exe sp_NC_GAMBLE_COIN_SELL_REQ: range/0/overflow
 	} else if player.CasinoCoins < coins {
 		errCode = 0x2813 // insufficient coins
 	} else {
-		player.CasinoCoins -= coins
-		player.Char.TCharacterState.Money += gainCen
-		if h.charRepo != nil {
-			_ = h.charRepo.SubGambleCoin(player.Char.ID, int64(coins))
-			_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
-		}
-		if h.gameLogDispatcher != nil {
-			_ = h.gameLogDispatcher.EnqueueTypeI(4, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(coins), int(gainCen))
+		gainCen := int64(coins * 100) // seguro: coins <= MaxInt64/100
+		if player.Char.TCharacterState.Money < 0 || player.Char.TCharacterState.Money > math.MaxInt64-gainCen {
+			errCode = 0x2814
+		} else {
+			player.CasinoCoins -= coins
+			player.Char.TCharacterState.Money += gainCen
+			if h.charRepo != nil {
+				_ = h.charRepo.SubGambleCoin(player.Char.ID, int64(coins))
+				_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
+			}
+			if h.gameLogDispatcher != nil {
+				_ = h.gameLogDispatcher.EnqueueTypeI(4, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(coins), int(gainCen))
+			}
 		}
 	}
+	curCoins := player.CasinoCoins
+	player.moneyMu.Unlock()
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_SELL_ACK)
 	ack.WriteUint16(errCode)
@@ -638,7 +657,7 @@ func (h *Handler) handleGambleCoinSellReq(client *network.Client, pkt *protocol.
 
 	if errCode == 0 {
 		cCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_CHANGE_CMD)
-		cCmd.WriteUint64(player.CasinoCoins)
+		cCmd.WriteUint64(curCoins)
 		_ = client.SendPacket(cCmd)
 	}
 }

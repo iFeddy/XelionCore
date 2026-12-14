@@ -640,6 +640,8 @@ func (h *Handler) handleItemDepositReq(client *network.Client, pkt *protocol.Pac
 		sendShortErr(errItemStorageState)
 		return
 	}
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
 	// 0x00533EA3..0x00533EB5: depósito debe estar abierto -> 0x0F82
 	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		sendShortErr(errItemStorageFail)
@@ -703,6 +705,8 @@ func (h *Handler) handleItemWithdrawReq(client *network.Client, pkt *protocol.Pa
 		sendShortErr(errItemStorageState)
 		return
 	}
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
 	// 0x00534393..0x005343A1: depósito debe estar abierto -> 0x0F82
 	if !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
 		sendShortErr(errItemStorageFail)

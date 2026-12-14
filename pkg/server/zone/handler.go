@@ -4921,6 +4921,14 @@ func (h *Handler) handleSoulStoneHPBuy(client *network.Client, pkt *protocol.Pac
 	if err != nil || buyNum == 0 {
 		return
 	}
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_BUYFAIL_ACK)
+		fail.WriteUint16(0x0743)
+		_ = client.SendPacket(fail)
+		return
+	}
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
 
 	maxStone := int(player.MaxStonesHP)
 	if player.LevelParam.MAXSoulHP > 0 {
@@ -4981,6 +4989,14 @@ func (h *Handler) handleSoulStoneSPBuy(client *network.Client, pkt *protocol.Pac
 	if err != nil || buyNum == 0 {
 		return
 	}
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_BUYFAIL_ACK)
+		fail.WriteUint16(0x0743)
+		_ = client.SendPacket(fail)
+		return
+	}
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
 
 	maxStone := int(player.MaxStonesSP)
 	if player.LevelParam.MAXSoulSP > 0 {

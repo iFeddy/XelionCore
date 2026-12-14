@@ -205,3 +205,31 @@ func TestSecurity_GuildStorageConcurrentWithdrawBounded(t *testing.T) {
 		t.Fatalf("concurrent guild withdraw duped money! got %d, want 10000", p1.Char.TCharacterState.Money)
 	}
 }
+
+func TestSecurity_CasinoCoinOverflowRejected(t *testing.T) {
+	h, _, p, conn := setupItemBlockTestEnv(t)
+	p.Char.TCharacterState.Money = 1000
+	p.CasinoCoins = 0
+
+	// 1e17 * 100 desbordaría int64 a negativo; debe rechazarse con 0x280c sin tocar oro ni coins
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_BUY_REQ)
+	pw.WriteUint64(100000000000000000)
+	h.handleGambleCoinBuyReq(p.Client, protocol.NewPacket(pw.Data()))
+
+	if code := lastErrU16(t, conn, protocol.PROTO_NC_GAMBLE_COIN_BUY_ACK); code != 0x280c {
+		t.Fatalf("casino overflow buy err = 0x%04X, want 0x280C", code)
+	}
+	if p.Char.TCharacterState.Money != 1000 || p.CasinoCoins != 0 {
+		t.Fatalf("casino overflow mutated state: money=%d coins=%d", p.Char.TCharacterState.Money, p.CasinoCoins)
+	}
+	clearCapture(conn)
+
+	// También debe rechazar venta con overflow
+	pwSell := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_SELL_REQ)
+	pwSell.WriteUint64(100000000000000000)
+	h.handleGambleCoinSellReq(p.Client, protocol.NewPacket(pwSell.Data()))
+	if code := lastErrU16(t, conn, protocol.PROTO_NC_GAMBLE_COIN_SELL_ACK); code != 0x2814 {
+		t.Fatalf("casino overflow sell err = 0x%04X, want 0x2814", code)
+	}
+}
+
