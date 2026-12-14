@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Clock, Gift } from 'lucide-vue-next'
+import { Clock } from 'lucide-vue-next'
 import type { DayReward } from './types'
 import RewardBurst from './RewardBurst.vue'
+import GameItemIcon from '../../shared/components/GameItemIcon.vue'
 
 const props = defineProps<{
   item: DayReward
@@ -11,6 +12,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   claim: [item: DayReward]
+  hoverStart: [item: DayReward, ev: MouseEvent]
+  hoverMove: [ev: MouseEvent]
+  hoverEnd: []
 }>()
 
 const isWeeklyBonus = computed(() => props.item.day % 7 === 0)
@@ -55,22 +59,24 @@ function handleClick() {
 <template>
   <button
     type="button"
-    :title="item.reward"
     @click="handleClick"
+    @mouseenter="emit('hoverStart', item, $event)"
+    @mousemove="emit('hoverMove', $event)"
+    @mouseleave="emit('hoverEnd')"
     class="relative aspect-square rounded-lg p-1.5 flex flex-col items-center justify-between transition-colors"
     :class="[bursting ? 'z-30' : '', slotClasses]"
   >
     <RewardBurst v-if="bursting" />
 
     <div class="flex-1 w-full flex items-center justify-center relative">
-      <img
-        v-if="item.icon"
-        :src="item.icon"
+      <GameItemIcon
+        :item="item.asset"
+        :icon-url="item.icon"
         :alt="item.reward"
-        class="w-7 h-7 object-contain"
-        :class="!item.claimed && !item.claimable && !item.todayPending ? 'opacity-45' : ''"
+        :size="28"
+        :dimmed="!item.claimed && !item.claimable && !item.todayPending"
+        :fallback-class="iconColorClass"
       />
-      <Gift v-else :size="22" :stroke-width="1.8" :class="iconColorClass" />
 
       <span
         v-if="item.quantity > 1"

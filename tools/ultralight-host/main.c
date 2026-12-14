@@ -19,6 +19,7 @@
 #include <Ultralight/CAPI.h>
 
 #include "../client-patch/patch_ultralight_ipc.h"
+#include "game_assets.h"
 
 typedef struct HostState {
     DWORD        gamePid;
@@ -342,6 +343,71 @@ static JSValueRef JSBridge_SetKeyboardFocus(JSContextRef ctx, JSObjectRef functi
     return JSValueMakeUndefined(ctx);
 }
 
+static JSValueRef JSReturnGameAssetJson(JSContextRef ctx, const char* virtualPath) {
+    size_t sz = 0;
+    uint8_t* raw = GameAssets_Open(virtualPath, strlen(virtualPath), &sz);
+    if (!raw || sz == 0) {
+        free(raw);
+        return JSValueMakeNull(ctx);
+    }
+    char* nulTerm = (char*)malloc(sz + 1);
+    if (!nulTerm) {
+        free(raw);
+        return JSValueMakeNull(ctx);
+    }
+    memcpy(nulTerm, raw, sz);
+    nulTerm[sz] = '\0';
+    free(raw);
+
+    JSStringRef jstr = JSStringCreateWithUTF8CString(nulTerm);
+    free(nulTerm);
+    JSValueRef val = JSValueMakeFromJSONString(ctx, jstr);
+    JSStringRelease(jstr);
+    return val ? val : JSValueMakeNull(ctx);
+}
+
+static JSValueRef JSBridge_GetItemByInx(JSContextRef ctx, JSObjectRef function,
+                                        JSObjectRef thisObject, size_t argumentCount,
+                                        const JSValueRef arguments[], JSValueRef* exception) {
+    (void)function;
+    (void)thisObject;
+    (void)exception;
+    if (argumentCount < 1) return JSValueMakeNull(ctx);
+    JSStringRef s = JSValueToStringCopy(ctx, arguments[0], NULL);
+    if (!s) return JSValueMakeNull(ctx);
+    char inx[64];
+    JSStringGetUTF8CString(s, inx, sizeof(inx));
+    JSStringRelease(s);
+    char vpath[128];
+    snprintf(vpath, sizeof(vpath), "game-asset/item/inx/%s.json", inx);
+    return JSReturnGameAssetJson(ctx, vpath);
+}
+
+static JSValueRef JSBridge_GetItemById(JSContextRef ctx, JSObjectRef function,
+                                       JSObjectRef thisObject, size_t argumentCount,
+                                       const JSValueRef arguments[], JSValueRef* exception) {
+    (void)function;
+    (void)thisObject;
+    (void)exception;
+    if (argumentCount < 1) return JSValueMakeNull(ctx);
+    double num = JSValueToNumber(ctx, arguments[0], NULL);
+    if (num <= 0 || num > 65535) return JSValueMakeNull(ctx);
+    char vpath[64];
+    snprintf(vpath, sizeof(vpath), "game-asset/item/id/%u.json", (unsigned)num);
+    return JSReturnGameAssetJson(ctx, vpath);
+}
+
+static JSValueRef JSBridge_GetAttendanceMilestones(JSContextRef ctx, JSObjectRef function,
+                                                   JSObjectRef thisObject, size_t argumentCount,
+                                                   const JSValueRef arguments[], JSValueRef* exception) {
+    (void)function;
+    (void)thisObject;
+    (void)argumentCount;
+    (void)arguments;
+    (void)exception;
+    return JSReturnGameAssetJson(ctx, "game-asset/attendance-milestones.json");
+}
+
 static void RegisterXelionJSBridge(ULView view) {
     JSContextRef ctx = ulViewLockJSContext(view);
     if (ctx == NULL) return;
@@ -367,6 +433,21 @@ static void RegisterXelionJSBridge(ULView view) {
     JSObjectRef focusFn = JSObjectMakeFunctionWithCallback(ctx, focusName, JSBridge_SetKeyboardFocus);
     JSObjectSetProperty(ctx, xelionObj, focusName, focusFn, kJSPropertyAttributeNone, NULL);
     JSStringRelease(focusName);
+
+    JSStringRef getInxName = JSStringCreateWithUTF8CString("getItemByInx");
+    JSObjectRef getInxFn = JSObjectMakeFunctionWithCallback(ctx, getInxName, JSBridge_GetItemByInx);
+    JSObjectSetProperty(ctx, xelionObj, getInxName, getInxFn, kJSPropertyAttributeNone, NULL);
+    JSStringRelease(getInxName);
+
+    JSStringRef getIdName = JSStringCreateWithUTF8CString("getItemById");
+    JSObjectRef getIdFn = JSObjectMakeFunctionWithCallback(ctx, getIdName, JSBridge_GetItemById);
+    JSObjectSetProperty(ctx, xelionObj, getIdName, getIdFn, kJSPropertyAttributeNone, NULL);
+    JSStringRelease(getIdName);
+
+    JSStringRef getMsName = JSStringCreateWithUTF8CString("getAttendanceMilestones");
+    JSObjectRef getMsFn = JSObjectMakeFunctionWithCallback(ctx, getMsName, JSBridge_GetAttendanceMilestones);
+    JSObjectSetProperty(ctx, xelionObj, getMsName, getMsFn, kJSPropertyAttributeNone, NULL);
+    JSStringRelease(getMsName);
 
     JSStringRelease(xelionKey);
     ulViewUnlockJSContext(view);
@@ -776,6 +857,11 @@ static bool ResolveRescorePath(ULString ulPath, char* out, size_t outCap) {
 }
 
 static bool PlatformFS_FileExists(ULString path) {
+    const char* rel = ulStringGetData(path);
+    size_t relLen = ulStringGetLength(path);
+    if (GameAssets_IsVirtualPath(rel, relLen)) {
+        return GameAssets_Exists(rel, relLen);
+    }
     char full[MAX_PATH * 2];
     if (!ResolveRescorePath(path, full, sizeof(full))) return false;
     DWORD attr = GetFileAttributesA(full);
@@ -795,6 +881,9 @@ static bool StrEndsWithI(const char* s, size_t len, const char* suffix) {
 static ULString PlatformFS_GetMimeType(ULString path) {
     const char* s = ulStringGetData(path);
     size_t len = ulStringGetLength(path);
+    if (GameAssets_IsVirtualPath(s, len)) {
+        return ulCreateString(GameAssets_GetMimeType(s, len));
+    }
     if (s && len > 0) {
         if (StrEndsWithI(s, len, ".html") || StrEndsWithI(s, len, ".htm")) return ulCreateString("text/html");
         if (StrEndsWithI(s, len, ".js") || StrEndsWithI(s, len, ".mjs"))   return ulCreateString("application/javascript");
@@ -819,6 +908,15 @@ static ULString PlatformFS_GetCharset(ULString path) {
 }
 
 static ULBuffer PlatformFS_OpenFile(ULString path) {
+    const char* rel = ulStringGetData(path);
+    size_t relLen = ulStringGetLength(path);
+    if (GameAssets_IsVirtualPath(rel, relLen)) {
+        size_t sz = 0;
+        uint8_t* data = GameAssets_Open(rel, relLen, &sz);
+        if (!data) return NULL;
+        return ulCreateBuffer(data, sz, NULL, FreeUlBuffer);
+    }
+
     char full[MAX_PATH * 2];
     if (!ResolveRescorePath(path, full, sizeof(full))) return NULL;
 
@@ -936,6 +1034,7 @@ static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
 static void InitUltralightPlatform(void) {
     InitializeCriticalSection(&g_logLock);
     InitializeCriticalSection(&g_fontLock);
+    GameAssets_Init(g_host.rescoreDir);
 
     char logPath[MAX_PATH];
     snprintf(logPath, sizeof(logPath), "%s\\ultralight.log", g_host.rescoreDir);

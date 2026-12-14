@@ -3,6 +3,9 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Award, Check, Clock } from 'lucide-vue-next'
 import { xelion } from '../../core/bridge/xelion'
 import rewardConfig from '../../../../../data/World/Attendance/AttendanceReward.json'
+import { getAttendanceMilestones, getGameItemByInx, type GameItemAsset } from '../../shared/gameAssets'
+import GameItemIcon from '../../shared/components/GameItemIcon.vue'
+import GameItemTooltip, { type DeliveryStatus } from '../../shared/components/GameItemTooltip.vue'
 import type { DayReward, MilestoneReward } from './types'
 import AttendanceDaySlot from './AttendanceDaySlot.vue'
 import RewardBurst from './RewardBurst.vue'
@@ -28,6 +31,70 @@ const burstKey = ref<number | null>(null)
 let burstTimer: ReturnType<typeof setTimeout> | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
 let lastClickedRewardId = 0
+
+interface ActiveTooltip {
+  x: number
+  y: number
+  item: GameItemAsset | null
+  fallbackName: string
+  quantity: number
+  status: DeliveryStatus
+  requirement?: string
+}
+
+const tooltip = ref<ActiveTooltip | null>(null)
+const milestoneAssets = ref<Record<number, GameItemAsset>>({})
+
+function dayDeliveryStatus(d: DayReward): DeliveryStatus {
+  if (d.claimed) return 'claimed'
+  if (d.claimable) return 'claimable'
+  if (d.todayPending) return 'pending'
+  if (d.missed) return 'missed'
+  return 'locked'
+}
+
+function milestoneDeliveryStatus(m: MilestoneReward): DeliveryStatus {
+  if (m.claimed) return 'claimed'
+  if (m.claimable) return 'claimable'
+  return 'locked'
+}
+
+function onDayHoverStart(item: DayReward, ev: MouseEvent) {
+  tooltip.value = {
+    x: ev.clientX,
+    y: ev.clientY,
+    item: item.asset ?? null,
+    fallbackName: item.reward,
+    quantity: item.quantity,
+    status: dayDeliveryStatus(item),
+    requirement: item.label,
+  }
+}
+
+function onMilestoneHoverStart(m: MilestoneReward, ev: MouseEvent) {
+  tooltip.value = {
+    x: ev.clientX,
+    y: ev.clientY,
+    item: m.asset ?? null,
+    fallbackName: m.label,
+    quantity: m.quantity,
+    status: milestoneDeliveryStatus(m),
+    requirement: m.requirement,
+  }
+}
+
+function onTooltipMove(ev: MouseEvent) {
+  if (!tooltip.value) return
+  tooltip.value = {
+    ...tooltip.value,
+    x: ev.clientX,
+    y: ev.clientY,
+  }
+}
+
+function onTooltipEnd() {
+  tooltip.value = null
+}
 
 function triggerBurst(key: number) {
   if (burstTimer) clearTimeout(burstTimer)
@@ -64,6 +131,8 @@ const days = computed<DayReward[]>(() => {
   return Array.from({ length: 28 }, (_, idx) => {
     const day = idx + 1
     const cfg = rewardConfig.daily.find((d) => d.day === day)
+    const itemInx = cfg?.itemInx ?? ''
+    const asset = getGameItemByInx(itemInx)
     const earned = earnedSet.value.has(day)
     const claimed = claimedSet.value.has(day)
     const claimable = earned && !claimed
@@ -73,10 +142,12 @@ const days = computed<DayReward[]>(() => {
     return {
       day,
       rewardId: day,
+      itemInx,
       label: `Día ${day}`,
-      reward: cfg?.label ?? `Recompensa Día ${day}`,
+      reward: asset?.name || cfg?.label || `Recompensa Día ${day}`,
       quantity: cfg?.quantity ?? 1,
-      icon: cfg?.icon || undefined,
+      icon: cfg?.icon || asset?.iconUrl || undefined,
+      asset,
       earned,
       claimed,
       claimable,
@@ -99,13 +170,16 @@ const milestones = computed<MilestoneReward[]>(() => {
 
   return defs.map((def) => {
     const cfg = rewardConfig.milestones.find((m) => m.rewardId === def.rewardId)
+    const asset = milestoneAssets.value[def.rewardId] ?? null
     const isClaimed = claimed.has(def.rewardId)
     const isUnlocked = def.check()
     return {
       rewardId: def.rewardId,
-      label: cfg?.label ?? def.requirement,
+      label: cfg?.label ?? asset?.name ?? def.requirement,
       requirement: def.requirement,
-      icon: cfg?.icon || undefined,
+      quantity: 1,
+      icon: cfg?.icon || asset?.iconUrl || undefined,
+      asset,
       unlocked: isUnlocked,
       claimed: isClaimed,
       claimable: isUnlocked && !isClaimed,
@@ -152,6 +226,8 @@ let offClaim: (() => void) | null = null
 let offSync: (() => void) | null = null
 
 onMounted(() => {
+  milestoneAssets.value = getAttendanceMilestones()
+
   offSync = xelion.on<SyncPayload>('attendance:sync', (data) => {
     applySync(data)
   })
@@ -177,6 +253,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  tooltip.value = null
   offSync?.()
   offClaim?.()
   if (burstTimer) clearTimeout(burstTimer)
@@ -218,6 +295,9 @@ onUnmounted(() => {
         :item="d"
         :bursting="burstKey === d.rewardId"
         @claim="onClaimDay"
+        @hover-start="onDayHoverStart"
+        @hover-move="onTooltipMove"
+        @hover-end="onTooltipEnd"
       />
     </div>
 
@@ -231,8 +311,10 @@ onUnmounted(() => {
           v-for="m in milestones"
           :key="m.rewardId"
           type="button"
-          :title="m.requirement"
           @click="onClaimMilestone(m)"
+          @mouseenter="onMilestoneHoverStart(m, $event)"
+          @mousemove="onTooltipMove"
+          @mouseleave="onTooltipEnd"
           class="relative rounded-lg px-2 py-1.5 flex items-center gap-2 text-left transition-colors"
           :class="[
             burstKey === m.rewardId ? 'z-30' : '',
@@ -244,11 +326,21 @@ onUnmounted(() => {
           ]"
         >
           <RewardBurst v-if="burstKey === m.rewardId" />
-          <Award
-            :size="18"
-            :stroke-width="2"
-            :class="m.claimed ? 'text-[#f3d47a]' : m.claimable ? 'text-[#ffe45e]' : 'text-neutral-400'"
-          />
+          <GameItemIcon
+            :item="m.asset"
+            :icon-url="m.icon"
+            :alt="m.label"
+            :size="24"
+            :dimmed="!m.claimed && !m.claimable"
+          >
+            <template #fallback>
+              <Award
+                :size="18"
+                :stroke-width="2"
+                :class="m.claimed ? 'text-[#f3d47a]' : m.claimable ? 'text-[#ffe45e]' : 'text-neutral-400'"
+              />
+            </template>
+          </GameItemIcon>
           <div class="min-w-0 flex-1">
             <div class="text-[10px] font-bold text-white truncate leading-tight [text-shadow:0_1px_1px_#000]">
               {{ m.label }}
@@ -273,5 +365,16 @@ onUnmounted(() => {
         Días completados este mes: {{ earnedCount }} / 28
       </div>
     </div>
+
+    <GameItemTooltip
+      :visible="tooltip !== null"
+      :x="tooltip?.x ?? 0"
+      :y="tooltip?.y ?? 0"
+      :item="tooltip?.item"
+      :fallback-name="tooltip?.fallbackName"
+      :quantity="tooltip?.quantity"
+      :status="tooltip?.status"
+      :requirement="tooltip?.requirement"
+    />
   </div>
 </template>

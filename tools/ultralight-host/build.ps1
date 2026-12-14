@@ -13,6 +13,7 @@ $libDir   = Join-Path $sdkDir "lib"
 $binDir   = Join-Path $sdkDir "bin"
 $resDir   = Join-Path $sdkDir "resources"
 $srcFile  = Join-Path $hostDir "main.c"
+$assetsFile = Join-Path $hostDir "game_assets.c"
 $outExe   = Join-Path $hostDir "xelion-ui-host.exe"
 
 if (-not (Test-Path (Join-Path $incDir "Ultralight\CAPI.h"))) {
@@ -29,6 +30,7 @@ Write-Host "Compilando xelion-ui-host.exe (x86_64-windows-gnu)..." -ForegroundCo
     "-I$incDir" `
     -o $outExe `
     $srcFile `
+    $assetsFile `
     (Join-Path $libDir "Ultralight.lib") `
     (Join-Path $libDir "UltralightCore.lib") `
     (Join-Path $libDir "WebCore.lib") `
