@@ -108,7 +108,6 @@ var RequiredSHNTables = []SHNTableRef{
 	{Index: 87, FileName: "ItemMerchantInfo.shn", Paths: []string{"data/ItemMerchantInfo.shn"}},
 	{Index: 88, FileName: "ItemMix.shn", Paths: []string{"data/ItemMix.shn"}},
 	{Index: 89, FileName: "ItemMoney.shn", Paths: []string{"data/ItemMoney.shn"}},
-	{Index: 90, FileName: "ItemOptions.shn", Paths: []string{"data/ItemOptions.shn"}},
 	{Index: 91, FileName: "ItemServerEquipTypeInfo.shn", Paths: []string{"data/ItemServerEquipTypeInfo.shn"}},
 	{Index: 92, FileName: "ItemShop.shn", Paths: []string{"data/ItemShop.shn"}},
 	{Index: 93, FileName: "ItemShopView.shn", Paths: []string{"data/ItemShopView.shn", "data/View/ItemShopView.shn"}},
@@ -205,6 +204,7 @@ var RequiredSHNTables = []SHNTableRef{
 var OptionalSHNTables = map[string]string{
 	"BMPIndex.shn":     "Opcional: las máscaras .bmp se resuelven directamente por nombre desde data/AreaBMP/",
 	"DiecGame.shn":     "Errata tipográfica legacy en Zone.exe reemplazada por DiceGame.shn",
+	"ItemOptions.shn":  "Solo servidor: modernizado a data/World/Item/ItemOptions.json (no usado en checksum del cliente)",
 	"MoveMain.shn":     "Referencia legacy reemplazada por MoverMain.shn",
 	"MoverUpgrade.shn": "Referencia legacy absorbida por MoverSub.shn y UpgradeInfo.shn",
 	"Quest.shn":        "Referencia legacy reemplazada por QuestData.shn",

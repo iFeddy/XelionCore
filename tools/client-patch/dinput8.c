@@ -148,7 +148,13 @@ HRESULT WINAPI Proxy_DirectInput8Create(
 static void InstallAllPatches(void) {
     PatchBeautyShop_Install();
     PatchFont_Install();
+    PatchVanity_Install();
+    PatchVoidStorage_Install();
+    PatchMailbox_Install();
     PatchLogin_Install();
+    PatchWindow_Install();
+    PatchLoading_Install();
+    PatchHud_Install();
     PatchUltralight_Install();
     BridgePackets_Install();
 }

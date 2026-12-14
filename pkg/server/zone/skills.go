@@ -479,9 +479,13 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 		return
 	}
 
-	// 3. Buscar ítem en inventario box 9; si vacío o lot == 0 -> 0x312D (Zone.exe 0x00540ECC)
+	// 3. Buscar ítem en inventario box 9: vacío -> 0x312A (0x00540E25), lot <= 0 -> 0x312D (0x00540EB1)
 	it := h.findItemAt(player.Char.ID, 9, int16(invenSlot))
-	if it == nil || it.Flags < 0 {
+	if it == nil {
+		sendUseSkillAck(0x312A)
+		return
+	}
+	if it.Flags <= 0 {
 		sendUseSkillAck(0x312D)
 		return
 	}
@@ -512,9 +516,9 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 		}
 	}
 
-	// 7. Validar objetivo si targetHnd != 0 (Zone.exe 0x0054106A..0x005410B9 -> 0x312F)
+	// 7. Validar objetivo si targetHnd != 0xFFFF && targetHnd != 0 (Zone.exe 0x00541041 -> 0x312F) y rango (0x005412C4 -> 0x3132)
 	var targetEntity GridEntity
-	if targetHnd != 0 {
+	if targetHnd != 0xFFFF && targetHnd != 0 {
 		targetEntity = player.CurrentMap.GetEntity(targetHnd)
 		if targetEntity == nil {
 			sendUseSkillAck(0x312F)
@@ -525,10 +529,25 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 			te.mu.RLock()
 			dead := te.IsDead || te.CurHP <= 0
 			killable := te.IsKillableByUser
+			mx, my := te.X, te.Y
 			te.mu.RUnlock()
 			if dead || !killable {
 				sendUseSkillAck(0x312F)
 				return
+			}
+			if skillDef != nil && skillDef.Range > 0 {
+				px, py := player.GetPosition()
+				dx := float64(px - int(mx))
+				dy := float64(py - int(my))
+				baseR := int(skillDef.Range)
+				maxR := (baseR * 10) >> 3
+				if baseR+60 < maxR {
+					maxR = baseR + 60
+				}
+				if dx*dx+dy*dy > float64(maxR*maxR) {
+					sendUseSkillAck(0x3132)
+					return
+				}
 			}
 		case *ZonePlayer:
 			if te.HasAbState(0x1F3) || te.State == 3 {

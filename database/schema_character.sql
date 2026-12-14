@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS `tCharacter` (
     `nPKYellowTime` TINYINT UNSIGNED NOT NULL DEFAULT 0,
     `dDeletedDate` DATETIME DEFAULT NULL,
     `nAP` SMALLINT NOT NULL DEFAULT 0,
-    `sLoginZone` VARCHAR(16) NOT NULL DEFAULT 'RouN',
+    `sLoginZone` VARCHAR(16) NOT NULL DEFAULT 'Rou',
     `nPKCount` INT NOT NULL DEFAULT 0,
     `nLevel` SMALLINT NOT NULL DEFAULT 1,
     `nExp` BIGINT NOT NULL DEFAULT 0,
@@ -1657,6 +1657,29 @@ CREATE TABLE IF NOT EXISTS `tWorldZoneNode` (
     `bIsOnline` TINYINT(1) NOT NULL DEFAULT 1,
     `dLastHeartbeat` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`nWorldNo`, `nZoneNo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Table: tMail
+-- Sistema de Mailbox 10.7.2 (Dept 0x36 / Game\Mailbox.nif)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tMail` (
+    `nMailNo` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `nSenderCharNo` INT NOT NULL DEFAULT 0,
+    `sSenderName` VARCHAR(20) NOT NULL DEFAULT '',
+    `nReceiverCharNo` INT NOT NULL,
+    `sReceiverName` VARCHAR(20) NOT NULL DEFAULT '',
+    `sSubject` VARCHAR(32) NOT NULL DEFAULT '',
+    `sBody` VARCHAR(512) NOT NULL DEFAULT '',
+    `nMoney` BIGINT NOT NULL DEFAULT 0,
+    `nItemID` SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    `nItemLot` INT NOT NULL DEFAULT 0,
+    `nItemUpgrade` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    `bIsRead` TINYINT(1) NOT NULL DEFAULT 0,
+    `bIsGift` TINYINT(1) NOT NULL DEFAULT 0,
+    `dCreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`nMailNo`),
+    KEY `idx_mail_receiver` (`nReceiverCharNo`, `bIsGift`, `nMailNo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 

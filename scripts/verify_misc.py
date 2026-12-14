@@ -9,7 +9,7 @@ def verify_recall_coord():
         recs = json.load(f)
     assert len(recs) == 55
     assert recs[0]["itemIndex"] == "StageRouRecallScroll"
-    assert recs[0]["mapName"] == "RouN"
+    assert recs[0]["mapName"] == "Rou"
     assert recs[0]["x"] == 6445
     assert recs[0]["y"] == 8630
     assert recs[1]["itemIndex"] == "StageEldRecallScroll"

@@ -73,7 +73,7 @@ func TestLoadWorldDataStore_AllFiles(t *testing.T) {
 		if !ok {
 			t.Errorf("expected tutorial class data for class ID %d", c)
 		}
-		if td.StartMap != "RouN" || td.StartX != 7178 || td.StartY != 7011 || td.Money != 300 || len(td.StarterItems) == 0 {
+		if td.StartMap != "Rou" || td.StartX != 7597 || td.StartY != 4492 || td.Money != 300 || len(td.StarterItems) == 0 {
 			t.Errorf("invalid tutorial class data for class %d: %+v", c, td)
 		}
 	}

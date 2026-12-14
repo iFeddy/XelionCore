@@ -20,7 +20,7 @@ func TestMiscStore_LoadAll(t *testing.T) {
 	if !ok {
 		t.Fatalf("StageRouRecallScroll not found")
 	}
-	if rouRecall.MapName != "RouN" || rouRecall.X != 6445 || rouRecall.Y != 8630 {
+	if rouRecall.MapName != "Rou" || rouRecall.X != 7597 || rouRecall.Y != 4492 {
 		t.Errorf("Unexpected Rou recall coords: %+v", rouRecall)
 	}
 

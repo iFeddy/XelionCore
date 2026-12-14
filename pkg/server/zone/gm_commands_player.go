@@ -246,16 +246,16 @@ func init() {
 		},
 	})
 
-	registerGMCommand([]string{"money"}, gmCommandSpec{
+	registerGMCommand([]string{"setmoney"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&money <amount[G|g|s|c]...> | set <amount[G|g|s|c]...>",
+		Usage:   "&setmoney <amount[G|g|s|c]...> | set <amount[G|g|s|c]...>",
 		LogType: 5,
 		Exec: func(ctx *gmContext) error {
 			setExact := false
 			rawArgs := ctx.Args
 			if strings.EqualFold(ctx.Args[0], "set") {
 				if len(ctx.Args) < 2 {
-					return errors.New("Usage: &money set <amount[G|g|s|c]...>")
+					return errors.New("Usage: &setmoney set <amount[G|g|s|c]...>")
 				}
 				setExact = true
 				rawArgs = ctx.Args[1:]
@@ -443,6 +443,52 @@ func init() {
 			}
 			ctx.Reply = fmt.Sprintf("[GM] Created %s (%d) in slot %d with RandomOptions [%s] (key=%d)",
 				info.InxName, info.ID, newIt.Storage, optSummary, newIt.ItemKey)
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"orderinventory"}, gmCommandSpec{
+		MinArgs: 0,
+		Usage:   "&orderinventory",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Player == nil || ctx.Player.Client == nil {
+				return errors.New("Player session is not available.")
+			}
+			ctx.Player.LastArrangeAt = time.Time{}
+			ctx.Handler.handleAutoArrangeInven(ctx.Player.Client, nil)
+			ctx.Reply = "[GM] Main inventory ordered."
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"cleaninventory"}, gmCommandSpec{
+		MinArgs: 0,
+		Usage:   "&cleaninventory",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Handler.charRepo == nil {
+				return errors.New("Character repository is not available.")
+			}
+			items, err := ctx.Handler.charRepo.GetCharacterItems(ctx.Player.Char.ID)
+			if err != nil {
+				return fmt.Errorf("failed to load inventory: %w", err)
+			}
+			removed := 0
+			for _, it := range items {
+				if it == nil || it.StorageType != 9 {
+					continue
+				}
+				if err := ctx.Handler.charRepo.DeleteItem(it.ItemKey); err != nil {
+					continue
+				}
+				if ctx.Player.Client != nil {
+					ctx.Handler.sendCellChange(ctx.Player.Client, 9, it.Storage, nil, 0xFFFF)
+				}
+				removed++
+			}
+			ctx.Int1 = removed
+			ctx.Reply = fmt.Sprintf("[GM] Main inventory cleaned (%d items removed).", removed)
 			return nil
 		},
 	})

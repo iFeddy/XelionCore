@@ -442,14 +442,14 @@ func TestKQZone_ReviveModes_KnockDowns_TeamPVP_And_EscapeFromEmptyKQ(t *testing.
 		t.Fatalf("expected knockdown count 2, got %d", kd)
 	}
 	h.sp_EscapeFromEmptyKQ(pJoiner)
-	if pJoiner.CurrentMap.MapID != "RouN" {
-		t.Fatalf("expected exhausted joiner escaped to RouN, got %s", pJoiner.CurrentMap.MapID)
+	if pJoiner.CurrentMap.MapID != kqRoumenFallbackMap {
+		t.Fatalf("expected exhausted joiner escaped to %s, got %s", kqRoumenFallbackMap, pJoiner.CurrentMap.MapID)
 	}
 
-	// Non-joiner normal player -> escaped to RouN
+	// Non-joiner normal player -> escaped to Rou
 	h.sp_EscapeFromEmptyKQ(pIntruder)
-	if pIntruder.CurrentMap.MapID != "RouN" {
-		t.Fatalf("expected non-joiner escaped to RouN, got %s", pIntruder.CurrentMap.MapID)
+	if pIntruder.CurrentMap.MapID != kqRoumenFallbackMap {
+		t.Fatalf("expected non-joiner escaped to %s, got %s", kqRoumenFallbackMap, pIntruder.CurrentMap.MapID)
 	}
 
 	// Non-joiner GM -> stays and receives "Doing KQ" notice
@@ -468,8 +468,8 @@ func TestKQZone_ReviveModes_KnockDowns_TeamPVP_And_EscapeFromEmptyKQ(t *testing.
 	emptyKQ.KQScriptActive = false
 	pEmpty, _ := newTestClientAndPlayer(t, repo, ds, emptyKQ, h, 7205, "LostInKQ", 30, 1500, 1500)
 	h.sp_EscapeFromEmptyKQ(pEmpty)
-	if pEmpty.CurrentMap.MapID != "RouN" {
-		t.Fatalf("expected player in empty KQ without film escaped to RouN, got %s", pEmpty.CurrentMap.MapID)
+	if pEmpty.CurrentMap.MapID != kqRoumenFallbackMap {
+		t.Fatalf("expected player in empty KQ without film escaped to %s, got %s", kqRoumenFallbackMap, pEmpty.CurrentMap.MapID)
 	}
 	_ = zMap
 }

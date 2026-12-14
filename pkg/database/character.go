@@ -719,6 +719,15 @@ type CharacterProgressionRepository interface {
 	SetAdminLevel(charNo int, level byte) (int, error)
 	CreateGMItemRewardGroup(operID, ip, cause string) (int64, error)
 	GrantGMItemReward(groupNo int64, charNo int, storageType byte, itemID int, itemKey int64) (int, error)
+
+	// Mailbox (Dept 0x36 / tMail)
+	ListMails(charNo int, giftOnly bool) ([]*Mail, error)
+	GetMail(mailID uint32, receiverCharNo int) (*Mail, error)
+	SendMail(m *Mail) (uint32, error)
+	MarkMailRead(mailID uint32, receiverCharNo int) error
+	ClaimMailAttachments(mailID uint32, receiverCharNo int, claimMoney, claimItem bool) error
+	DeleteMail(mailID uint32, receiverCharNo int) error
+	CountUnreadMails(charNo int) (int, error)
 }
 
 // GuildRepository gobierna creación, membresías, rangos, academia y torneos de gremios.
@@ -1006,6 +1015,8 @@ type MemoryCharacterRepository struct {
 	changeIDs     map[int][]*CharIDChangeInfo
 	attendRewards map[int][]AttendanceRewardEntry
 	attendDates   map[int]map[int64]bool
+	mails         map[uint32]*Mail
+	nextMailID    uint32
 	tutorialSkip  map[int]bool
 	skills        map[int][]*CharacterSkill
 	options       map[int]*CharacterOptions
@@ -1018,6 +1029,7 @@ type MemoryCharacterRepository struct {
 	zoneNodes     map[uint16]*ZoneNodeInfo
 
 	titles              map[int][]*CharacterTitleData
+	chargedBuffs        map[int][]*ChargedBuffData
 	charStates          map[int][]*CharacterStateData
 	quests              map[int]map[int]*QuestData
 	autoPick            map[int]bool
@@ -1582,14 +1594,55 @@ func (r *MemoryCharacterRepository) SetCharacterTitleProgress(charNo int, titleT
 }
 
 func (r *MemoryCharacterRepository) GetChargedBuffs(charNo int) ([]*ChargedBuffData, error) {
-	return nil, nil
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	src := r.chargedBuffs[charNo]
+	if len(src) == 0 {
+		return nil, nil
+	}
+	out := make([]*ChargedBuffData, 0, len(src))
+	for _, b := range src {
+		if b != nil {
+			cp := *b
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
 }
 
 func (r *MemoryCharacterRepository) SetChargedBuff(charNo int, key int, id int16, useDate, endDate time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.chargedBuffs == nil {
+		r.chargedBuffs = make(map[int][]*ChargedBuffData)
+	}
+	for _, b := range r.chargedBuffs[charNo] {
+		if b != nil && b.Key == key {
+			b.ID = id
+			b.UseDate = useDate
+			b.EndDate = endDate
+			return nil
+		}
+	}
+	r.chargedBuffs[charNo] = append(r.chargedBuffs[charNo], &ChargedBuffData{
+		Key:     key,
+		ID:      id,
+		UseDate: useDate,
+		EndDate: endDate,
+	})
 	return nil
 }
 
 func (r *MemoryCharacterRepository) DelChargedBuff(charNo int, key int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	list := r.chargedBuffs[charNo]
+	for i, b := range list {
+		if b != nil && b.Key == key {
+			r.chargedBuffs[charNo] = append(list[:i], list[i+1:]...)
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -2880,6 +2933,11 @@ func (r *MemoryCharacterRepository) DismissGuild(guildID int) error {
 }
 
 func (r *MemoryCharacterRepository) SetGuildMoney(guildID int, money uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g, ok := r.guilds[guildID]; ok && g != nil {
+		g.Money = money
+	}
 	return nil
 }
 

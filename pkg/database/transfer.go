@@ -53,7 +53,7 @@ func NewTransferManager(db ...*sql.DB) *TransferManager {
 		tm.db = db[0]
 	} else {
 		// Conexión por defecto a MySQL xelion_online para interoperabilidad distribuida transparente
-		if defaultDB, err := sql.Open("mysql", "root:lerd@tcp(127.0.0.1:3306)/xelion_online?parseTime=true"); err == nil {
+		if defaultDB, err := sql.Open("mysql", "root:lerd@tcp(127.0.0.1:3306)/xelion_online?parseTime=true&loc=Local"); err == nil {
 			if err := defaultDB.Ping(); err == nil {
 				tm.db = defaultDB
 			}

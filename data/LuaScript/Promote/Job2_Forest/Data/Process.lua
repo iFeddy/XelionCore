@@ -4,41 +4,41 @@
 
 INVALID_HANDEL				= -1
 
--- ¸µÅ© À§Ä¡ Á¤º¸
+-- ë§í¬ ìœ„ì¹˜ ì •ë³´
 LinkInfo =
 {
-	ReturnMap = { MapIndex = "RouN", X = 7310, Y = 7102 },
+	ReturnMap = { MapIndex = "Rou", X = 7597, Y = 4492 },
 }
 
 
--- Áö¿¬ ½Ã°£ Á¤º¸
+-- ì§€ì—° ì‹œê°„ ì •ë³´
 DelayTime =
 {
-	LimitTime					= 300,		-- ÇÃ·¹ÀÌ Á¦ÇÑ½Ã°£
-	FindHeroLimitTime			= 300,		-- ÀÌ ½Ã°£ ³»¿¡ Æ¯Á¤¿µ¿ª(Job2_Zone02)À¸·Î ÀÌµ¿ÇØ¾ß ÇÔ
+	LimitTime					= 300,		-- í”Œë ˆì´ ì œí•œì‹œê°„
+	FindHeroLimitTime			= 300,		-- ì´ ì‹œê°„ ë‚´ì— íŠ¹ì •ì˜ì—­(Job2_Zone02)ìœ¼ë¡œ ì´ë™í•´ì•¼ í•¨
 
-	GapDialog					= 3,		-- Npc´ë»ç Ãâ·Â½Ã°£°£°İ
-	GapReturnNotice				= 5,		-- ReturnToHome()ÀÇ °øÁö¸Ş½ÃÁö Ãâ·Â½Ã°£°£°İ
+	GapDialog					= 3,		-- NpcëŒ€ì‚¬ ì¶œë ¥ì‹œê°„ê°„ê²©
+	GapReturnNotice				= 5,		-- ReturnToHome()ì˜ ê³µì§€ë©”ì‹œì§€ ì¶œë ¥ì‹œê°„ê°„ê²©
 
-	WaitMobRegen				= 1,		-- ¸÷ ¼ÒÈ¯ÇÑ µÚ, WaitMobRegen¸¸Å­ ±â´Ù·È´Ù°¡ ¸÷ Ä«¿îÆÃ
-	WaitSeconds					= 2,		-- ´ë»ç ¿Ï·áÈÄ ÀÌ ½Ã°£¸¸Å­ ÀÖ´Ù°¡ ´ÙÀ½´Ü°è ÁøÇà
+	WaitMobRegen				= 1,		-- ëª¹ ì†Œí™˜í•œ ë’¤, WaitMobRegenë§Œí¼ ê¸°ë‹¤ë ¸ë‹¤ê°€ ëª¹ ì¹´ìš´íŒ…
+	WaitSeconds					= 2,		-- ëŒ€ì‚¬ ì™„ë£Œí›„ ì´ ì‹œê°„ë§Œí¼ ìˆë‹¤ê°€ ë‹¤ìŒë‹¨ê³„ ì§„í–‰
 
-	WaitReturnToHome			= 3,		-- ReturnToHome() ´ë±â½Ã°£
+	WaitReturnToHome			= 3,		-- ReturnToHome() ëŒ€ê¸°ì‹œê°„
 
-	WaitDialogSecond			= 60,		-- BattleFirst() ½ÃÀÛÈÄ, DialogSecond() ½ÃÀÛÇÏ±â±îÁö ´ë±â½Ã°£
-	WaitDialogThird				= 60,		-- BattleSecond() ½ÃÀÛÈÄ, DialogThird() ½ÃÀÛÇÏ±â±îÁö ´ë±â½Ã°£
-	WaitDialogFourth			= 60,		-- BattleThird() ½ÃÀÛÈÄ, DialogFourth() ½ÃÀÛÇÏ±â±îÁö ´ë±â½Ã°£
+	WaitDialogSecond			= 60,		-- BattleFirst() ì‹œì‘í›„, DialogSecond() ì‹œì‘í•˜ê¸°ê¹Œì§€ ëŒ€ê¸°ì‹œê°„
+	WaitDialogThird				= 60,		-- BattleSecond() ì‹œì‘í›„, DialogThird() ì‹œì‘í•˜ê¸°ê¹Œì§€ ëŒ€ê¸°ì‹œê°„
+	WaitDialogFourth			= 60,		-- BattleThird() ì‹œì‘í›„, DialogFourth() ì‹œì‘í•˜ê¸°ê¹Œì§€ ëŒ€ê¸°ì‹œê°„
 }
 
 
--- ¿µ¿ª Á¤º¸
+-- ì˜ì—­ ì •ë³´
 AreaInfo =
 {
 	FindNPC = "Job2_Zone02",
 }
 
 
--- Äù½ºÆ® ¼º°ø½Ã È¹µæ¾ÆÀÌÅÛ
+-- í€˜ìŠ¤íŠ¸ ì„±ê³µì‹œ íšë“ì•„ì´í…œ
 RewardItem =
 {
 	Index = "Job2_RouNec" ,

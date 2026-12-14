@@ -130,21 +130,27 @@ func TestMySQLAccountRepository_AdditionalProcedures(t *testing.T) {
 	}
 
 	// 2. ReturnUser Procedures (usp_ReturnUser_SetUserItem & usp_ReturnUser_GetDatediffLastlog)
-	_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = 1")
-	diffBefore, err := repo.GetReturnUserDateDiffLastLog(1)
+	// Usamos un userNo sintético con limpieza (defer LIFO antes de db.Close) para no ensuciar tChargeItem de userNo=1.
+	const testReturnUserNo = 999801
+	defer func() {
+		_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = ?", testReturnUserNo)
+		_, _ = db.Exec("DELETE FROM tChargeItem WHERE userNo = ?", testReturnUserNo)
+	}()
+	_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = ?", testReturnUserNo)
+	_, _ = db.Exec("DELETE FROM tChargeItem WHERE userNo = ?", testReturnUserNo)
+	diffBefore, err := repo.GetReturnUserDateDiffLastLog(testReturnUserNo)
 	if err != nil || diffBefore != -1 {
 		t.Errorf("Expected -1 for user without return log, got %d, err=%v", diffBefore, err)
 	}
 
-	err = repo.SetReturnUserItem(1, 30001)
+	err = repo.SetReturnUserItem(testReturnUserNo, 30001)
 	if err != nil {
 		t.Fatalf("SetReturnUserItem failed: %v", err)
 	}
-	diffAfter, err := repo.GetReturnUserDateDiffLastLog(1)
+	diffAfter, err := repo.GetReturnUserDateDiffLastLog(testReturnUserNo)
 	if err != nil || diffAfter < 0 {
 		t.Errorf("Expected non-negative diff after SetReturnUserItem, got %d, err=%v", diffAfter, err)
 	}
-	_, _ = db.Exec("DELETE FROM tReturnUser WHERE nUserNo = 1")
 
 	// 3. Cash Procedures (usp_Cash_setCash / usp_Event_addCash & usp_Cash_getCash)
 	_, _ = db.Exec("DELETE FROM tCash WHERE userNo = 1")

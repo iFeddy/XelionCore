@@ -331,6 +331,48 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
+		// Expirar ChargedBuffs vencidos y emitir PROTO_NC_CHARGED_BUFFTERMINATE_CMD (0x9004, 4B)
+		if len(p.ActiveChargedBuffs) > 0 {
+			var expiredKeys []uint32
+			for k, cb := range p.ActiveChargedBuffs {
+				if cb != nil && !cb.EndDate.IsZero() && now.After(cb.EndDate) {
+					expiredKeys = append(expiredKeys, k)
+				}
+			}
+			for _, k := range expiredKeys {
+				delete(p.ActiveChargedBuffs, k)
+				if gl.zMap.handler != nil && gl.zMap.handler.charRepo != nil && p.Char != nil {
+					_ = gl.zMap.handler.charRepo.DelChargedBuff(p.Char.ID, int(k))
+				}
+				if p.Client != nil {
+					termPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BUFFTERMINATE_CMD)
+					termPkt.WriteUint32(k)
+					_ = p.Client.SendPacket(termPkt)
+				}
+			}
+			if len(expiredKeys) > 0 && gl.zMap.handler != nil {
+				gl.zMap.handler.recalcPlayerChargedBuffs(p)
+			}
+		}
+
+		// Desmontar automáticamente si el jugador muere
+		if p.State == 3 && (p.MoverHandle != 0 || p.ActiveRideItemID != 0) && gl.zMap.handler != nil {
+			gl.zMap.handler.dismountPlayerMover(p.Client, p)
+		}
+
+		// Completar o cancelar ítems en casteo diferido (CastingTime > 0) y crafteo activo (Produce)
+		if gl.zMap.handler != nil && p.PendingItemUse != nil {
+			gl.zMap.handler.tickPendingItemUse(p, now)
+		}
+		if gl.zMap.handler != nil && p.ActiveProduce != nil {
+			gl.zMap.handler.tickActiveProduce(p, now)
+		}
+
+		// Rutina periódica de Minimon Auto-Use (UseItemMinimon_NormalRoutine / ChargedRoutine)
+		if gl.zMap.handler != nil {
+			gl.zMap.handler.tickMinimonAutoUse(p, now)
+		}
+
 		// Regeneración oficial por estado (Zone.exe sp_RecoverPoint_House / sp_RecoverPoint_Rest):
 		// Estado 4 = Tent (10%/s); Estado 6 = Rest/Sit (cada 3s); Estado 1 = Normal pasivo (cada 3s).
 		switch p.State {
@@ -571,6 +613,10 @@ func (gl *MapGameLoop) tick30s() {
 			if p.ActivePet != nil {
 				gl.zMap.handler.TickActivePet(p)
 			}
+			// Expiración automática en vivo de ítems temporales en Box 8 y Box 9
+			gl.zMap.handler.tickExpiredInventoryItems(p, now)
+			// Drenaje periódico de Hungry en Movers activos (respeta JewelCarrot)
+			gl.zMap.handler.tickMoverHungryDrain(p)
 			// Auto-guardado periódico CHARSAVE (Zone.exe ws_save2DB 0x00455A10: cada 0x258=600 ticks = 60s)
 			if p.Char != nil && gl.zMap.handler.charRepo != nil {
 				if p.LastSaveAt.IsZero() {

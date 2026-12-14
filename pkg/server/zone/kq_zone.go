@@ -42,10 +42,10 @@ const (
 	kqInvalidID              = uint16(0xFFFF)     // exe: 0x00497386 (FieldMap+0x40 = 0xFFFF when unbound)
 	kqTeamMax                = uint8(2)           // exe: 0x004966C6 / 0x0055D75D (KQTT_MAX = 2)
 
-	// Official Roumen fallback destination for ban/escape.
-	kqRoumenFallbackMap = "RouN" // exe: 0x004971C2 / 0x0043D04D
-	kqRoumenFallbackX   = 0x192D // exe: 0x004971E0 / 0x0043D06E (6445)
-	kqRoumenFallbackY   = 0x21B6 // exe: 0x004971E7 / 0x0043D078 (8630)
+	// Official Roumen fallback destination for ban/escape (NA2026 Rou spawn).
+	kqRoumenFallbackMap = "Rou"
+	kqRoumenFallbackX   = 7597
+	kqRoumenFallbackY   = 4492
 
 	// Official Z2W_MAKE_ACK error codes (PROTO_NC_KQ_Z2W_MAKE_ACK = 0x580E).
 	kqErrMakeNoErr          = uint16(0x0981) // exe: 0x00498AE9 (ERR_KINGDOMQUEST_MAKE_NOERR)

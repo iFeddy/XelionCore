@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"sync"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
@@ -32,9 +33,109 @@ const (
 	Slot_Boots         byte = 21
 	Slot_CostumeBoots  byte = 22
 	Slot_Earings       byte = 23
+	Slot_Mask          byte = 24
+	Slot_Minimon1      byte = 25
 	Slot_Glasses       byte = 26
-	Slot_Pet           byte = 28
+	Slot_Hat           byte = 27
+	Slot_Pet           byte = 28 // Minimon2
+	Slot_AccShield     byte = 29
+	Slot_CosEffect     byte = 17
+
+	// 10.7.2 Omamori talisman & Vanity / Permanent Costume overlay slots (Box 8, 30..44)
+	Slot_Omamori        byte = 30
+	Slot_VanityHat      byte = 31 // mirrors 27 (Hat)
+	Slot_VanityGlasses  byte = 32 // mirrors 26 (Glasses)
+	Slot_VanityMask     byte = 33 // mirrors 24 (Mask)
+	Slot_VanityBack     byte = 34 // mirrors 9  (Wing/Back)
+	Slot_VanityArmor    byte = 35 // mirrors 8  (CostumeArmor)
+	Slot_VanityPants    byte = 36 // mirrors 20 (CostumePants)
+	Slot_VanityBoots    byte = 37 // mirrors 22 (CostumeBoots)
+	Slot_VanityMinimon1 byte = 38 // mirrors 25 (Minimon1)
+	Slot_VanityTail     byte = 39 // mirrors 18 (Tail)
+	Slot_VanityMinimon2 byte = 40 // mirrors 28 (Minimon2)
+	Slot_VanityEffect   byte = 41 // mirrors 17 (CosEffect)
+	Slot_VanityBow      byte = 42 // mirrors 11 (CostumeShield / CosBow)
+	Slot_VanityWeapon   byte = 43 // mirrors 13 (CostumeWeapon)
+	Slot_VanityShield   byte = 44 // mirrors 29 (AccShield)
 )
+
+// IsVanitySlot indica si el slot de equipamiento (Box 8) corresponde a la capa visual Vanity (31..44).
+func IsVanitySlot(slot byte) bool {
+	return slot >= Slot_VanityHat && slot <= Slot_VanityShield
+}
+
+// VanityToClassicSlot retorna el slot clásico espejo de un slot Vanity (31..44), o 0 si no aplica.
+// Mapeo verificado 1:1 en .rdata de fiesta-10.7.2/Fiesta.exe (0x00B3D8F0..0x00B3D910, 0x006337B3..0x006337C5).
+func VanityToClassicSlot(slot byte) byte {
+	switch slot {
+	case Slot_VanityHat:
+		return Slot_Hat
+	case Slot_VanityGlasses:
+		return Slot_Glasses
+	case Slot_VanityMask:
+		return Slot_Mask
+	case Slot_VanityBack:
+		return Slot_Wing
+	case Slot_VanityArmor:
+		return Slot_CostumeArmor
+	case Slot_VanityPants:
+		return Slot_CostumePants
+	case Slot_VanityBoots:
+		return Slot_CostumeBoots
+	case Slot_VanityMinimon1:
+		return Slot_Minimon1
+	case Slot_VanityTail:
+		return Slot_Tail
+	case Slot_VanityMinimon2:
+		return Slot_Pet
+	case Slot_VanityEffect:
+		return Slot_CosEffect
+	case Slot_VanityBow:
+		return Slot_CostumeShield
+	case Slot_VanityWeapon:
+		return Slot_CostumeWeapon
+	case Slot_VanityShield:
+		return Slot_AccShield
+	default:
+		return 0
+	}
+}
+
+// ClassicToVanitySlot retorna el slot Vanity espejo de un slot de costume clásico, o 0 si no aplica.
+func ClassicToVanitySlot(slot byte) byte {
+	switch slot {
+	case Slot_Hat:
+		return Slot_VanityHat
+	case Slot_Glasses:
+		return Slot_VanityGlasses
+	case Slot_Mask:
+		return Slot_VanityMask
+	case Slot_Wing:
+		return Slot_VanityBack
+	case Slot_CostumeArmor:
+		return Slot_VanityArmor
+	case Slot_CostumePants:
+		return Slot_VanityPants
+	case Slot_CostumeBoots:
+		return Slot_VanityBoots
+	case Slot_Minimon1:
+		return Slot_VanityMinimon1
+	case Slot_Tail:
+		return Slot_VanityTail
+	case Slot_Pet:
+		return Slot_VanityMinimon2
+	case Slot_CosEffect:
+		return Slot_VanityEffect
+	case Slot_CostumeShield:
+		return Slot_VanityBow
+	case Slot_CostumeWeapon:
+		return Slot_VanityWeapon
+	case Slot_AccShield:
+		return Slot_VanityShield
+	default:
+		return 0
+	}
+}
 
 // JobToClassName mapea el ID oficial de las 27 clases del juego a su definición en data/World/ClassParam/.
 func JobToClassName(job byte) string {
@@ -182,6 +283,7 @@ type PendingSkillCast struct {
 type ZonePlayer struct {
 	Client        *network.Client
 	Char          *database.Character
+	moneyMu       sync.Mutex // serializa mutaciones concurrentes de Money/ítems entre goroutines (Trade/Booth/Mail/GuildStorage)
 	AccountID     int
 	Username      string
 	Admin         uint8
@@ -276,9 +378,12 @@ type ZonePlayer struct {
 	// Campos de subsistemas de la Fase 11
 	HideExceptMe bool
 	TentID       uint16
-	MoverHandle  uint16
-	MoverSlot    uint8
-	MoverSpeed   uint16
+	MoverHandle        uint16
+	MoverSlot          uint8
+	MoverSpeed         uint16
+	ActiveRideItemID   uint16
+	ActiveMoverItemKey int64
+	ActiveMoverSlot    int16
 	WalkSpeed    uint16
 	RunSpeed     uint16
 	PrevExp      uint64
@@ -336,6 +441,11 @@ type ZonePlayer struct {
 	ActiveBooth          *PlayerBooth
 	MinimonNormalSlots   [12]uint16
 	MinimonChargedSlots  [12]uint16
+	LastMinimonUseAt     time.Time
+	ActiveChargedBuffs   map[uint32]*database.ChargedBuffData
+	ChargedBonuses       ChargedBuffBonuses
+	ActiveSetEffects     []ActiveSetEffect
+	PendingItemUse       *PendingItemUseState
 	ActiveProduce        *ProduceSession
 
 	// Campos de subsistemas de la Fase 15 (Quests, Instancias/KQ/GT/Wedding, MiniHouse, Pets y Casino)
@@ -368,6 +478,14 @@ type ZonePlayer struct {
 	GuildStorageOpen bool
 	LogoutPending    bool
 	LogoutType       byte
+
+	// Campos de sincronización 1:1 de Items (Zone.exe)
+	EquipInProgress        bool      // [esi+0x173CC] lock de equip en curso (0x0292)
+	LastArrangeAt          time.Time // so_ply_ArrangeInvenDelayCheck (50 ticks / 5s -> 0x30A9)
+	ItemUseEndAt           time.Time // [esi+0x1D84] timer de uso/drop de ítem (USEABORT_CMD)
+	ChargedWithdrawPending bool      // [esi+0x2A758] withdraw en curso (0x104B)
+	ChatColorID            uint32    // so_ply_ChatColorInfoApply (0x563AC0)
+	ItemCooldowns          map[uint16]time.Time
 }
 
 // ActivePetState mantiene el estado vivo en mapa de la mascota invocada por un jugador.
@@ -385,16 +503,18 @@ type ActivePetState struct {
 
 // RepurchaseEntry guarda un ítem vendido recientemente para PROTO_NC_ITEM_REPURCHASE_REQ (0x3059).
 type RepurchaseEntry struct {
-	Handle  uint16
-	ItemID  uint16
-	Lot     uint32
-	Price   uint64
-	Options map[int16]int64
+	Handle     uint16
+	ItemID     uint16
+	Lot        uint32
+	Price      uint64
+	Options    map[int16]int64
+	InlineAttr []byte
 }
 
 // PendingRandomOption almacena la tirada de opciones aleatorias pendiente de aceptar (0x3053 -> 0x3061).
 type PendingRandomOption struct {
 	ItemKey   int64
+	ItemID    uint16
 	InvenSlot uint8
 	Options   []ItemOptionPair
 }
@@ -405,11 +525,24 @@ type ItemOptionPair struct {
 	Value uint16
 }
 
+// ProduceMaterialReq representa un material reservado para completar un crafteo diferido.
+type ProduceMaterialReq struct {
+	ItemKey int64
+	Slot    int16
+	Qty     uint32
+}
+
 // ProduceSession representa una sesión activa de crafteo (`0x2035` PROTO_NC_ACT_PRODUCE_CAST_REQ).
 type ProduceSession struct {
-	ProductID  uint16
-	StartedAt  time.Time
-	CastMillis int
+	ProductID    uint16
+	ResultItemID uint16
+	ResultLot    uint32
+	StartedAt    time.Time
+	CompleteAt   time.Time
+	CastMillis   int
+	StartX       int
+	StartY       int
+	Materials    []ProduceMaterialReq
 }
 
 // GetHandle implementa GridEntity para ZonePlayer.
@@ -578,7 +711,7 @@ func (p *ZonePlayer) EffectiveStr() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Strength)+uint32(p.Str)+p.EquipStr, p.AbStr, p.AbStrRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Strength)+uint32(p.Str)+p.EquipStr, p.AbStr+p.ChargedBonuses.AllStatsBonus, p.AbStrRate)
 	if v < 1 {
 		return 1
 	}
@@ -589,7 +722,7 @@ func (p *ZonePlayer) EffectiveCon() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Constitution)+uint32(p.End)+p.EquipEnd, p.AbCon, p.AbConRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Constitution)+uint32(p.End)+p.EquipEnd, p.AbCon+p.ChargedBonuses.AllStatsBonus, p.AbConRate)
 	if v < 1 {
 		return 1
 	}
@@ -600,7 +733,7 @@ func (p *ZonePlayer) EffectiveDex() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Dexterity)+uint32(p.Dex)+p.EquipDex, p.AbDex, p.AbDexRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Dexterity)+uint32(p.Dex)+p.EquipDex, p.AbDex+p.ChargedBonuses.AllStatsBonus, p.AbDexRate)
 	if v < 1 {
 		return 1
 	}
@@ -611,7 +744,7 @@ func (p *ZonePlayer) EffectiveInt() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt, p.AbIntRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt+p.ChargedBonuses.AllStatsBonus, p.AbIntRate)
 	if v < 1 {
 		return 1
 	}
@@ -622,7 +755,7 @@ func (p *ZonePlayer) EffectiveMen() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.MentalPower)+uint32(p.Spr)+p.EquipSpr, p.AbMen, p.AbMenRate)
+	v := applyStatWithRate(uint32(p.LevelParam.MentalPower)+uint32(p.Spr)+p.EquipSpr, p.AbMen+p.ChargedBonuses.AllStatsBonus, p.AbMenRate)
 	if v < 1 {
 		return 1
 	}
@@ -634,7 +767,7 @@ func (p *ZonePlayer) EffectiveMinWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -646,7 +779,7 @@ func (p *ZonePlayer) EffectiveMaxWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate)
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -658,7 +791,7 @@ func (p *ZonePlayer) EffectiveAC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate)
+	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -686,7 +819,7 @@ func (p *ZonePlayer) EffectiveMinMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -698,7 +831,7 @@ func (p *ZonePlayer) EffectiveMaxMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate)
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -710,7 +843,7 @@ func (p *ZonePlayer) EffectiveMR() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate)
+	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		v = 1
 	}
@@ -743,7 +876,7 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 		return uint32(p.GMMaxHP)
 	}
 	if p.LevelParam.MaxHP <= 0 {
-		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate)
+		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate+p.ChargedBonuses.MaxHPRatePermille)
 		if v < 1 {
 			return 1
 		}
@@ -754,7 +887,7 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 	if baseHP < 1 {
 		baseHP = 1
 	}
-	scaled := (baseHP * (1000 + p.AbMaxHPRate)) / 1000
+	scaled := (baseHP * (1000 + p.AbMaxHPRate + p.ChargedBonuses.MaxHPRatePermille)) / 1000
 	total := scaled + p.AbMaxHP
 	if total < 1 {
 		return 1
@@ -774,7 +907,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 		return uint32(p.GMMaxSP)
 	}
 	if p.LevelParam.MaxSP <= 0 {
-		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate)
+		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate+p.ChargedBonuses.MaxSPRatePermille)
 		if v < 1 {
 			return 1
 		}
@@ -785,7 +918,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 	if baseSP < 1 {
 		baseSP = 1
 	}
-	scaled := (baseSP * (1000 + p.AbMaxSPRate)) / 1000
+	scaled := (baseSP * (1000 + p.AbMaxSPRate + p.ChargedBonuses.MaxSPRatePermille)) / 1000
 	total := scaled + int(p.EquipMaxSP) + p.AbMaxSP
 	if total < 1 {
 		return 1
@@ -958,6 +1091,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			if eq == nil || eq.ItemID == 0 || eq.ItemID == 0xFFFF {
 				continue
 			}
+			// Los slots Vanity (31..44) son puramente cosméticos (no otorgan stats);
+			// el slot 30 (Omamori / Talismán) sí aplica sus atributos normalmente.
+			if IsVanitySlot(byte(eq.Storage)) {
+				continue
+			}
 			info, ok := itemStore.GetItemInfo(eq.ItemID)
 			if ok && info != nil {
 				p.EquipMinWC += info.MinWC
@@ -994,7 +1132,7 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	}
 
 	for slot, itemID := range p.Char.Equips {
-		if itemID == 0 || itemID == 0xFFFF {
+		if itemID == 0 || itemID == 0xFFFF || IsVanitySlot(slot) {
 			continue
 		}
 		if info, ok := itemStore.GetItemInfo(itemID); ok && info != nil {
@@ -1032,29 +1170,51 @@ func (p *ZonePlayer) WriteLook(pw *protocol.PacketWriter) {
 	pw.WriteByte(p.Char.Face)
 }
 
+// getEffectiveVisualEquip retorna el ItemID visible para un slot clásico de costume,
+// dando prioridad al slot Vanity (31..44) si el jugador tiene uno equipado.
+func (p *ZonePlayer) getEffectiveVisualEquip(classicSlot byte, fallbackSlots ...byte) uint16 {
+	if p == nil || p.Char == nil {
+		return 0
+	}
+	if vanitySlot := ClassicToVanitySlot(classicSlot); vanitySlot != 0 {
+		if id := p.Char.GetEquip(vanitySlot); id != 0 && id != 0xFFFF {
+			return id
+		}
+	}
+	if id := p.Char.GetEquip(classicSlot); id != 0 && id != 0xFFFF {
+		return id
+	}
+	for _, fb := range fallbackSlots {
+		if id := p.Char.GetEquip(fb); id != 0 && id != 0xFFFF {
+			return id
+		}
+	}
+	return 0
+}
+
 // WriteEquipment serializa el equipamiento según PROTO_EQUIPMENT (43 bytes oficiales en PDB).
 // Empaqueta los niveles de mejora (0..15) de las 5 partes visuales en 3 bytes contiguos.
 func (p *ZonePlayer) WriteEquipment(pw *protocol.PacketWriter) {
-	pw.WriteUint16(p.Char.GetEquip(Slot_Helm))          // Equ_Head
-	pw.WriteUint16(0)                                   // Equ_Mouth
-	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon))        // Equ_RightHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_Armor))         // Equ_Body
-	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon2))       // Equ_LeftHand (Shield/Dual)
-	pw.WriteUint16(p.Char.GetEquip(Slot_Pants))         // Equ_Pant
-	pw.WriteUint16(p.Char.GetEquip(Slot_Boots))         // Equ_Boot
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeBoots))  // Equ_AccBoot
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumePants))  // Equ_AccPant
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeArmor))  // Equ_AccBody
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeHelm))   // Equ_AccHeadA
-	pw.WriteUint16(0)                                   // Equ_MiniMon_R
-	pw.WriteUint16(p.Char.GetEquip(Slot_Glasses))       // Equ_Eye
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeShield)) // Equ_AccLeftHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_CostumeWeapon)) // Equ_AccRightHand
-	pw.WriteUint16(p.Char.GetEquip(Slot_Wing))          // Equ_AccBack
-	pw.WriteUint16(0)                                   // Equ_CosEff
-	pw.WriteUint16(p.Char.GetEquip(Slot_Tail))          // Equ_AccHip
-	pw.WriteUint16(p.Char.GetEquip(Slot_Pet))           // Equ_Minimon
-	pw.WriteUint16(0)                                   // Equ_AccShield
+	pw.WriteUint16(p.Char.GetEquip(Slot_Helm))                                      // Equ_Head
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Mask))                            // Equ_Mouth
+	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon))                                    // Equ_RightHand
+	pw.WriteUint16(p.Char.GetEquip(Slot_Armor))                                     // Equ_Body
+	pw.WriteUint16(p.Char.GetEquip(Slot_Weapon2))                                   // Equ_LeftHand (Shield/Dual)
+	pw.WriteUint16(p.Char.GetEquip(Slot_Pants))                                     // Equ_Pant
+	pw.WriteUint16(p.Char.GetEquip(Slot_Boots))                                     // Equ_Boot
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeBoots))                    // Equ_AccBoot
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumePants))                    // Equ_AccPant
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeArmor))                    // Equ_AccBody
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Hat, Slot_CostumeHelm))           // Equ_AccHeadA
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Pet))                             // Equ_MiniMon_R (slot 28 / Vanity 40)
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Glasses))                         // Equ_Eye
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeShield))                   // Equ_AccLeftHand
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CostumeWeapon))                   // Equ_AccRightHand
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Wing))                            // Equ_AccBack
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_CosEffect))                       // Equ_CosEff
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Tail))                            // Equ_AccHip
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_Minimon1))                        // Equ_Minimon (slot 25 / Vanity 38)
+	pw.WriteUint16(p.getEffectiveVisualEquip(Slot_AccShield))                       // Equ_AccShield
 
 	// Serialización exacta de los 3 bytes de upgrade visual de Zone.pdb
 	var rh, lh, body, pants, boots byte
@@ -1238,7 +1398,28 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	pw.WriteUint16(p.MoverHandle) // 0x0e6 (230): nMoverHnd (2)
 	pw.WriteByte(p.MoverSlot)     // 0x0e8 (232): nMoverSlot (1)
 	pw.WriteByte(p.KQTeam)        // 0x0e9 (233): nKQTeamType (1)
-	pw.WriteByte(0)               // 0x0ea (234): IsUseItemMinimon (1)
+	if p.hasActiveMinimonAutoUse() {
+		pw.WriteByte(1) // 0x0ea (234): IsUseItemMinimon (1)
+	} else {
+		pw.WriteByte(0) // 0x0ea (234): IsUseItemMinimon (1)
+	}
+}
+
+func (p *ZonePlayer) hasActiveMinimonAutoUse() bool {
+	if p == nil {
+		return false
+	}
+	for _, id := range p.MinimonNormalSlots {
+		if id != 0 {
+			return true
+		}
+	}
+	for _, id := range p.MinimonChargedSlots {
+		if id != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncLearnedSkills sincroniza el caché en memoria de habilidades aprendidas del jugador.

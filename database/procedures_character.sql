@@ -15907,3 +15907,121 @@ sp_body: BEGIN
     END IF;
 END$$
 DELIMITER ;
+
+-- ----------------------------------------------------------------------------
+-- Mailbox Stored Procedures (Dept 0x36 / tMail)
+-- ----------------------------------------------------------------------------
+
+DROP PROCEDURE IF EXISTS `usp_Mail_List`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_List`(
+    IN in_nCharNo INT,
+    IN in_bIsGift TINYINT
+)
+BEGIN
+    SELECT nMailNo, nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
+           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift, dCreatedAt
+    FROM tMail
+    WHERE nReceiverCharNo = in_nCharNo AND bIsGift = in_bIsGift
+    ORDER BY nMailNo DESC
+    LIMIT 50;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_Get`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_Get`(
+    IN in_nMailNo INT UNSIGNED,
+    IN in_nReceiverCharNo INT
+)
+BEGIN
+    SELECT nMailNo, nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
+           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift, dCreatedAt
+    FROM tMail
+    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo
+    LIMIT 1;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_Send`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_Send`(
+    IN in_nSenderCharNo INT,
+    IN in_sSenderName VARCHAR(20),
+    IN in_nReceiverCharNo INT,
+    IN in_sReceiverName VARCHAR(20),
+    IN in_sSubject VARCHAR(32),
+    IN in_sBody VARCHAR(512),
+    IN in_nMoney BIGINT,
+    IN in_nItemID SMALLINT UNSIGNED,
+    IN in_nItemLot INT,
+    IN in_nItemUpgrade TINYINT UNSIGNED,
+    IN in_bIsGift TINYINT
+)
+BEGIN
+    INSERT INTO tMail (
+        nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
+        sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift
+    ) VALUES (
+        in_nSenderCharNo, in_sSenderName, in_nReceiverCharNo, in_sReceiverName,
+        in_sSubject, in_sBody, in_nMoney, in_nItemID, in_nItemLot, in_nItemUpgrade, 0, in_bIsGift
+    );
+    SELECT LAST_INSERT_ID() AS nMailNo;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_MarkRead`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_MarkRead`(
+    IN in_nMailNo INT UNSIGNED,
+    IN in_nReceiverCharNo INT
+)
+BEGIN
+    UPDATE tMail
+    SET bIsRead = 1
+    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_ClaimAttachments`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_ClaimAttachments`(
+    IN in_nMailNo INT UNSIGNED,
+    IN in_nReceiverCharNo INT,
+    IN in_bClaimMoney TINYINT,
+    IN in_bClaimItem TINYINT
+)
+BEGIN
+    UPDATE tMail
+    SET nMoney       = IF(in_bClaimMoney <> 0, 0, nMoney),
+        nItemID      = IF(in_bClaimItem  <> 0, 0, nItemID),
+        nItemLot     = IF(in_bClaimItem  <> 0, 0, nItemLot),
+        nItemUpgrade = IF(in_bClaimItem  <> 0, 0, nItemUpgrade),
+        bIsRead      = 1
+    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_Delete`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_Delete`(
+    IN in_nMailNo INT UNSIGNED,
+    IN in_nReceiverCharNo INT
+)
+BEGIN
+    DELETE FROM tMail
+    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Mail_CountUnread`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Mail_CountUnread`(
+    IN in_nCharNo INT
+)
+BEGIN
+    SELECT COUNT(*) AS nUnread
+    FROM tMail
+    WHERE nReceiverCharNo = in_nCharNo AND bIsRead = 0;
+END$$
+DELIMITER ;
