@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"math"
 	"strings"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -126,26 +127,30 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		return
 	}
 
-	// 0x00524C1B..0x00524C75: validar catálogo del NPC mercader actual -> 0x0203
-	if player.OpenNPCMobID != 0 && player.CurrentMap != nil && h.dataStore != nil && h.dataStore.NPCItem != nil {
-		var npcRoleArg string
-		for _, n := range player.CurrentMap.GetAllNPCs() {
-			if n != nil && n.MobID == player.OpenNPCMobID {
-				npcRoleArg = n.RoleArg
-				if npcRoleArg == "" {
-					npcRoleArg = n.Name
-				}
-				break
-			}
+	// 0x00524C1B..0x00524C75: exigir NPC mercader abierto y validar su catálogo oficial -> 0x0203
+	if player.OpenNPCMobID == 0 || player.CurrentMap == nil || h.dataStore == nil || h.dataStore.NPCItem == nil {
+		sendBuyAck(errItemBuyNotInShop)
+		return
+	}
+	var openNPC *ZoneNPC
+	for _, n := range player.CurrentMap.GetAllNPCs() {
+		if n != nil && n.MobID == player.OpenNPCMobID {
+			openNPC = n
+			break
 		}
-		if npcRoleArg != "" {
-			if merchant, exists := h.dataStore.NPCItem.GetMerchant(npcRoleArg); exists && merchant != nil {
-				if !merchant.HasItem(info.InxName) {
-					sendBuyAck(errItemBuyNotInShop)
-					return
-				}
-			}
-		}
+	}
+	if openNPC == nil {
+		sendBuyAck(errItemBuyNotInShop)
+		return
+	}
+	// data/NPCItemList/<MobName>.json se indexa por MobName (openNPC.Name); fallback a RoleArg
+	merchant, exists := h.dataStore.NPCItem.GetMerchant(openNPC.Name)
+	if (!exists || merchant == nil) && openNPC.RoleArg != "" {
+		merchant, exists = h.dataStore.NPCItem.GetMerchant(openNPC.RoleArg)
+	}
+	if !exists || merchant == nil || !merchant.HasItem(info.InxName) {
+		sendBuyAck(errItemBuyNotInShop)
+		return
 	}
 
 	// 0x00524F56..0x00524F63: clamp lot = min(lot, MaxLot) sin mutar por ItemShop.shn
@@ -204,16 +209,24 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 	}
 
 	// 0x00524D33..0x00524D56: si no tiene precio en ninguna moneda -> 0x0203
-	totalPrice := uint64(info.BuyPrice) * uint64(actualLot)
+	var totalPrice uint64
 	if isItemMoney {
 		totalPrice = 0
 	} else if info.BuyPrice == 0 {
 		sendBuyAck(errItemBuyNotInShop)
 		return
+	} else if uint64(info.BuyPrice) > uint64(math.MaxInt64)/uint64(actualLot) {
+		sendBuyAck(errItemBuyNoCen)
+		return
+	} else {
+		totalPrice = uint64(info.BuyPrice) * uint64(actualLot)
 	}
 
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
+
 	// 0x00524D60..0x00524DA8: Cen insuficiente -> 0x020B
-	if uint64(player.Char.TCharacterState.Money) < totalPrice {
+	if player.Char.TCharacterState.Money < 0 || uint64(player.Char.TCharacterState.Money) < totalPrice {
 		sendBuyAck(errItemBuyNoCen)
 		return
 	}
@@ -838,6 +851,11 @@ func (h *Handler) handleItemGuildStorageWithdrawReq(client *network.Client, pkt 
 		sendAck(0, errGuildStorageState)
 		return
 	}
+	h.guildStorageMu.Lock()
+	defer h.guildStorageMu.Unlock()
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
+
 	// 0x00537472: solo so_ply_GetMyGuildNo (sin fallback a Academy)
 	g, _, gErr := h.charRepo.GetGuildByCharID(player.Char.ID)
 	if gErr != nil || g == nil || g.ID <= 0 {
@@ -846,25 +864,29 @@ func (h *Handler) handleItemGuildStorageWithdrawReq(client *network.Client, pkt 
 	}
 	gid := g.ID
 	// 0x00537503..0x0053752D: clamp a saldo del gremio; 0 -> 0x1483
-	if g.Money > 0 && cen > uint64(g.Money) {
-		cen = uint64(g.Money)
-	}
-	if cen == 0 {
+	if g.Money <= 0 {
 		sendAck(0, errGuildStorageNoCen)
 		return
 	}
-	rem, _, err := h.charRepo.SubGuildMoney(gid, player.Char.ID, int64(cen))
+	if cen > uint64(g.Money) {
+		cen = uint64(g.Money)
+	}
+	if cen == 0 || cen > uint64(math.MaxInt64) || player.Char.TCharacterState.Money > math.MaxInt64-int64(cen) {
+		sendAck(0, errGuildStorageNoCen)
+		return
+	}
+	memberMoney, guildRem, err := h.charRepo.SubGuildMoney(gid, player.Char.ID, int64(cen))
 	if err != nil {
 		sendAck(0, errGuildStorageDenied)
 		return
 	}
-	player.Char.TCharacterState.Money += int64(cen)
+	player.Char.TCharacterState.Money = memberMoney
 	h.syncPlayerMoney(player)
-	sendAck(uint64(rem), errGuildStorageSuccess)
+	sendAck(uint64(guildRem), errGuildStorageSuccess)
 	// Nota: 0x7493 en Zone.exe (0x005377C8) es S2S Zone->WorldManager (zs_worlddata), no S2C al cliente.
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
-		h.gameLogDispatcher.EnqueueTypeB(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, gid, 0, int64(cen), int(rem), 0, 0)
+		h.gameLogDispatcher.EnqueueTypeB(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, gid, 0, int64(cen), int(guildRem), 0, 0)
 	}
 }
 
@@ -902,6 +924,11 @@ func (h *Handler) handleItemAcademyStorageWithdrawReq(client *network.Client, pk
 		sendAck(0, errAcademyWithdrawState)
 		return
 	}
+	h.guildStorageMu.Lock()
+	defer h.guildStorageMu.Unlock()
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
+
 	gid := h.resolvePlayerGuildID(player)
 	if gid <= 0 {
 		sendAck(0, errAcademyWithdrawNoGuild)
@@ -920,7 +947,7 @@ func (h *Handler) handleItemAcademyStorageWithdrawReq(client *network.Client, pk
 	if cen > avail {
 		cen = avail
 	}
-	if cen == 0 {
+	if cen == 0 || cen > uint64(math.MaxInt64) || player.Char.TCharacterState.Money > math.MaxInt64-int64(cen) {
 		sendAck(uint64(cur), errAcademyWithdrawNoCen)
 		return
 	}

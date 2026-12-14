@@ -167,6 +167,12 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 		_ = client.SendPacket(ack)
 	}
 
+	// Anti-duplicación: prohibir envío de correo mientras hay Trade/Booth activo o estado inválido
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(1)
+		return
+	}
+
 	toName, err := readFixedString(pkt.Reader, 16)
 	if err != nil || toName == "" {
 		sendAck(1)
@@ -204,8 +210,11 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 		return
 	}
 
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
+
 	money := int64(moneyU32)
-	if money > 0 && player.Char.TCharacterState.Money < money {
+	if money > 0 && (player.Char.TCharacterState.Money < 0 || player.Char.TCharacterState.Money < money) {
 		sendAck(3) // dinero insuficiente
 		return
 	}
@@ -240,20 +249,27 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 			mail.ItemLot = 1
 		}
 		mail.ItemUpgrade = 0
+		// Anti-duplicación: remover el ítem ANTES de crear el correo; si SendMail falla, revertir.
+		if err := h.charRepo.DeleteItem(attachedItem.ItemKey); err != nil {
+			sendAck(6)
+			return
+		}
 	}
 
 	if _, err := h.charRepo.SendMail(mail); err != nil {
+		if attachedItem != nil {
+			_ = h.charRepo.CreateItem(attachedItem)
+		}
 		sendAck(6)
 		return
 	}
 
-	// Descontar dinero e ítem al remitente
+	// Descontar dinero y notificar celda vacía al remitente
 	if money > 0 {
 		player.Char.TCharacterState.Money -= money
 		h.syncPlayerMoney(player)
 	}
 	if attachedItem != nil {
-		_ = h.charRepo.DeleteItem(attachedItem.ItemKey)
 		h.sendCellChange(client, 9, attachedItem.Storage, nil, 0xFFFF)
 	}
 
@@ -300,6 +316,14 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 		_ = client.SendPacket(ack)
 	}
 
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendClaimAck(1)
+		return
+	}
+
+	player.moneyMu.Lock()
+	defer player.moneyMu.Unlock()
+
 	m, err := h.charRepo.GetMail(mailID, player.Char.ID)
 	if err != nil || m == nil {
 		sendClaimAck(1)
@@ -308,6 +332,10 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 
 	wantMoney := (claimType == 0 || claimType == 1) && m.Money > 0
 	wantItem := (claimType == 0 || claimType == 2) && m.ItemID > 0
+	if !wantMoney && !wantItem {
+		sendClaimAck(1)
+		return
+	}
 
 	var freeSlot int16 = -1
 	if wantItem {

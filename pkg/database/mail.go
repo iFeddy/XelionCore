@@ -105,6 +105,9 @@ func (r *MySQLCharacterRepository) MarkMailRead(mailID uint32, receiverCharNo in
 }
 
 func (r *MySQLCharacterRepository) ClaimMailAttachments(mailID uint32, receiverCharNo int, claimMoney, claimItem bool) error {
+	if !claimMoney && !claimItem {
+		return fmt.Errorf("nothing to claim")
+	}
 	cMoney, cItem := 0, 0
 	if claimMoney {
 		cMoney = 1
@@ -112,8 +115,26 @@ func (r *MySQLCharacterRepository) ClaimMailAttachments(mailID uint32, receiverC
 	if claimItem {
 		cItem = 1
 	}
-	_, err := r.db.Exec("CALL usp_Mail_ClaimAttachments(?, ?, ?, ?)", mailID, receiverCharNo, cMoney, cItem)
-	return err
+	// Actualización condicional atómica para impedir doble reclamo concurrente
+	res, err := r.db.Exec(
+		`UPDATE tMail
+		 SET nMoney       = IF(? <> 0, 0, nMoney),
+		     nItemID      = IF(? <> 0, 0, nItemID),
+		     nItemLot     = IF(? <> 0, 0, nItemLot),
+		     nItemUpgrade = IF(? <> 0, 0, nItemUpgrade),
+		     bIsRead      = 1
+		 WHERE nMailNo = ? AND nReceiverCharNo = ?
+		   AND (? = 0 OR nMoney > 0)
+		   AND (? = 0 OR nItemID > 0)`,
+		cMoney, cItem, cItem, cItem, mailID, receiverCharNo, cMoney, cItem,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("mail attachments already claimed")
+	}
+	return nil
 }
 
 func (r *MySQLCharacterRepository) DeleteMail(mailID uint32, receiverCharNo int) error {
@@ -192,17 +213,22 @@ func (r *MemoryCharacterRepository) MarkMailRead(mailID uint32, receiverCharNo i
 func (r *MemoryCharacterRepository) ClaimMailAttachments(mailID uint32, receiverCharNo int, claimMoney, claimItem bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if m := r.mails[mailID]; m != nil && m.ReceiverCharNo == receiverCharNo {
-		if claimMoney {
-			m.Money = 0
-		}
-		if claimItem {
-			m.ItemID = 0
-			m.ItemLot = 0
-			m.ItemUpgrade = 0
-		}
-		m.IsRead = true
+	m := r.mails[mailID]
+	if m == nil || m.ReceiverCharNo != receiverCharNo {
+		return fmt.Errorf("mail not found")
 	}
+	if (claimMoney && m.Money <= 0) || (claimItem && m.ItemID == 0) || (!claimMoney && !claimItem) {
+		return fmt.Errorf("mail attachments already claimed")
+	}
+	if claimMoney {
+		m.Money = 0
+	}
+	if claimItem {
+		m.ItemID = 0
+		m.ItemLot = 0
+		m.ItemUpgrade = 0
+	}
+	m.IsRead = true
 	return nil
 }
 

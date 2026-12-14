@@ -2894,6 +2894,11 @@ func (r *MemoryCharacterRepository) DismissGuild(guildID int) error {
 }
 
 func (r *MemoryCharacterRepository) SetGuildMoney(guildID int, money uint64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g, ok := r.guilds[guildID]; ok && g != nil {
+		g.Money = money
+	}
 	return nil
 }
 

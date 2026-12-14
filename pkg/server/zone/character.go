@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"sync"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/classparam"
@@ -282,6 +283,7 @@ type PendingSkillCast struct {
 type ZonePlayer struct {
 	Client        *network.Client
 	Char          *database.Character
+	moneyMu       sync.Mutex // serializa mutaciones concurrentes de Money/ítems entre goroutines (Trade/Booth/Mail/GuildStorage)
 	AccountID     int
 	Username      string
 	Admin         uint8

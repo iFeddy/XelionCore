@@ -2,6 +2,7 @@ package zone
 
 import (
 	"encoding/binary"
+	"math"
 	"strings"
 	"sync"
 
@@ -9,6 +10,31 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
+
+// lockTwoPlayersMoney bloquea los mutex de dinero/ítems de dos jugadores en orden determinístico por Char.ID
+// para evitar deadlocks en operaciones concurrentes (Trade / Booth).
+func lockTwoPlayersMoney(a, b *ZonePlayer) func() {
+	if a == nil && b == nil {
+		return func() {}
+	}
+	if a == nil {
+		b.moneyMu.Lock()
+		return func() { b.moneyMu.Unlock() }
+	}
+	if b == nil || a == b {
+		a.moneyMu.Lock()
+		return func() { a.moneyMu.Unlock() }
+	}
+	if a.Char != nil && b.Char != nil && a.Char.ID > b.Char.ID {
+		a, b = b, a
+	}
+	a.moneyMu.Lock()
+	b.moneyMu.Lock()
+	return func() {
+		b.moneyMu.Unlock()
+		a.moneyMu.Unlock()
+	}
+}
 
 // === Dept 19: SafeTrade (`NC_TRADE`) ===
 
@@ -508,11 +534,17 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 	// Ambos jugadores bloquearon y confirmaron: validar inventario, distancia, Cen e ítems anti-duplicación
 	pA := h.findPlayerByCharID(sess.SideA.CharID)
 	pB := h.findPlayerByCharID(sess.SideB.CharID)
+	unlockMoney := lockTwoPlayersMoney(pA, pB)
+	defer unlockMoney()
+
 	if pA == nil || pB == nil || pA.Char == nil || pB.Char == nil ||
 		!h.inRangeSq(pA, pB, 1000000) ||
 		pA.Char.TCharacterState.Money < 0 || pB.Char.TCharacterState.Money < 0 ||
+		sess.SideA.Cen > uint64(math.MaxInt64) || sess.SideB.Cen > uint64(math.MaxInt64) ||
 		uint64(pA.Char.TCharacterState.Money) < sess.SideA.Cen ||
-		uint64(pB.Char.TCharacterState.Money) < sess.SideB.Cen {
+		uint64(pB.Char.TCharacterState.Money) < sess.SideB.Cen ||
+		pA.Char.TCharacterState.Money-int64(sess.SideA.Cen) > math.MaxInt64-int64(sess.SideB.Cen) ||
+		pB.Char.TCharacterState.Money-int64(sess.SideB.Cen) > math.MaxInt64-int64(sess.SideA.Cen) {
 		sess.Finished = true
 		if pA != nil {
 			pA.ActiveTrade = nil
@@ -539,38 +571,58 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	// Ejecutar transferencias atómicas de ítems (CALL usp_SafeTrade_setAll + mover en RAM/UI)
+	// Ejecutar transferencias atómicas con rollback completo si falla cualquier ítem intermedio
+	type movedRecord struct {
+		it        *database.Item
+		origOwner int
+		origSlot  int16
+		newOwner  int
+		newSlot   int16
+		fromP     *ZonePlayer
+		toP       *ZonePlayer
+	}
+	var moved []movedRecord
+	rollbackMoved := func() {
+		for i := len(moved) - 1; i >= 0; i-- {
+			m := moved[i]
+			_ = h.charRepo.SafeTradeAll(m.origOwner, m.newOwner, 0, m.it.ItemKey, 9, m.origSlot)
+		}
+		sess.Finished = true
+		pA.ActiveTrade = nil
+		pB.ActiveTrade = nil
+		_ = pA.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+		_ = pB.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+	}
+
 	for i, it := range itemsFromA {
 		dstSlot := freeB[i]
 		if err := h.charRepo.SafeTradeAll(pB.Char.ID, pA.Char.ID, 0, it.ItemKey, 9, dstSlot); err != nil {
-			sess.Finished = true
-			pA.ActiveTrade = nil
-			pB.ActiveTrade = nil
-			_ = pA.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
-			_ = pB.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+			rollbackMoved()
 			return
 		}
-		oldSlot := it.Storage
-		it.Owner = pB.Char.ID
-		it.Storage = dstSlot
-		h.sendCellChangeFull(pA.Client, 9, oldSlot, nil, 0xFFFF)
-		h.sendCellChangeFull(pB.Client, 9, dstSlot, it, 0xFFFF)
+		moved = append(moved, movedRecord{
+			it: it, origOwner: pA.Char.ID, origSlot: it.Storage,
+			newOwner: pB.Char.ID, newSlot: dstSlot, fromP: pA, toP: pB,
+		})
 	}
 	for i, it := range itemsFromB {
 		dstSlot := freeA[i]
 		if err := h.charRepo.SafeTradeAll(pA.Char.ID, pB.Char.ID, 0, it.ItemKey, 9, dstSlot); err != nil {
-			sess.Finished = true
-			pA.ActiveTrade = nil
-			pB.ActiveTrade = nil
-			_ = pA.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
-			_ = pB.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+			rollbackMoved()
 			return
 		}
-		oldSlot := it.Storage
-		it.Owner = pA.Char.ID
-		it.Storage = dstSlot
-		h.sendCellChangeFull(pB.Client, 9, oldSlot, nil, 0xFFFF)
-		h.sendCellChangeFull(pA.Client, 9, dstSlot, it, 0xFFFF)
+		moved = append(moved, movedRecord{
+			it: it, origOwner: pB.Char.ID, origSlot: it.Storage,
+			newOwner: pA.Char.ID, newSlot: dstSlot, fromP: pB, toP: pA,
+		})
+	}
+
+	// Todas las transferencias DB tuvieron éxito: aplicar cambios en RAM y notificar UI
+	for _, m := range moved {
+		m.it.Owner = m.newOwner
+		m.it.Storage = m.newSlot
+		h.sendCellChangeFull(m.fromP.Client, 9, m.origSlot, nil, 0xFFFF)
+		h.sendCellChangeFull(m.toP.Client, 9, m.newSlot, m.it, 0xFFFF)
 	}
 
 	// Transferir Cen neta
@@ -698,6 +750,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 	}
 	copy(booth.Signboard[:], signBytes)
 
+	seenInvSlots := make(map[uint8]bool, numItems)
 	for i := 0; i < numItems; i++ {
 		invSlot, err := pkt.Reader.ReadByte()
 		if err != nil {
@@ -709,6 +762,10 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 		if lot == 0 {
 			lot = 1
 		}
+		if unitCost > uint64(math.MaxInt64)/uint64(lot) {
+			sendOpenAck(0x0A42)
+			return
+		}
 		entry := &BoothItemSlot{
 			BoothSlot:  boothSlot,
 			InvenSlot:  invSlot,
@@ -717,8 +774,20 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 			ItemHandle: (uint32(player.MapObjectID) << 16) | uint32(boothSlot),
 		}
 		if isSell {
+			if seenInvSlots[invSlot] {
+				sendOpenAck(0x0A43)
+				return
+			}
 			it := h.findItemAt(player.Char.ID, 9, int16(invSlot))
 			if it == nil {
+				sendOpenAck(0x0A43)
+				return
+			}
+			curLot := uint32(it.Flags)
+			if curLot == 0 {
+				curLot = 1
+			}
+			if uint32(lot) > curLot {
 				sendOpenAck(0x0A43)
 				return
 			}
@@ -726,6 +795,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 				sendOpenAck(0x0A44)
 				return
 			}
+			seenInvSlots[invSlot] = true
 			entry.ItemKey = it.ItemKey
 			entry.ItemID = it.ItemID
 		} else {
@@ -924,14 +994,26 @@ func (h *Handler) handleBoothItemTradeReq(client *network.Client, pkt *protocol.
 	booth.mu.Lock()
 	defer booth.mu.Unlock()
 
+	unlockMoney := lockTwoPlayersMoney(buyer, seller)
+	defer unlockMoney()
+
 	entry, exists := booth.Slots[slot]
 	if !exists || entry == nil || reqNum > entry.Lot || !booth.IsSell {
+		sendAck(0x0A42)
+		return
+	}
+	// Anti-overflow: impedir wrap-around en UnitCost * reqNum o casteo negativo a int64
+	if entry.UnitCost > uint64(math.MaxInt64)/uint64(reqNum) {
 		sendAck(0x0A42)
 		return
 	}
 	totalCost := entry.UnitCost * uint64(reqNum)
 	if buyer.Char.TCharacterState.Money < 0 || uint64(buyer.Char.TCharacterState.Money) < totalCost {
 		sendAck(0x020E)
+		return
+	}
+	if seller.Char.TCharacterState.Money < 0 || seller.Char.TCharacterState.Money > math.MaxInt64-int64(totalCost) {
+		sendAck(0x0A42)
 		return
 	}
 

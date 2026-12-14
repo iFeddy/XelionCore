@@ -44,6 +44,7 @@ type Handler struct {
 	kqRuntime         *ZoneKQRuntime
 	repurchaseMu      sync.RWMutex
 	repurchaseCache   map[int][]*RepurchaseEntry
+	guildStorageMu    sync.Mutex // serializa retiros concurrentes de GuildStorage / AcademyStorage
 }
 
 // SetGameLogDispatcher configura el despachador de logs de auditoría para ZoneService.

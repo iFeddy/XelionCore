@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"testing"
 
+	"github.com/iFeddy/XelionCore/pkg/data/npcitem"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -11,24 +12,62 @@ import (
 func TestBlock2_BuySellRepurchaseStorageChargedReward(t *testing.T) {
 	h, _, player, conn := setupItemBlockTestEnv(t)
 
-	// Buscar un ítem con BuyPrice > 0, SellPrice > 0 y DemandLv >= 2 (y vendible)
+	if h.dataStore == nil {
+		h.dataStore = &DataStore{}
+	}
+	if h.dataStore.NPCItem == nil {
+		npcDB, err := npcitem.LoadFromDir("../../../data/NPCItemList")
+		if err != nil {
+			t.Fatalf("LoadFromDir NPCItemList failed: %v", err)
+		}
+		h.dataStore.NPCItem = npcDB
+	}
+
+	// Registrar un NPC mercader oficial (RouSmithJames) en el mapa de prueba
+	player.CurrentMap.AddNPC(&ZoneNPC{
+		Handle:  500,
+		MobID:   500,
+		Name:    "RouSmithJames",
+		Role:    "Merchant",
+		RoleArg: "Weapon",
+	})
+
+	// Buscar un NPC mercader en el mapa y un ítem de su catálogo con BuyPrice > 0, SellPrice > 0 y DemandLv >= 2
 	var buyableID uint16
 	var buyPrice, sellPrice uint32
 	var demandLv uint32
+	var merchantMobID uint16
 	foundBuyable := false
-	for id := uint16(0); id < 20000; id++ {
-		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.BuyPrice > 0 && info.SellPrice > 0 && info.DemandLv >= 2 && info.MaxLot >= 1 && !h.getBelongRule(id).NoSell {
-			buyableID = id
-			buyPrice = info.BuyPrice
-			sellPrice = info.SellPrice
-			demandLv = info.DemandLv
-			foundBuyable = true
+	for _, n := range player.CurrentMap.GetAllNPCs() {
+		if n == nil || h.dataStore == nil || h.dataStore.NPCItem == nil {
+			continue
+		}
+		m, ok := h.dataStore.NPCItem.GetMerchant(n.Name)
+		if !ok || m == nil {
+			m, ok = h.dataStore.NPCItem.GetMerchant(n.RoleArg)
+		}
+		if !ok || m == nil {
+			continue
+		}
+		for id := uint16(0); id < 20000; id++ {
+			if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.BuyPrice > 0 && info.SellPrice > 0 && info.DemandLv >= 2 && info.MaxLot >= 1 && !h.getBelongRule(id).NoSell && m.HasItem(info.InxName) {
+				buyableID = id
+				buyPrice = info.BuyPrice
+				sellPrice = info.SellPrice
+				demandLv = info.DemandLv
+				merchantMobID = n.MobID
+				foundBuyable = true
+				break
+			}
+		}
+		if foundBuyable {
 			break
 		}
 	}
 	if !foundBuyable {
-		t.Fatal("could not find buyable item with DemandLv >= 2")
+		t.Fatal("could not find merchant buyable item with DemandLv >= 2")
 	}
+	player.OpenNPCMobID = merchantMobID
 
 	// 1. BUY: nivel menor a DemandLv -> 0x0211 (0x00524BCE)
 	player.Char.Level = byte(demandLv - 1)
