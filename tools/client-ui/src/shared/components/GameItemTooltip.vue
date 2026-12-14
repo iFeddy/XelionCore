@@ -3,8 +3,6 @@ import { computed } from 'vue'
 import type { GameItemAsset } from '../gameAssets'
 import GameItemIcon from './GameItemIcon.vue'
 
-export type DeliveryStatus = 'claimed' | 'claimable' | 'pending' | 'missed' | 'locked'
-
 const props = defineProps<{
   visible: boolean
   x: number
@@ -12,12 +10,10 @@ const props = defineProps<{
   item?: GameItemAsset | null
   fallbackName?: string
   quantity?: number
-  status?: DeliveryStatus
-  requirement?: string
 }>()
 
 const TOOLTIP_WIDTH = 256
-const TOOLTIP_HEIGHT = 148
+const TOOLTIP_HEIGHT = 112
 const OFFSET = 14
 
 const positionStyle = computed(() => {
@@ -41,38 +37,6 @@ const positionStyle = computed(() => {
 })
 
 const displayName = computed(() => props.item?.name || props.fallbackName || 'Recompensa')
-
-const statusMeta = computed(() => {
-  switch (props.status) {
-    case 'claimed':
-      return {
-        text: 'Entregado',
-        cls: 'bg-emerald-950/90 border-emerald-500/60 text-emerald-300',
-      }
-    case 'claimable':
-      return {
-        text: 'Listo para reclamar',
-        cls: 'bg-amber-950/90 border-amber-400/70 text-[#ffe45e]',
-      }
-    case 'pending':
-      return {
-        text: 'Se entregará al completar hoy',
-        cls: 'bg-cyan-950/90 border-cyan-400/60 text-cyan-200',
-      }
-    case 'missed':
-      return {
-        text: 'Día no completado',
-        cls: 'bg-red-950/90 border-red-500/60 text-red-300',
-      }
-    case 'locked':
-      return {
-        text: 'Se entregará al completar',
-        cls: 'bg-slate-900/90 border-white/15 text-slate-300',
-      }
-    default:
-      return null
-  }
-})
 </script>
 
 <template>
@@ -116,19 +80,6 @@ const statusMeta = computed(() => {
       >
         {{ item.description }}
       </p>
-
-      <div v-if="statusMeta || requirement" class="mt-2 pt-1.5 border-t border-white/10 flex flex-col gap-1">
-        <span
-          v-if="statusMeta"
-          class="inline-flex self-start items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold leading-none"
-          :class="statusMeta.cls"
-        >
-          {{ statusMeta.text }}
-        </span>
-        <span v-if="requirement" class="text-[10px] text-slate-400 leading-tight">
-          {{ requirement }}
-        </span>
-      </div>
     </div>
   </Teleport>
 </template>

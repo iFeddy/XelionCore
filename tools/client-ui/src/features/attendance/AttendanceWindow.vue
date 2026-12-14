@@ -5,7 +5,7 @@ import { xelion } from '../../core/bridge/xelion'
 import rewardConfig from '../../../../../data/World/Attendance/AttendanceReward.json'
 import { getAttendanceMilestones, getGameItemByInx, type GameItemAsset } from '../../shared/gameAssets'
 import GameItemIcon from '../../shared/components/GameItemIcon.vue'
-import GameItemTooltip, { type DeliveryStatus } from '../../shared/components/GameItemTooltip.vue'
+import GameItemTooltip from '../../shared/components/GameItemTooltip.vue'
 import type { DayReward, MilestoneReward } from './types'
 import AttendanceDaySlot from './AttendanceDaySlot.vue'
 import RewardBurst from './RewardBurst.vue'
@@ -38,26 +38,10 @@ interface ActiveTooltip {
   item: GameItemAsset | null
   fallbackName: string
   quantity: number
-  status: DeliveryStatus
-  requirement?: string
 }
 
 const tooltip = ref<ActiveTooltip | null>(null)
 const milestoneAssets = ref<Record<number, GameItemAsset>>({})
-
-function dayDeliveryStatus(d: DayReward): DeliveryStatus {
-  if (d.claimed) return 'claimed'
-  if (d.claimable) return 'claimable'
-  if (d.todayPending) return 'pending'
-  if (d.missed) return 'missed'
-  return 'locked'
-}
-
-function milestoneDeliveryStatus(m: MilestoneReward): DeliveryStatus {
-  if (m.claimed) return 'claimed'
-  if (m.claimable) return 'claimable'
-  return 'locked'
-}
 
 function onDayHoverStart(item: DayReward, ev: MouseEvent) {
   tooltip.value = {
@@ -66,8 +50,6 @@ function onDayHoverStart(item: DayReward, ev: MouseEvent) {
     item: item.asset ?? null,
     fallbackName: item.reward,
     quantity: item.quantity,
-    status: dayDeliveryStatus(item),
-    requirement: item.label,
   }
 }
 
@@ -78,8 +60,6 @@ function onMilestoneHoverStart(m: MilestoneReward, ev: MouseEvent) {
     item: m.asset ?? null,
     fallbackName: m.label,
     quantity: m.quantity,
-    status: milestoneDeliveryStatus(m),
-    requirement: m.requirement,
   }
 }
 
@@ -373,8 +353,6 @@ onUnmounted(() => {
       :item="tooltip?.item"
       :fallback-name="tooltip?.fallbackName"
       :quantity="tooltip?.quantity"
-      :status="tooltip?.status"
-      :requirement="tooltip?.requirement"
     />
   </div>
 </template>
