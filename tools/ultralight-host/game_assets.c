@@ -153,15 +153,11 @@ static bool ShnOpen(const char* path, ShnTable* out) {
     memset(out, 0, sizeof(*out));
     size_t fileSz = 0;
     uint8_t* raw = ReadWholeFile(path, &fileSz);
-    if (!raw || fileSz < 40) {
+    if (!raw || fileSz < 52) {
         free(raw);
         return false;
     }
-    uint32_t dataLen = RdU32(raw + 32);
-    if (36u + dataLen > fileSz || dataLen < 16) {
-        free(raw);
-        return false;
-    }
+    size_t dataLen = fileSz - 36u;
     uint8_t* dec = raw + 36;
     DecryptShnInPlace(dec, dataLen);
 

@@ -80,7 +80,7 @@ const statusMeta = computed(() => {
     <div
       v-if="visible"
       :style="positionStyle"
-      class="fixed z-[9999] w-64 pointer-events-none select-none rounded-lg border border-[#c7a14a]/75 bg-[#0b101b]/95 p-2.5 shadow-[0_8px_24px_rgba(0,0,0,0.85)] backdrop-blur-sm"
+      class="fixed z-[9999] w-64 pointer-events-none select-none rounded-lg border border-[#dddddd] outline outline-1 outline-[#080b12] bg-[#0b101b]/95 p-2.5 shadow-[inset_0_0_0_1px_#162036,0_6px_16px_rgba(0,0,0,0.85)] backdrop-blur-sm"
     >
       <div class="flex items-start gap-2.5">
         <div
