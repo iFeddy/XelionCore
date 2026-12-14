@@ -8,13 +8,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <AppCore/CAPI.h>
 #include <JavaScriptCore/JavaScript.h>
 #include <Ultralight/CAPI.h>
 
@@ -721,6 +721,245 @@ static bool ConnectIpcPipe(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Custom Ultralight Platform (FileSystem, FontLoader, Logger) — zero AppCore.dll
+// Avoids AppCore.dll -> CoreMessaging.dll (WinRT) so xelion-ui-host runs on
+// both Windows and macOS/Linux Wine/CrossOver without missing WinRT DLLs.
+// ---------------------------------------------------------------------------
+static CRITICAL_SECTION g_logLock;
+static CRITICAL_SECTION g_fontLock;
+static FILE*            g_ulLogFile = NULL;
+
+static void FreeUlBuffer(void* user_data, void* data) {
+    (void)user_data;
+    free(data);
+}
+
+static void PlatformLog_Message(ULLogLevel level, ULString message) {
+    static const char* kLevelNames[] = { "FATAL", "ERROR", "WARN", "INFO", "DEBUG" };
+    const char* lvl = (level >= 0 && level <= kLogLevel_Debug) ? kLevelNames[level] : "LOG";
+    const char* msg = ulStringGetData(message);
+    size_t len = ulStringGetLength(message);
+
+    EnterCriticalSection(&g_logLock);
+    if (g_ulLogFile != NULL) {
+        fprintf(g_ulLogFile, "[%s] %.*s\n", lvl, (int)len, msg ? msg : "");
+        fflush(g_ulLogFile);
+    }
+    LeaveCriticalSection(&g_logLock);
+
+    if (level <= kLogLevel_Error) {
+        HostLog("[UL:%s] %.*s", lvl, (int)len, msg ? msg : "");
+    }
+}
+
+static bool ResolveRescorePath(ULString ulPath, char* out, size_t outCap) {
+    const char* rel = ulStringGetData(ulPath);
+    size_t relLen = ulStringGetLength(ulPath);
+    if (!rel || relLen == 0) return false;
+
+    while (relLen > 0 && (*rel == '/' || *rel == '\\')) {
+        rel++;
+        relLen--;
+    }
+
+    size_t baseLen = strlen(g_host.rescoreDir);
+    if (baseLen + 1 + relLen + 1 > outCap) return false;
+
+    memcpy(out, g_host.rescoreDir, baseLen);
+    out[baseLen] = '\\';
+    for (size_t i = 0; i < relLen; i++) {
+        char c = rel[i];
+        out[baseLen + 1 + i] = (c == '/') ? '\\' : c;
+    }
+    out[baseLen + 1 + relLen] = '\0';
+    return true;
+}
+
+static bool PlatformFS_FileExists(ULString path) {
+    char full[MAX_PATH * 2];
+    if (!ResolveRescorePath(path, full, sizeof(full))) return false;
+    DWORD attr = GetFileAttributesA(full);
+    return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) == 0);
+}
+
+static bool StrEndsWithI(const char* s, size_t len, const char* suffix) {
+    size_t slen = strlen(suffix);
+    if (len < slen) return false;
+    const char* p = s + (len - slen);
+    for (size_t i = 0; i < slen; i++) {
+        if (tolower((unsigned char)p[i]) != tolower((unsigned char)suffix[i])) return false;
+    }
+    return true;
+}
+
+static ULString PlatformFS_GetMimeType(ULString path) {
+    const char* s = ulStringGetData(path);
+    size_t len = ulStringGetLength(path);
+    if (s && len > 0) {
+        if (StrEndsWithI(s, len, ".html") || StrEndsWithI(s, len, ".htm")) return ulCreateString("text/html");
+        if (StrEndsWithI(s, len, ".js") || StrEndsWithI(s, len, ".mjs"))   return ulCreateString("application/javascript");
+        if (StrEndsWithI(s, len, ".css"))   return ulCreateString("text/css");
+        if (StrEndsWithI(s, len, ".json"))  return ulCreateString("application/json");
+        if (StrEndsWithI(s, len, ".svg"))   return ulCreateString("image/svg+xml");
+        if (StrEndsWithI(s, len, ".png"))   return ulCreateString("image/png");
+        if (StrEndsWithI(s, len, ".jpg") || StrEndsWithI(s, len, ".jpeg")) return ulCreateString("image/jpeg");
+        if (StrEndsWithI(s, len, ".webp"))  return ulCreateString("image/webp");
+        if (StrEndsWithI(s, len, ".gif"))   return ulCreateString("image/gif");
+        if (StrEndsWithI(s, len, ".woff2")) return ulCreateString("font/woff2");
+        if (StrEndsWithI(s, len, ".woff"))  return ulCreateString("font/woff");
+        if (StrEndsWithI(s, len, ".ttf"))   return ulCreateString("font/ttf");
+        if (StrEndsWithI(s, len, ".otf"))   return ulCreateString("font/otf");
+    }
+    return ulCreateString("application/octet-stream");
+}
+
+static ULString PlatformFS_GetCharset(ULString path) {
+    (void)path;
+    return ulCreateString("utf-8");
+}
+
+static ULBuffer PlatformFS_OpenFile(ULString path) {
+    char full[MAX_PATH * 2];
+    if (!ResolveRescorePath(path, full, sizeof(full))) return NULL;
+
+    HANDLE h = CreateFileA(full, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+
+    LARGE_INTEGER sz;
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || sz.QuadPart > (128LL * 1024 * 1024)) {
+        CloseHandle(h);
+        return NULL;
+    }
+
+    size_t byteSize = (size_t)sz.QuadPart;
+    uint8_t* buf = (uint8_t*)malloc(byteSize > 0 ? byteSize : 1);
+    if (!buf) {
+        CloseHandle(h);
+        return NULL;
+    }
+
+    size_t totalRead = 0;
+    while (totalRead < byteSize) {
+        DWORD chunk = (DWORD)((byteSize - totalRead) > (16 * 1024 * 1024) ? (16 * 1024 * 1024) : (byteSize - totalRead));
+        DWORD got = 0;
+        if (!ReadFile(h, buf + totalRead, chunk, &got, NULL) || got == 0) {
+            free(buf);
+            CloseHandle(h);
+            return NULL;
+        }
+        totalRead += got;
+    }
+    CloseHandle(h);
+
+    return ulCreateBuffer(buf, byteSize, NULL, FreeUlBuffer);
+}
+
+static ULFontFile LoadFontViaGdi(const char* faceName, int weight, bool italic) {
+    HDC hdc = CreateCompatibleDC(NULL);
+    if (!hdc) return NULL;
+
+    HFONT hFont = CreateFontA(
+        -16, 0, 0, 0,
+        weight > 0 ? weight : FW_NORMAL,
+        italic ? TRUE : FALSE,
+        FALSE, FALSE,
+        DEFAULT_CHARSET,
+        OUT_TT_PRECIS,
+        CLIP_DEFAULT_PRECIS,
+        DEFAULT_QUALITY,
+        DEFAULT_PITCH | FF_DONTCARE,
+        faceName
+    );
+    if (!hFont) {
+        DeleteDC(hdc);
+        return NULL;
+    }
+
+    HGDIOBJ old = SelectObject(hdc, hFont);
+    DWORD sz = GetFontData(hdc, 0, 0, NULL, 0);
+    ULFontFile result = NULL;
+    if (sz != GDI_ERROR && sz > 0 && sz < (64 * 1024 * 1024)) {
+        uint8_t* data = (uint8_t*)malloc(sz);
+        if (data) {
+            DWORD got = GetFontData(hdc, 0, 0, data, sz);
+            if (got == sz) {
+                ULBuffer ulBuf = ulCreateBuffer(data, sz, NULL, FreeUlBuffer);
+                result = ulFontFileCreateFromBuffer(ulBuf);
+                ulDestroyBuffer(ulBuf);
+            } else {
+                free(data);
+            }
+        }
+    }
+    SelectObject(hdc, old);
+    DeleteObject(hFont);
+    DeleteDC(hdc);
+    return result;
+}
+
+static ULString PlatformFont_GetFallback(void) {
+    return ulCreateString("Arial");
+}
+
+static ULString PlatformFont_GetFallbackForChars(ULString characters, int weight, bool italic) {
+    (void)characters;
+    (void)weight;
+    (void)italic;
+    return ulCreateString("Arial");
+}
+
+static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
+    char face[128];
+    const char* famData = ulStringGetData(family);
+    size_t famLen = ulStringGetLength(family);
+    if (famData && famLen > 0) {
+        size_t n = famLen < (sizeof(face) - 1) ? famLen : (sizeof(face) - 1);
+        memcpy(face, famData, n);
+        face[n] = '\0';
+    } else {
+        strcpy(face, "Arial");
+    }
+
+    EnterCriticalSection(&g_fontLock);
+    ULFontFile ff = LoadFontViaGdi(face, weight, italic);
+    if (!ff) {
+        static const char* kFallbacks[] = { "Arial", "Tahoma", "Segoe UI", "Liberation Sans", "DejaVu Sans", "Verdana" };
+        for (size_t i = 0; i < sizeof(kFallbacks) / sizeof(kFallbacks[0]); i++) {
+            ff = LoadFontViaGdi(kFallbacks[i], weight, italic);
+            if (ff) break;
+        }
+    }
+    LeaveCriticalSection(&g_fontLock);
+    return ff;
+}
+
+static void InitUltralightPlatform(void) {
+    InitializeCriticalSection(&g_logLock);
+    InitializeCriticalSection(&g_fontLock);
+
+    char logPath[MAX_PATH];
+    snprintf(logPath, sizeof(logPath), "%s\\ultralight.log", g_host.rescoreDir);
+    g_ulLogFile = fopen(logPath, "a");
+
+    ULLogger logger;
+    logger.log_message = PlatformLog_Message;
+    ulPlatformSetLogger(logger);
+
+    ULFileSystem fs;
+    fs.file_exists        = PlatformFS_FileExists;
+    fs.get_file_mime_type = PlatformFS_GetMimeType;
+    fs.get_file_charset   = PlatformFS_GetCharset;
+    fs.open_file          = PlatformFS_OpenFile;
+    ulPlatformSetFileSystem(fs);
+
+    ULFontLoader fl;
+    fl.get_fallback_font                = PlatformFont_GetFallback;
+    fl.get_fallback_font_for_characters = PlatformFont_GetFallbackForChars;
+    fl.load                             = PlatformFont_Load;
+    ulPlatformSetFontLoader(fl);
+}
+
+// ---------------------------------------------------------------------------
 // Entry Point
 // ---------------------------------------------------------------------------
 int main(int argc, char** argv) {
@@ -754,18 +993,8 @@ int main(int argc, char** argv) {
     }
     g_host.fbHdr = (XelionFBHeader*)g_host.fbBase;
 
-    // Initialize Ultralight 2.0 platform & renderer
-    ulEnablePlatformFontLoader();
-
-    ULString baseDirStr = ulCreateString(g_host.rescoreDir);
-    ulEnablePlatformFileSystem(baseDirStr);
-    ulDestroyString(baseDirStr);
-
-    char logPath[MAX_PATH];
-    snprintf(logPath, sizeof(logPath), "%s\\ultralight.log", g_host.rescoreDir);
-    ULString logPathStr = ulCreateString(logPath);
-    ulEnableDefaultLogger(logPathStr);
-    ulDestroyString(logPathStr);
+    // Initialize Ultralight 2.0 platform & renderer (pure Ultralight CAPI, no AppCore.dll)
+    InitUltralightPlatform();
 
     ULConfig cfg = ulCreateConfig();
     ULString resPrefix = ulCreateString("resources/");

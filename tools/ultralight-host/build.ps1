@@ -32,7 +32,7 @@ Write-Host "Compilando xelion-ui-host.exe (x86_64-windows-gnu)..." -ForegroundCo
     (Join-Path $libDir "Ultralight.lib") `
     (Join-Path $libDir "UltralightCore.lib") `
     (Join-Path $libDir "WebCore.lib") `
-    (Join-Path $libDir "AppCore.lib")
+    -lgdi32
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Error compilando xelion-ui-host.exe"
