@@ -111,11 +111,13 @@ BOOL BridgePackets_SendRaw(uint8_t dept, uint16_t cmd, const void* body, uint16_
     return fn(netClient, (uint32_t)(dept & 0x3Fu), (uint32_t)(cmd & 0x3FFu), body, (uint32_t)bodyLen) != 0;
 }
 
-static void OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
+static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
                                const uint8_t* body, uint32_t bodyLen) {
-    if (dept != 4u) return;
+    if (dept != 4u) return FALSE;
 
     // PROTO_NC_CHAR_EVENT_ATTENDANCE_LIST_CLIENT_CMD (0x10ED -> dept 4, cmd 237)
+    // Consumido por el bridge: la UI Ultralight reemplaza la ventana nativa de asistencia
+    // (evita que Fiesta.exe crashee al buscar rewardIds diarios 1..28 en AttendReward.shn).
     if (cmd == 237u && body != NULL && bodyLen >= 66u) {
         uint8_t newCurIdx = body[36];
         if (!g_AttendHasCache || newCurIdx != g_AttendCurIndex) {
@@ -136,7 +138,7 @@ static void OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
 
         XelionLog("[Bridge] Recv 0x10ED curIdx=%u rewNum=%u", (unsigned)newCurIdx, (unsigned)rewNum);
         EmitAttendanceSyncToJS();
-        return;
+        return TRUE;
     }
 
     // PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK (0x10F2 -> dept 4, cmd 242)
@@ -157,7 +159,12 @@ static void OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         }
         XelionLog("[Bridge] Recv 0x10F2 -> attendance:claimed %s", json);
         PatchUltralight_SendGameToJS("attendance:claimed", json);
-        return;
+        return TRUE;
+    }
+
+    // PROTO_NC_CHAR_EVENT_ATTENDANCE_CHECK_CMD (0x10F4 -> dept 4, cmd 244)
+    if (cmd == 244u) {
+        return TRUE;
     }
 
     // PROTO_NC_CHAR_EVENT_ATTENDANCE_CHANGE_DAY_CMD (0x10F5 -> dept 4, cmd 245)
@@ -165,7 +172,7 @@ static void OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         g_AttendCurIndex = body[0];
         g_AttendStartTick = GetTickCount();
         EmitAttendanceSyncToJS();
-        return;
+        return TRUE;
     }
 
     // PROTO_NC_CHER_EVENT_ATTENDANCE_CHANGE_START_CMD (0x10F6 -> dept 4, cmd 246)
@@ -175,14 +182,18 @@ static void OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         g_AttendClaimedCount = 0;
         g_AttendStartTick = GetTickCount();
         EmitAttendanceSyncToJS();
-        return;
+        return TRUE;
     }
+
+    return FALSE;
 }
 
 static uint8_t __fastcall Hook_NetCallVfunc6(void* netObj, void** vtable,
                                             uint32_t dept, uint32_t cmd,
                                             uint32_t bodyLen, const uint8_t* body) {
-    OnNetPacketDecoded(dept, cmd, body, bodyLen);
+    if (OnNetPacketDecoded(dept, cmd, body, bodyLen)) {
+        return 1;
+    }
     PFN_NetVfunc6 origFn = (PFN_NetVfunc6)vtable[6];
     return origFn(netObj, dept, cmd, bodyLen, body);
 }
