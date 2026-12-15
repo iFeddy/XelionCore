@@ -250,6 +250,12 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_REQ:
 		h.handleAttendanceReward(client, pkt)
 
+	case protocol.PROTO_NC_XELION_SHOP_CATALOG_REQ:
+		h.handleXelionShopCatalogReq(client, pkt)
+
+	case protocol.PROTO_NC_XELION_SHOP_BUY_REQ:
+		h.handleXelionShopBuyReq(client, pkt)
+
 	case protocol.PROTO_NC_CHAR_TUTORIAL_POPUP_ACK:
 		h.handleTutorialPopup(client, pkt)
 

@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS `tUser` (
     `sUserNo` INT DEFAULT NULL,
     `blsBlock` TINYINT NOT NULL DEFAULT 0,
     `blsDelete` TINYINT NOT NULL DEFAULT 0,
+    `sXelionCoins` INT NOT NULL DEFAULT 0,
+    `sSlimeCoins` INT NOT NULL DEFAULT 0,
     PRIMARY KEY (`nUserNo`),
     UNIQUE KEY `uk_tuser_userid` (`sUserID`),
     KEY `idx_tuser_auth` (`nAuthID`),
@@ -2253,6 +2255,69 @@ CREATE TABLE IF NOT EXISTS `tTEMP_ItemClass` (
     `nOptionType` BIGINT NOT NULL,
     `nCount` INT NOT NULL,
     PRIMARY KEY (`nItemKey`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- Item Mall (XelionCore Store UI): tShopCategory, tShopItem, tItemShopLog
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tShopCategory` (
+    `nCategoryID` INT NOT NULL AUTO_INCREMENT,
+    `sName` VARCHAR(64) NOT NULL,
+    `nSortOrder` INT NOT NULL DEFAULT 0,
+    `bHasBadge` TINYINT(1) NOT NULL DEFAULT 0,
+    `bActive` TINYINT(1) NOT NULL DEFAULT 1,
+    PRIMARY KEY (`nCategoryID`),
+    UNIQUE KEY `uk_tshopcategory_name` (`sName`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tShopItem` (
+    `nShopItemID` INT NOT NULL AUTO_INCREMENT,
+    `nCategoryID` INT NOT NULL,
+    `nGoodsNo` INT UNSIGNED NOT NULL,
+    `sItemInx` VARCHAR(64) NOT NULL,
+    `nQuantity` INT NOT NULL DEFAULT 1,
+    `sTags` VARCHAR(128) NOT NULL DEFAULT '',
+    `nPriceXelionCoins` INT NOT NULL DEFAULT 0,
+    `nOriginalPriceXelionCoins` INT NOT NULL DEFAULT 0,
+    `nPriceSlimeCoins` INT NOT NULL DEFAULT 0,
+    `nOriginalPriceSlimeCoins` INT NOT NULL DEFAULT 0,
+    `nDiscountPct` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    `bIsNew` TINYINT(1) NOT NULL DEFAULT 0,
+    `sImagePath` VARCHAR(255) NOT NULL DEFAULT '',
+    `nStock` INT NOT NULL DEFAULT -1,
+    `nMaxPerAccount` INT NOT NULL DEFAULT 0,
+    `bActive` TINYINT(1) NOT NULL DEFAULT 1,
+    `dStartAt` DATETIME DEFAULT NULL,
+    `dEndAt` DATETIME DEFAULT NULL,
+    `nSortOrder` INT NOT NULL DEFAULT 0,
+    `dCreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`nShopItemID`),
+    KEY `idx_tshopitem_category` (`nCategoryID`, `bActive`, `nSortOrder`),
+    KEY `idx_tshopitem_goodsno` (`nGoodsNo`),
+    CONSTRAINT `fk_tshopitem_category` FOREIGN KEY (`nCategoryID`) REFERENCES `tShopCategory` (`nCategoryID`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `tItemShopLog` (
+    `nLogID` BIGINT NOT NULL AUTO_INCREMENT,
+    `nUserNo` INT NOT NULL,
+    `nCharNo` INT NOT NULL,
+    `nShopItemID` INT NOT NULL,
+    `nGoodsNo` INT UNSIGNED NOT NULL,
+    `sItemInx` VARCHAR(64) NOT NULL DEFAULT '',
+    `nQuantity` INT NOT NULL DEFAULT 1,
+    `sCurrency` VARCHAR(16) NOT NULL,
+    `nPricePaid` INT NOT NULL DEFAULT 0,
+    `nBalanceBefore` INT NOT NULL DEFAULT 0,
+    `nBalanceAfter` INT NOT NULL DEFAULT 0,
+    `sMode` VARCHAR(16) NOT NULL DEFAULT 'buy',
+    `nTargetUserNo` INT DEFAULT NULL,
+    `sTargetCharName` VARCHAR(32) NOT NULL DEFAULT '',
+    `sIP` VARCHAR(45) NOT NULL DEFAULT '',
+    `dCreatedAt` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`nLogID`),
+    KEY `idx_titemshoplog_user` (`nUserNo`, `dCreatedAt`),
+    KEY `idx_titemshoplog_char` (`nCharNo`, `dCreatedAt`),
+    KEY `idx_titemshoplog_item` (`nShopItemID`, `nUserNo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================

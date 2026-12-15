@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ArrowUpDown, ChevronDown, Gift, Plus, ShoppingBag } from 'lucide-vue-next'
 import type { ShopMode, SortOption } from './types'
 
 const props = defineProps<{
   sortBy: SortOption
   mode: ShopMode
-  xcBalance: number
-  goldBalance: number
-  couponBalance: number
+  xelionCoins: number
+  slimeCoins: number
 }>()
 
 const emit = defineEmits<{
@@ -38,15 +38,14 @@ function selectSort(opt: SortOption) {
       <div class="relative">
         <button
           type="button"
-          class="h-8 min-w-[126px] px-3 rounded-md bg-[#162036]/90 border border-[#3a558c] text-slate-100 text-[12px] font-bold flex items-center justify-between gap-2 hover:border-[#c7a14a] transition-colors cursor-pointer"
+          class="h-8 min-w-[140px] px-3 rounded-md bg-[#162036]/90 border border-[#3a558c] text-slate-100 text-[12px] font-bold flex items-center justify-between gap-2 hover:border-[#c7a14a] transition-colors cursor-pointer"
           @click="sortOpen = !sortOpen"
         >
           <span class="flex items-center gap-1.5">
-            <svg class="w-2.5 h-2.5 text-[#ffe45e]" viewBox="0 0 10 10" fill="currentColor">
-              <path d="M1.5 3L5 7.5L8.5 3H1.5Z" />
-            </svg>
+            <ArrowUpDown :size="13" :stroke-width="2.2" class="text-[#ffe45e] shrink-0" />
             <span>{{ sortLabels[props.sortBy] }}</span>
           </span>
+          <ChevronDown :size="13" :stroke-width="2.2" class="text-slate-400 shrink-0" />
         </button>
 
         <div
@@ -74,7 +73,7 @@ function selectSort(opt: SortOption) {
       <div class="flex items-center rounded-md overflow-hidden border border-[#3a558c] bg-[#101727]/90 p-[2px]">
         <button
           type="button"
-          class="h-7 px-4 text-[12px] font-bold rounded-[4px] transition-colors cursor-pointer"
+          class="h-7 px-3.5 text-[12px] font-bold rounded-[4px] flex items-center gap-1.5 transition-colors cursor-pointer"
           :class="
             props.mode === 'buy'
               ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border border-[#c7a14a]/70'
@@ -82,11 +81,12 @@ function selectSort(opt: SortOption) {
           "
           @click="emit('update:mode', 'buy')"
         >
-          Comprar
+          <ShoppingBag :size="13" :stroke-width="2.2" />
+          <span>Comprar</span>
         </button>
         <button
           type="button"
-          class="h-7 px-4 text-[12px] font-bold rounded-[4px] transition-colors cursor-pointer"
+          class="h-7 px-3.5 text-[12px] font-bold rounded-[4px] flex items-center gap-1.5 transition-colors cursor-pointer"
           :class="
             props.mode === 'gift'
               ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border border-[#c7a14a]/70'
@@ -94,53 +94,47 @@ function selectSort(opt: SortOption) {
           "
           @click="emit('update:mode', 'gift')"
         >
-          Regalar
+          <Gift :size="13" :stroke-width="2.2" />
+          <span>Regalar</span>
         </button>
       </div>
     </div>
 
-    <!-- Derecha: Divisas + Recargar "+" + Latencia -->
+    <!-- Derecha: 2 Monedas de cuenta (sSlimeCoins y sXelionCoins en tUser) -->
     <div class="flex items-center gap-3">
-      <!-- Oro -->
+      <!-- SlimeCoins -->
       <div
-        class="h-7 min-w-[92px] px-2.5 rounded-full bg-[#101727]/85 border border-white/15 flex items-center justify-between gap-2"
+        class="h-7 min-w-[96px] px-2.5 rounded-full bg-[#101727]/85 border border-emerald-400/40 flex items-center justify-between gap-2"
+        title="Slime Coins"
       >
         <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none">
-          <circle cx="10" cy="10" r="8.5" fill="#f59e0b" stroke="#b45309" stroke-width="1.3" />
-          <circle cx="10" cy="10" r="6" fill="#fde047" />
+          <circle cx="10" cy="10" r="8.5" fill="#10b981" stroke="#6ee7b7" stroke-width="1.2" />
+          <circle cx="7.6" cy="9" r="1.2" fill="#064e3b" />
+          <circle cx="12.4" cy="9" r="1.2" fill="#064e3b" />
+          <path d="M7.5 12.2C8.3 13.2 11.7 13.2 12.5 12.2" stroke="#064e3b" stroke-width="1.3" stroke-linecap="round" />
         </svg>
-        <span class="text-[12px] font-bold text-[#fde047] tabular-nums">{{ goldBalance }}</span>
+        <span class="text-[12px] font-bold text-emerald-300 tabular-nums">{{ slimeCoins }}</span>
       </div>
 
-      <!-- Cupones -->
-      <div
-        class="h-7 min-w-[72px] px-2.5 rounded-full bg-[#101727]/85 border border-white/15 flex items-center justify-between gap-2"
-      >
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none">
-          <path d="M2.5 6.5H17.5V13.5H2.5V6.5Z" fill="#d97706" stroke="#f3d47a" stroke-width="1.2" />
-          <path d="M5 8.5H15V11.5H5V8.5Z" fill="#fef08a" />
-        </svg>
-        <span class="text-[12px] font-bold text-slate-100 tabular-nums">{{ couponBalance }}</span>
-      </div>
-
-      <!-- Xelion Coins + botón "+" -->
+      <!-- XelionCoins + botón "+" -->
       <div class="flex items-center">
         <div
-          class="h-7 min-w-[84px] px-2.5 rounded-l-full bg-[#101727]/85 border border-r-0 border-[#c7a14a]/60 flex items-center justify-between gap-2"
+          class="h-7 min-w-[96px] px-2.5 rounded-l-full bg-[#101727]/85 border border-r-0 border-[#c7a14a]/60 flex items-center justify-between gap-2"
+          title="Xelion Coins"
         >
           <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none">
             <polygon points="10,2 17,8 10,18 3,8" fill="#38bdf8" stroke="#bae6fd" stroke-width="1.2" />
             <polygon points="10,2 14,8 10,18 6,8" fill="#e0f2fe" />
           </svg>
-          <span class="text-[12px] font-bold text-[#bae6fd] tabular-nums">{{ xcBalance }}</span>
+          <span class="text-[12px] font-bold text-[#bae6fd] tabular-nums">{{ xelionCoins }}</span>
         </div>
         <button
           type="button"
-          class="w-7 h-7 rounded-r-md bg-gradient-to-b from-[#c7a14a] to-[#8a651d] hover:brightness-115 border border-[#f3d47a] text-[#101727] flex items-center justify-center text-[15px] font-black leading-none transition cursor-pointer"
+          class="w-7 h-7 rounded-r-md border border-[#ffe45e] bg-gradient-to-b from-[#ffe45e] to-[#c7a14a] hover:from-[#fff2a6] hover:to-[#e0b85c] hover:border-white active:from-[#e0b85c] active:to-[#a88232] text-[#0e1936] flex items-center justify-center cursor-pointer"
           title="Recargar Xelion Coins"
           @click="emit('topUp')"
         >
-          +
+          <Plus :size="15" :stroke-width="3" />
         </button>
       </div>
     </div>
