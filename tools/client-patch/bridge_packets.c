@@ -10,8 +10,22 @@
 #define FIESTA_ADDR_PGNET_HDR      0x008C79D0u
 #define FIESTA_ADDR_PGNET_BODY     0x008C7A40u
 #define FIESTA_ADDR_PGNET_FLUSH    0x008C7AE0u
-#define FIESTA_ADDR_NET_CALL_V6    0x008C7C29u
-#define ATTEND_KEEP_SECONDS        1800u
+#define FIESTA_ADDR_NET_CALL_V6        0x008C7C29u
+#define FIESTA_ADDR_LOAD_ATTEND_REWARD 0x0045F66Cu
+#define FIESTA_ADDR_ATTEND_ICON_ALERT  0x004D3A70u
+#define FIESTA_ADDR_ATTEND_ICON_INIT   0x004D3B10u
+#define FIESTA_ADDR_ATTEND_ICON_CLICK  0x004D3E70u
+#define FIESTA_ADDR_ATTEND_ICON_DTOR   0x004D40F0u
+
+typedef void     (__thiscall *PFN_AttendIconSetAlert)(void* iconWin, uint8_t active);
+typedef uint32_t (__thiscall *PFN_AttendIconInit)(void* iconWin, int a1);
+typedef void     (__thiscall *PFN_AttendIconClick)(void* iconWin, int a1, int a2);
+typedef void*    (__thiscall *PFN_AttendIconDtor)(void* iconWin, uint8_t flags);
+
+static void*               g_AttendIconWin       = NULL;
+static PFN_AttendIconInit  g_OrigAttendIconInit  = NULL;
+static PFN_AttendIconClick g_OrigAttendIconClick = NULL;
+static PFN_AttendIconDtor  g_OrigAttendIconDtor  = NULL;
 
 typedef int (__thiscall *PFN_FiestaSendPacket)(
     void* netClient, uint32_t dept, uint32_t cmd, const void* body, uint32_t bodyLen);
@@ -50,8 +64,8 @@ static void EmitAttendanceSyncToJS(void) {
     char json[1536];
     int pos = snprintf(
         json, sizeof(json),
-        "{\"curIndex\":%u,\"keepSeconds\":%u,\"elapsedSeconds\":%lu,\"earnedDays\":[",
-        (unsigned)g_AttendCurIndex, (unsigned)ATTEND_KEEP_SECONDS, (unsigned long)elapsedSec);
+        "{\"curIndex\":%u,\"elapsedSeconds\":%lu,\"earnedDays\":[",
+        (unsigned)g_AttendCurIndex, (unsigned long)elapsedSec);
 
     int first = 1;
     for (uint32_t i = 0; i < 28u; ++i) {
@@ -72,6 +86,71 @@ static void EmitAttendanceSyncToJS(void) {
 
     snprintf(json + pos, sizeof(json) - (size_t)pos, "]}");
     PatchUltralight_SendGameToJS("attendance:sync", json);
+}
+
+static BOOL IsRewardClaimedInCache(uint8_t rewardId) {
+    for (uint32_t i = 0; i < (uint32_t)g_AttendClaimedCount; ++i) {
+        if (g_AttendClaimed[i] == rewardId) return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL HasClaimableAttendanceReward(void) {
+    if (!g_AttendHasCache) return FALSE;
+    uint32_t totalEarned = 0;
+    for (uint32_t i = 0; i < 28u; ++i) {
+        if (g_AttendEarned[i] != 0) {
+            totalEarned++;
+            if (!IsRewardClaimedInCache((uint8_t)(i + 1u))) return TRUE;
+        }
+    }
+    // Hitos semanales (101=Sem1, 102=Sem2, 103=Sem3) y mes completo (128=28 días)
+    for (uint32_t w = 0; w < 3u; ++w) {
+        BOOL weekFull = TRUE;
+        for (uint32_t d = w * 7u; d < (w + 1u) * 7u; ++d) {
+            if (g_AttendEarned[d] == 0) { weekFull = FALSE; break; }
+        }
+        if (weekFull && !IsRewardClaimedInCache((uint8_t)(101u + w))) return TRUE;
+    }
+    if (totalEarned >= 28u && !IsRewardClaimedInCache(128u)) return TRUE;
+    return FALSE;
+}
+
+static void SyncAttendIconWin(void) {
+    if (!g_AttendIconWin || !g_AttendHasCache) return;
+    uint8_t* icon = (uint8_t*)g_AttendIconWin;
+    *(uint16_t*)(icon + 0x1C) &= (uint16_t)~1u; // visible en el HUD
+    *(uint8_t*)(icon + 0x164) = 1u;             // habilitado
+    PFN_AttendIconSetAlert setAlert = (PFN_AttendIconSetAlert)(uintptr_t)FIESTA_ADDR_ATTEND_ICON_ALERT;
+    setAlert(g_AttendIconWin, HasClaimableAttendanceReward() ? 1u : 0u);
+}
+
+static uint32_t __thiscall Hook_AttendIconInit(void* self, int a1) {
+    uint32_t res = g_OrigAttendIconInit(self, a1);
+    if (res & 0xFFu) {
+        g_AttendIconWin = self;
+        SyncAttendIconWin();
+    }
+    return res;
+}
+
+static void __thiscall Hook_AttendIconClick(void* self, int a1, int a2) {
+    g_AttendIconWin = self;
+    if (a1 == 0) {
+        XelionLog("[Bridge] AttendIconWin clicked -> sending attendance:toggle");
+        PatchUltralight_SendGameToJS("attendance:toggle", "{}");
+        return;
+    }
+    if (g_OrigAttendIconClick) {
+        g_OrigAttendIconClick(self, a1, a2);
+    }
+}
+
+static void* __thiscall Hook_AttendIconDtor(void* self, uint8_t flags) {
+    if (g_AttendIconWin == self) {
+        g_AttendIconWin = NULL;
+    }
+    return g_OrigAttendIconDtor(self, flags);
 }
 
 static void AddClaimedRewardToCache(uint8_t rewardId) {
@@ -137,6 +216,7 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         }
 
         XelionLog("[Bridge] Recv 0x10ED curIdx=%u rewNum=%u", (unsigned)newCurIdx, (unsigned)rewNum);
+        SyncAttendIconWin();
         EmitAttendanceSyncToJS();
         return TRUE;
     }
@@ -149,6 +229,7 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         char json[160];
         if (errCode == 0) {
             AddClaimedRewardToCache(rewardId);
+            SyncAttendIconWin();
             snprintf(json, sizeof(json),
                      "{\"ok\":true,\"index\":%u,\"rewardId\":%u}",
                      (unsigned)index, (unsigned)rewardId);
@@ -216,6 +297,44 @@ void BridgePackets_Install(void) {
     VirtualProtect(patchSite, 5, oldProt, &oldProt);
     FlushInstructionCache(GetCurrentProcess(), patchSite, 5);
     XelionLog("[Bridge] Installed NetCallVfunc6 CALL hook at 0x%08X", FIESTA_ADDR_NET_CALL_V6);
+
+    // Saltar carga nativa de AttendReward.shn (0x0045F66C -> 0x0045F6A8):
+    // la UI de Asistencia y sus premios se gestionan 100% en AttendanceReward.json + Ultralight.
+    uint8_t* attendSite = (uint8_t*)(uintptr_t)FIESTA_ADDR_LOAD_ATTEND_REWARD;
+    if (attendSite[0] == 0x6A && attendSite[1] == 0x01 && attendSite[2] == 0x68 &&
+        attendSite[3] == 0xE0 && attendSite[4] == 0x46 && attendSite[5] == 0x97 && attendSite[6] == 0x00) {
+        DWORD attendProt = 0;
+        if (VirtualProtect(attendSite, 2, PAGE_EXECUTE_READWRITE, &attendProt)) {
+            attendSite[0] = 0xEB; // JMP SHORT +0x3A -> 0x0045F6A8 (KQVoteDesc.shn)
+            attendSite[1] = 0x3A;
+            VirtualProtect(attendSite, 2, attendProt, &attendProt);
+            FlushInstructionCache(GetCurrentProcess(), attendSite, 2);
+            XelionLog("[Bridge] Patched AttendReward.shn loader skip at 0x%08X", FIESTA_ADDR_LOAD_ATTEND_REWARD);
+        }
+    }
+
+    // Hooks de AttendIconWin (slime del HUD): capturar instancia, mostrar/encender según premios
+    // disponibles y redirigir el click a nuestra UI Ultralight en vez de AttendCheckWin nativo.
+    const uint8_t* initFn = (const uint8_t*)(uintptr_t)FIESTA_ADDR_ATTEND_ICON_INIT;
+    if (initFn[0] == 0x55 && initFn[1] == 0x8B && initFn[2] == 0xEC &&
+        initFn[3] == 0x6A && initFn[4] == 0xFF) {
+        g_OrigAttendIconInit = (PFN_AttendIconInit)XelionInstallDetour(
+            FIESTA_ADDR_ATTEND_ICON_INIT, (void*)Hook_AttendIconInit, 5);
+    }
+    const uint8_t* clickFn = (const uint8_t*)(uintptr_t)FIESTA_ADDR_ATTEND_ICON_CLICK;
+    if (clickFn[0] == 0x55 && clickFn[1] == 0x8B && clickFn[2] == 0xEC &&
+        clickFn[3] == 0x83 && clickFn[4] == 0x7D && clickFn[5] == 0x08 && clickFn[6] == 0x00) {
+        g_OrigAttendIconClick = (PFN_AttendIconClick)XelionInstallDetour(
+            FIESTA_ADDR_ATTEND_ICON_CLICK, (void*)Hook_AttendIconClick, 7);
+    }
+    const uint8_t* dtorFn = (const uint8_t*)(uintptr_t)FIESTA_ADDR_ATTEND_ICON_DTOR;
+    if (dtorFn[0] == 0x55 && dtorFn[1] == 0x8B && dtorFn[2] == 0xEC &&
+        dtorFn[3] == 0x56 && dtorFn[4] == 0x8B && dtorFn[5] == 0xF1) {
+        g_OrigAttendIconDtor = (PFN_AttendIconDtor)XelionInstallDetour(
+            FIESTA_ADDR_ATTEND_ICON_DTOR, (void*)Hook_AttendIconDtor, 6);
+    }
+    XelionLog("[Bridge] Installed AttendIconWin hooks: init=%p click=%p dtor=%p",
+              (void*)g_OrigAttendIconInit, (void*)g_OrigAttendIconClick, (void*)g_OrigAttendIconDtor);
 }
 
 void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {

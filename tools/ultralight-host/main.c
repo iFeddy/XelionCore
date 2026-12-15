@@ -397,17 +397,6 @@ static JSValueRef JSBridge_GetItemById(JSContextRef ctx, JSObjectRef function,
     return JSReturnGameAssetJson(ctx, vpath);
 }
 
-static JSValueRef JSBridge_GetAttendanceMilestones(JSContextRef ctx, JSObjectRef function,
-                                                   JSObjectRef thisObject, size_t argumentCount,
-                                                   const JSValueRef arguments[], JSValueRef* exception) {
-    (void)function;
-    (void)thisObject;
-    (void)argumentCount;
-    (void)arguments;
-    (void)exception;
-    return JSReturnGameAssetJson(ctx, "game-asset/attendance-milestones.json");
-}
-
 static void RegisterXelionJSBridge(ULView view) {
     JSContextRef ctx = ulViewLockJSContext(view);
     if (ctx == NULL) return;
@@ -443,11 +432,6 @@ static void RegisterXelionJSBridge(ULView view) {
     JSObjectRef getIdFn = JSObjectMakeFunctionWithCallback(ctx, getIdName, JSBridge_GetItemById);
     JSObjectSetProperty(ctx, xelionObj, getIdName, getIdFn, kJSPropertyAttributeNone, NULL);
     JSStringRelease(getIdName);
-
-    JSStringRef getMsName = JSStringCreateWithUTF8CString("getAttendanceMilestones");
-    JSObjectRef getMsFn = JSObjectMakeFunctionWithCallback(ctx, getMsName, JSBridge_GetAttendanceMilestones);
-    JSObjectSetProperty(ctx, xelionObj, getMsName, getMsFn, kJSPropertyAttributeNone, NULL);
-    JSStringRelease(getMsName);
 
     JSStringRelease(xelionKey);
     ulViewUnlockJSContext(view);
@@ -1035,6 +1019,9 @@ static void InitUltralightPlatform(void) {
     InitializeCriticalSection(&g_logLock);
     InitializeCriticalSection(&g_fontLock);
     GameAssets_Init(g_host.rescoreDir);
+    bool isHttpOrigin = (_strnicmp(g_host.initialUrl, "http://", 7) == 0 ||
+                         _strnicmp(g_host.initialUrl, "https://", 8) == 0);
+    GameAssets_SetUseDataUrls(isHttpOrigin);
 
     char logPath[MAX_PATH];
     snprintf(logPath, sizeof(logPath), "%s\\ultralight.log", g_host.rescoreDir);

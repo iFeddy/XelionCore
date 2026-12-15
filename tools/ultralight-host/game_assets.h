@@ -11,6 +11,11 @@
 // Initializes internal locks and stores gameRootDir (parent of rescoreDir).
 void GameAssets_Init(const char* rescoreDir);
 
+// When true (e.g. HTTP dev server via xelion_ui.ini), item iconUrl is emitted as
+// an in-memory data:image/png;base64,... URI so WebKit does not block file:/// icons.
+// When false (default file:///ui/index.html), uses file:///game-asset/icon/<file>/<idx>.png.
+void GameAssets_SetUseDataUrls(bool useDataUrls);
+
 // Returns true if virtual path starts with "game-asset/".
 bool GameAssets_IsVirtualPath(const char* relPath, size_t relLen);
 

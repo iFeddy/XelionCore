@@ -15,7 +15,7 @@ import (
 
 // CharacterSHNFiles lista los 54 archivos .shn verificados por shndatafilechecksum.cpp en Character.exe.
 var CharacterSHNFiles = []string{
-	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
+	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn",
 	"CharacterTitleData.shn", "CharacterTitleStateView.shn", "ChargedDeletableBuff.shn", "ChargedEffect.shn", "ChatColor.shn", "ClassName.shn",
 	"CollectCardView.shn", "DiceDividind.shn", "EffectViewInfo.shn", "FaceInfo.shn", "GTIView.shn", "Gather.shn",
 	"GradeItemOption.shn", "HairColorInfo.shn", "HairInfo.shn", "HolyPromiseReward.shn", "ItemDismantle.shn", "ItemInfo.shn",
@@ -28,8 +28,8 @@ var CharacterSHNFiles = []string{
 
 // WorldManagerSHNFiles lista los 71 archivos .shn oficiales cargados por WorldManager.exe.
 var WorldManagerSHNFiles = []string{
-	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn", "AttendReward.shn",
-	"AttendSchedule.shn", "BadNameFilter.shn", "CharacterTitleData.shn", "CharacterTitleStateView.shn", "ChargedDeletableBuff.shn", "ChargedEffect.shn",
+	"AbStateView.shn", "AbState.shn", "ActionViewInfo.shn", "ActiveSkill.shn", "ActiveSkillView.shn",
+	"BadNameFilter.shn", "CharacterTitleData.shn", "CharacterTitleStateView.shn", "ChargedDeletableBuff.shn", "ChargedEffect.shn",
 	"ChatColor.shn", "ClassName.shn", "CollectCardView.shn", "DiceDividind.shn", "EffectViewInfo.shn", "GBHouse.shn",
 	"GTIView.shn", "Gather.shn", "GradeItemOption.shn", "GuildAcademy.shn", "GuildAcademyLevelUp.shn", "GuildAcademyRank.shn",
 	"GuildGradeData.shn", "GuildGradeScoreData.shn", "GuildLevelScoreData.shn", "GuildTournament.shn", "GuildTournamentRequire.shn", "GuildTournamentReward.shn",
@@ -248,8 +248,6 @@ type WorldDataStore struct {
 	KQIsVote               *shn.File
 	KQVoteMajorityRate     *shn.File
 	SpamerReport           *shn.File
-	AttendReward           *shn.File
-	AttendSchedule         *shn.File
 	NpcSchedule            *shn.File
 	SingleData             *shn.File
 	UseClassTypeInfo       *shn.File
@@ -384,8 +382,6 @@ func LoadWorldDataStore(dataDir string) (*WorldDataStore, error) {
 	store.KQIsVote = store.LoadedFiles["KQIsVote.shn"]
 	store.KQVoteMajorityRate = store.LoadedFiles["KQVoteMajorityRate.shn"]
 	store.SpamerReport = store.LoadedFiles["SpamerReport.shn"]
-	store.AttendReward = store.LoadedFiles["AttendReward.shn"]
-	store.AttendSchedule = store.LoadedFiles["AttendSchedule.shn"]
 	store.NpcSchedule = store.LoadedFiles["NpcSchedule.shn"]
 	store.SingleData = store.LoadedFiles["SingleData.shn"]
 	store.UseClassTypeInfo = store.LoadedFiles["UseClassTypeInfo.shn"]
@@ -466,27 +462,6 @@ func LoadWorldDataStore(dataDir string) (*WorldDataStore, error) {
 			engName := strings.TrimSpace(row.GetString("acEngName"))
 			if classID > 0 && engName != "" {
 				store.classNames[classID] = engName
-			}
-		}
-	}
-
-	// 11. Construir tabla de recompensas de asistencia diaria (AttendReward.shn)
-	if store.AttendReward != nil {
-		for _, row := range store.AttendReward.Rows {
-			arID := byte(row.GetInt("AR_ID"))
-			arType := row.GetInt("AR_Type")
-			arCount := byte(row.GetInt("AR_Count"))
-			itemInx := strings.TrimSpace(row.GetString("AR_ItemInx"))
-			var itemID uint16
-			if id, ok := store.inxToItemID[itemInx]; ok {
-				itemID = id
-			}
-			store.attendRewards[arID] = AttendRewardDef{
-				Index:   arID,
-				Type:    arType,
-				Count:   arCount,
-				ItemID:  itemID,
-				ItemInx: itemInx,
 			}
 		}
 	}

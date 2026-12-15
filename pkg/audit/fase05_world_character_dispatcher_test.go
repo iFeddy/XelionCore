@@ -28,9 +28,9 @@ func TestFase05_Control5A_SHNFiles_And_DataLoading(t *testing.T) {
 		t.Fatal("expected non-nil WorldDataStore")
 	}
 
-	// 1. Verificar carga de los 74+ archivos SHN únicos (54 de Character U 71 de WorldManager)
-	if len(store.LoadedFiles) < 74 {
-		t.Errorf("CRITERIO FALLIDO: Se esperaban al menos 74 archivos SHN cargados en LoadedFiles, se obtuvieron %d",
+	// 1. Verificar carga de los 72+ archivos SHN únicos (AttendReward/AttendSchedule migrados a AttendanceReward.json)
+	if len(store.LoadedFiles) < 72 {
+		t.Errorf("CRITERIO FALLIDO: Se esperaban al menos 72 archivos SHN cargados en LoadedFiles, se obtuvieron %d",
 			len(store.LoadedFiles))
 	}
 
@@ -112,9 +112,10 @@ func TestFase05_Control5A_SHNFiles_And_DataLoading(t *testing.T) {
 		t.Errorf("CRITERIO FALLIDO: Nombre de clase 26 esperado 'Sentinel', obtenido '%s'", name)
 	}
 
-	// 8. Verificar recompensas de asistencia desde AttendReward.shn
-	if rew, ok := store.GetAttendReward(0); !ok || rew.ItemID == 0 {
-		t.Errorf("CRITERIO FALLIDO: Recompensa de asistencia en índice 0 no válida: %+v", rew)
+	// 8. Verificar recompensas de asistencia desde AttendanceReward.json (fuente única de verdad)
+	attCfg, err := world.LoadAttendanceRewardConfig(filepath.Join(dataDir, "World", "Attendance", "AttendanceReward.json"))
+	if err != nil || attCfg.JoinKeepMinutes <= 0 || len(attCfg.Daily) != 28 || len(attCfg.Milestones) == 0 {
+		t.Errorf("CRITERIO FALLIDO: AttendanceReward.json inválido (err=%v): %+v", err, attCfg)
 	}
 }
 

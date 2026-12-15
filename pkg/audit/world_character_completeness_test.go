@@ -61,15 +61,15 @@ func TestFase07_Control6_SHNFilesAndChecksums(t *testing.T) {
 		}
 	}
 
-	// 3. Validar WorldDataStore cargando los 74 archivos únicos y recursos JSON
-	t.Logf("Control 6.3: Validando WorldDataStore y 74 archivos únicos...")
+	// 3. Validar WorldDataStore cargando los 72 archivos únicos y recursos JSON (AttendReward/AttendSchedule migrados a AttendanceReward.json)
+	t.Logf("Control 6.3: Validando WorldDataStore y 72 archivos únicos...")
 	dataStore, err := world.LoadWorldDataStore(dataDir)
 	if err != nil {
 		t.Fatalf("LoadWorldDataStore falló: %v", err)
 	}
 
-	if len(dataStore.LoadedFiles) < 74 {
-		t.Fatalf("Esperados al menos 74 archivos .shn únicos en WorldDataStore, cargados %d", len(dataStore.LoadedFiles))
+	if len(dataStore.LoadedFiles) < 72 {
+		t.Fatalf("Esperados al menos 72 archivos .shn únicos en WorldDataStore, cargados %d", len(dataStore.LoadedFiles))
 	}
 
 	if dataStore.FaceInfo == nil || dataStore.HairInfo == nil || dataStore.HairColorInfo == nil {

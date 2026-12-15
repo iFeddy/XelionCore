@@ -14,7 +14,6 @@ export interface GameItemAsset {
 interface XelionAssetBridge {
   getItemByInx?: (inx: string) => GameItemAsset | null
   getItemById?: (id: number) => GameItemAsset | null
-  getAttendanceMilestones?: () => Record<string, GameItemAsset> | null
 }
 
 function getBridge(): XelionAssetBridge | undefined {
@@ -23,7 +22,6 @@ function getBridge(): XelionAssetBridge | undefined {
 
 const byInxCache = new Map<string, GameItemAsset | null>()
 const byIdCache = new Map<number, GameItemAsset | null>()
-let milestonesCache: Record<number, GameItemAsset> | null = null
 
 export function getGameItemByInx(inxName?: string | null): GameItemAsset | null {
   const key = inxName?.trim()
@@ -57,31 +55,5 @@ export function getGameItemById(id?: number | null): GameItemAsset | null {
     return res
   } catch {
     return null
-  }
-}
-
-export function getAttendanceMilestones(): Record<number, GameItemAsset> {
-  if (milestonesCache) return milestonesCache
-
-  const fn = getBridge()?.getAttendanceMilestones
-  if (typeof fn !== 'function') return {}
-
-  try {
-    const raw = fn()
-    const out: Record<number, GameItemAsset> = {}
-    if (raw && typeof raw === 'object') {
-      for (const [k, v] of Object.entries(raw)) {
-        const num = Number(k)
-        if (!Number.isNaN(num) && v) {
-          out[num] = v
-          if (v.inxName) byInxCache.set(v.inxName, v)
-          if (v.id > 0) byIdCache.set(v.id, v)
-        }
-      }
-    }
-    milestonesCache = out
-    return out
-  } catch {
-    return {}
   }
 }

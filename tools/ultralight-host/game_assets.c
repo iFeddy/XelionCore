@@ -27,13 +27,6 @@ typedef struct GameItemEntry {
     char     descript[264];  // raw CP1252 from ItemViewInfo.shn
 } GameItemEntry;
 
-typedef struct AttendMilestoneEntry {
-    uint8_t arId;
-    uint8_t arType;
-    uint8_t arCount;
-    char    itemInx[36];
-} AttendMilestoneEntry;
-
 typedef struct DdsAtlasCacheEntry {
     char     name[64];
     uint32_t width;
@@ -48,14 +41,12 @@ typedef struct DdsAtlasCacheEntry {
 static CRITICAL_SECTION     g_assetLock;
 static bool                 g_assetInited = false;
 static bool                 g_shnLoaded   = false;
+static bool                 g_useDataUrls = false;
 static char                 g_gameRoot[MAX_PATH];
 
 static GameItemEntry*       g_items          = NULL;
 static size_t               g_itemCount      = 0;
 static int32_t              g_idToIdx[65536];
-
-static AttendMilestoneEntry g_milestones[16];
-static size_t               g_milestoneCount = 0;
 
 static DdsAtlasCacheEntry   g_ddsCache[DDS_CACHE_SLOTS];
 static uint64_t             g_ddsUseSeq      = 1;
@@ -282,33 +273,6 @@ static void EnsureShnLoadedLocked(void) {
         }
         ShnClose(&tView);
     }
-
-    // 3. Load AttendReward.shn (AR_ID -> AR_ItemInx)
-    snprintf(path, sizeof(path), "%s\\ressystem\\AttendReward.shn", g_gameRoot);
-    ShnTable tAtt;
-    if (ShnOpen(path, &tAtt)) {
-        ShnColInfo cId    = ShnFindCol(&tAtt, "AR_ID");
-        ShnColInfo cType  = ShnFindCol(&tAtt, "AR_Type");
-        ShnColInfo cCount = ShnFindCol(&tAtt, "AR_Count");
-        ShnColInfo cInx   = ShnFindCol(&tAtt, "AR_ItemInx");
-
-        if (cId.found && cInx.found) {
-            size_t off = tAtt.rowsOffset;
-            for (uint32_t r = 0; r < tAtt.numRows && off + 2 <= tAtt.decLen && g_milestoneCount < 16; r++) {
-                uint16_t rlen = RdU16(tAtt.dec + off);
-                if (rlen < 2 || off + rlen > tAtt.decLen) break;
-                const uint8_t* row = tAtt.dec + off;
-                AttendMilestoneEntry* m = &g_milestones[g_milestoneCount];
-                if (cId.offset + 1 <= rlen) m->arId = row[cId.offset];
-                if (cType.found && cType.offset + 4 <= rlen) m->arType = (uint8_t)RdU32(row + cType.offset);
-                if (cCount.found && cCount.offset + 1 <= rlen) m->arCount = row[cCount.offset];
-                if (cInx.offset + cInx.size <= rlen) CopyFixedStr(m->itemInx, sizeof(m->itemInx), row + cInx.offset, cInx.size);
-                g_milestoneCount++;
-                off += rlen;
-            }
-        }
-        ShnClose(&tAtt);
-    }
 }
 
 static const GameItemEntry* FindItemByInxLocked(const char* inx) {
@@ -400,6 +364,39 @@ static void SbAppendJsonCp1252(StrBuf* sb, const char* s) {
     SbAppend(sb, "\"", 1);
 }
 
+static uint8_t* EncodeIconPngLocked(const char* iconFile, uint32_t iconIdx, size_t* outSize);
+
+static void SbAppendBase64(StrBuf* sb, const uint8_t* data, size_t len) {
+    static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char out[4];
+    size_t i = 0;
+    while (i + 3 <= len) {
+        uint32_t v = ((uint32_t)data[i] << 16) | ((uint32_t)data[i + 1] << 8) | (uint32_t)data[i + 2];
+        out[0] = kB64[(v >> 18) & 0x3Fu];
+        out[1] = kB64[(v >> 12) & 0x3Fu];
+        out[2] = kB64[(v >> 6) & 0x3Fu];
+        out[3] = kB64[v & 0x3Fu];
+        SbAppend(sb, out, 4);
+        i += 3;
+    }
+    size_t rem = len - i;
+    if (rem == 1) {
+        uint32_t v = (uint32_t)data[i] << 16;
+        out[0] = kB64[(v >> 18) & 0x3Fu];
+        out[1] = kB64[(v >> 12) & 0x3Fu];
+        out[2] = '=';
+        out[3] = '=';
+        SbAppend(sb, out, 4);
+    } else if (rem == 2) {
+        uint32_t v = ((uint32_t)data[i] << 16) | ((uint32_t)data[i + 1] << 8);
+        out[0] = kB64[(v >> 18) & 0x3Fu];
+        out[1] = kB64[(v >> 12) & 0x3Fu];
+        out[2] = kB64[(v >> 6) & 0x3Fu];
+        out[3] = '=';
+        SbAppend(sb, out, 4);
+    }
+}
+
 static void SbAppendItemJson(StrBuf* sb, const GameItemEntry* e) {
     char num[64];
     SbAppendCStr(sb, "{");
@@ -411,10 +408,24 @@ static void SbAppendItemJson(StrBuf* sb, const GameItemEntry* e) {
     SbAppendCStr(sb, ",\"description\":");SbAppendJsonCp1252(sb, e->descript);
     SbAppendCStr(sb, ",\"iconFile\":");   SbAppendJsonCp1252(sb, e->iconFile);
     if (e->iconFile[0]) {
-        char url[128];
-        snprintf(url, sizeof(url), "file:///game-asset/icon/%s/%u.png", e->iconFile, (unsigned)e->iconIndex);
-        SbAppendCStr(sb, ",\"iconUrl\":");
-        SbAppendJsonCp1252(sb, url);
+        if (g_useDataUrls) {
+            size_t pngSz = 0;
+            uint8_t* png = EncodeIconPngLocked(e->iconFile, e->iconIndex, &pngSz);
+            if (png && pngSz > 0) {
+                SbAppendCStr(sb, ",\"iconUrl\":\"data:image/png;base64,");
+                SbAppendBase64(sb, png, pngSz);
+                SbAppendCStr(sb, "\"");
+                free(png);
+            } else {
+                free(png);
+                SbAppendCStr(sb, ",\"iconUrl\":\"\"");
+            }
+        } else {
+            char url[128];
+            snprintf(url, sizeof(url), "file:///game-asset/icon/%s/%u.png", e->iconFile, (unsigned)e->iconIndex);
+            SbAppendCStr(sb, ",\"iconUrl\":");
+            SbAppendJsonCp1252(sb, url);
+        }
     } else {
         SbAppendCStr(sb, ",\"iconUrl\":\"\"");
     }
@@ -712,6 +723,29 @@ static uint8_t* EncodePngRgba32(const uint8_t* rgba, uint32_t w, uint32_t h, siz
     return png;
 }
 
+static uint8_t* EncodeIconPngLocked(const char* iconFile, uint32_t iconIdx, size_t* outSize) {
+    *outSize = 0;
+    const DdsAtlasCacheEntry* atlas = GetOrLoadAtlasLocked(iconFile);
+    if (!atlas || atlas->width < ICON_TILE_SIZE || atlas->height < ICON_TILE_SIZE) {
+        return NULL;
+    }
+    uint32_t cols = atlas->width / ICON_TILE_SIZE;
+    uint32_t rows = atlas->height / ICON_TILE_SIZE;
+    if (cols == 0 || iconIdx >= cols * rows) {
+        return NULL;
+    }
+    uint32_t tx = (iconIdx % cols) * ICON_TILE_SIZE;
+    uint32_t ty = (iconIdx / cols) * ICON_TILE_SIZE;
+
+    uint8_t tile[ICON_TILE_SIZE * ICON_TILE_SIZE * 4];
+    for (uint32_t y = 0; y < ICON_TILE_SIZE; y++) {
+        memcpy(tile + (size_t)y * ICON_TILE_SIZE * 4u,
+               atlas->rgba + ((size_t)(ty + y) * atlas->width + tx) * 4u,
+               ICON_TILE_SIZE * 4u);
+    }
+    return EncodePngRgba32(tile, ICON_TILE_SIZE, ICON_TILE_SIZE, outSize);
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -725,6 +759,10 @@ void GameAssets_Init(const char* rescoreDir) {
     char* fslash = strrchr(g_gameRoot, '/');
     if (fslash > slash) slash = fslash;
     if (slash) *slash = '\0';
+}
+
+void GameAssets_SetUseDataUrls(bool useDataUrls) {
+    g_useDataUrls = useDataUrls;
 }
 
 bool GameAssets_IsVirtualPath(const char* relPath, size_t relLen) {
@@ -755,8 +793,7 @@ bool GameAssets_Exists(const char* relPath, size_t relLen) {
     if (!sub || subLen == 0) return false;
     return (subLen >= 5 && strncmp(sub, "icon/", 5) == 0) ||
            (subLen >= 9 && strncmp(sub, "item/inx/", 9) == 0) ||
-           (subLen >= 8 && strncmp(sub, "item/id/", 8) == 0) ||
-           (subLen == 26 && strncmp(sub, "attendance-milestones.json", 26) == 0);
+           (subLen >= 8 && strncmp(sub, "item/id/", 8) == 0);
 }
 
 const char* GameAssets_GetMimeType(const char* relPath, size_t relLen) {
@@ -789,29 +826,9 @@ uint8_t* GameAssets_Open(const char* relPath, size_t relLen, size_t* outSize) {
         uint32_t iconIdx = (uint32_t)strtoul(slash + 1, NULL, 10);
 
         EnterCriticalSection(&g_assetLock);
-        const DdsAtlasCacheEntry* atlas = GetOrLoadAtlasLocked(iconFile);
-        if (!atlas || atlas->width < ICON_TILE_SIZE || atlas->height < ICON_TILE_SIZE) {
-            LeaveCriticalSection(&g_assetLock);
-            return NULL;
-        }
-        uint32_t cols = atlas->width / ICON_TILE_SIZE;
-        uint32_t rows = atlas->height / ICON_TILE_SIZE;
-        if (cols == 0 || iconIdx >= cols * rows) {
-            LeaveCriticalSection(&g_assetLock);
-            return NULL;
-        }
-        uint32_t tx = (iconIdx % cols) * ICON_TILE_SIZE;
-        uint32_t ty = (iconIdx / cols) * ICON_TILE_SIZE;
-
-        uint8_t tile[ICON_TILE_SIZE * ICON_TILE_SIZE * 4];
-        for (uint32_t y = 0; y < ICON_TILE_SIZE; y++) {
-            memcpy(tile + (size_t)y * ICON_TILE_SIZE * 4u,
-                   atlas->rgba + ((size_t)(ty + y) * atlas->width + tx) * 4u,
-                   ICON_TILE_SIZE * 4u);
-        }
+        uint8_t* png = EncodeIconPngLocked(iconFile, iconIdx, outSize);
         LeaveCriticalSection(&g_assetLock);
-
-        return EncodePngRgba32(tile, ICON_TILE_SIZE, ICON_TILE_SIZE, outSize);
+        return png;
     }
 
     // 2. game-asset/item/inx/<InxName>.json
@@ -854,29 +871,6 @@ uint8_t* GameAssets_Open(const char* relPath, size_t relLen, size_t* outSize) {
         }
         StrBuf sb = { 0 };
         SbAppendItemJson(&sb, e);
-        LeaveCriticalSection(&g_assetLock);
-        *outSize = sb.len;
-        return (uint8_t*)sb.data;
-    }
-
-    // 4. game-asset/attendance-milestones.json
-    if (subLen == 26 && strncmp(sub, "attendance-milestones.json", 26) == 0) {
-        EnterCriticalSection(&g_assetLock);
-        EnsureShnLoadedLocked();
-        StrBuf sb = { 0 };
-        SbAppendCStr(&sb, "{");
-        bool first = true;
-        for (size_t i = 0; i < g_milestoneCount; i++) {
-            const GameItemEntry* e = FindItemByInxLocked(g_milestones[i].itemInx);
-            if (!e) continue;
-            if (!first) SbAppendCStr(&sb, ",");
-            first = false;
-            char k[16];
-            snprintf(k, sizeof(k), "\"%u\":", (unsigned)g_milestones[i].arId);
-            SbAppendCStr(&sb, k);
-            SbAppendItemJson(&sb, e);
-        }
-        SbAppendCStr(&sb, "}");
         LeaveCriticalSection(&g_assetLock);
         *outSize = sb.len;
         return (uint8_t*)sb.data;

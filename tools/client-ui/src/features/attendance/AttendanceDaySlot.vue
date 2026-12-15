@@ -24,7 +24,7 @@ const slotClasses = computed(() => {
     return 'bg-gradient-to-b from-[#6e501b] via-[#473310] to-[#291d08] border border-[#c7a14a] shadow-[inset_0_1px_0_rgba(243,212,122,0.35)] cursor-default'
   }
   if (props.item.claimable) {
-    return 'bg-gradient-to-b from-[#2b529e] via-[#1a346b] to-[#0f1f45] border border-[#6ca0eb] shadow-[inset_0_1px_0_rgba(147,197,253,0.45)] hover:from-[#3b6fd4] hover:via-[#244996] hover:to-[#152c61] hover:border-[#ffe45e] cursor-pointer'
+    return 'bg-gradient-to-b from-[#2b529e] via-[#1a346b] to-[#0f1f45] border border-[#6ca0eb] hover:from-[#3b6fd4] hover:via-[#244996] hover:to-[#152c61] claimable-glow cursor-pointer'
   }
   if (props.item.todayPending) {
     return 'bg-gradient-to-b from-[#1f3b4d] via-[#142733] to-[#0c1820] border border-cyan-400/60 cursor-default'
@@ -57,45 +57,32 @@ function handleClick() {
 </script>
 
 <template>
-  <button
-    type="button"
-    @click="handleClick"
-    @mouseenter="emit('hoverStart', item, $event)"
-    @mousemove="emit('hoverMove', $event)"
-    @mouseleave="emit('hoverEnd')"
+  <button type="button" @click="handleClick" @mouseenter="emit('hoverStart', item, $event)"
+    @mousemove="emit('hoverMove', $event)" @mouseleave="emit('hoverEnd')"
     class="relative aspect-square rounded-lg p-1.5 flex flex-col items-center justify-between transition-colors"
-    :class="[bursting ? 'z-30' : '', slotClasses]"
-  >
+    :class="[bursting ? 'z-30' : '', slotClasses]">
     <RewardBurst v-if="bursting" />
 
-    <div class="flex-1 w-full flex items-center justify-center relative">
-      <GameItemIcon
-        :item="item.asset"
-        :icon-url="item.icon"
-        :alt="item.reward"
-        :size="28"
-        :dimmed="!item.claimed && !item.claimable && !item.todayPending"
-        :fallback-class="iconColorClass"
-      />
+    <!-- Glow dorado + destello (disponible para reclamar) -->
+    <div v-if="item.claimable" class="absolute inset-0 rounded-lg overflow-hidden pointer-events-none">
+      <div class="absolute inset-0 claimable-aura" />
+      <div class="absolute inset-y-0 left-0 w-1/2 claimable-sheen" />
+    </div>
 
-      <span
-        v-if="item.quantity > 1"
-        class="absolute bottom-0 right-0.5 text-[9px] font-bold text-white leading-none [text-shadow:0_1px_2px_#000]"
-      >
-        x{{ item.quantity }}
-      </span>
+    <div class="flex-1 w-full flex items-center justify-center relative">
+      <GameItemIcon :item="item.asset" :icon-url="item.icon" :alt="item.reward" :size="28"
+        :dimmed="!item.claimed && !item.claimable && !item.todayPending" :fallback-class="iconColorClass" />
 
       <!-- Tilde verde (reclamado) -->
       <svg v-if="item.claimed" class="absolute -top-2 -right-2 size-4" viewBox="0 0 20 20" fill="none">
         <circle cx="10" cy="10" r="8.5" fill="#059669" stroke="#6ee7b7" stroke-width="1.3" />
-        <path d="M6.2 10.3L8.8 12.9L14 7.3" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M6.2 10.3L8.8 12.9L14 7.3" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"
+          stroke-linejoin="round" />
       </svg>
 
       <!-- Reloj (hoy en progreso) -->
-      <span
-        v-else-if="item.todayPending"
-        class="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-cyan-950 border border-cyan-400 flex items-center justify-center text-cyan-300"
-      >
+      <span v-else-if="item.todayPending"
+        class="absolute -top-1.5 -right-1.5 size-4 rounded-full bg-cyan-950 border border-cyan-400 flex items-center justify-center text-cyan-300">
         <Clock :size="10" :stroke-width="2.4" />
       </span>
 
@@ -106,10 +93,8 @@ function handleClick() {
       </svg>
     </div>
 
-    <span
-      class="text-[10px] font-bold leading-none tracking-tight [text-shadow:0_1px_1px_#000]"
-      :class="labelColorClass"
-    >
+    <span class="text-[10px] font-bold leading-none tracking-tight [text-shadow:0_1px_1px_#000]"
+      :class="labelColorClass">
       {{ item.label }}
     </span>
   </button>

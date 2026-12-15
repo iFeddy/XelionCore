@@ -16,18 +16,19 @@ import (
 
 // Asistencia Diaria XelionCore (ciclo de 28 días por mes calendario).
 //
-// Fuentes de datos:
-//   - AttendSchedule.shn: AS_JoinKeepTime = minutos online continuos para ganar el día.
-//   - AttendReward.shn:   cofres de hito (AR_Type 0 = semana N completa, AR_Type 1 = AR_Count días acumulados).
-//   - data/World/Attendance/AttendanceReward.json: premio diario de cada día 1..28.
+// Fuente de verdad única:
+//   - data/World/Attendance/AttendanceReward.json:
+//     * joinKeepMinutes: minutos online continuos para ganar el día.
+//     * milestones:      cofres de hito (type "week" = semana N completa, "days" = count días acumulados).
+//     * daily:           premio diario de cada día 1..28.
 //
 // Persistencia oficial:
 //   - tAttendance       (usp_Attendance_setCall):   día ganado (tiempo online cumplido).
 //   - tAttendanceReward (usp_Attendance_setReward): premio cobrado, dEventDate = inicio del mes (ciclo).
 //
 // nRewardID en PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_REQ / RewardList de 0x10ED:
-//   - 1..28   = premio diario del día N.
-//   - AR_ID   = cofre de hito de AttendReward.shn (101..103 semanas, 128 día 28).
+//   - 1..28      = premio diario del día N.
+//   - rewardId   = cofre de hito de AttendanceReward.json (101..103 semanas, 128 día 28).
 
 const (
 	attendCycleDays        = 28
@@ -39,27 +40,27 @@ const (
 	attendErrDup    uint16 = 3
 )
 
-// AttendanceDailyReward es una entrada de AttendanceReward.json.
+// AttendanceDailyReward es una entrada diaria de AttendanceReward.json.
 type AttendanceDailyReward struct {
 	Day      int    `json:"day"`
 	ItemInx  string `json:"itemInx"`
 	Quantity int    `json:"quantity"`
-	Label    string `json:"label"`
-	Icon     string `json:"icon"`
 }
 
-// AttendanceMilestoneView es la presentación UI de un cofre AttendReward.shn.
-type AttendanceMilestoneView struct {
+// AttendanceMilestoneReward es un cofre de hito de AttendanceReward.json.
+type AttendanceMilestoneReward struct {
 	RewardID int    `json:"rewardId"`
-	Label    string `json:"label"`
-	Icon     string `json:"icon"`
+	Type     string `json:"type"` // "week" (semana N completa) o "days" (count días acumulados)
+	Count    int    `json:"count"`
+	ItemInx  string `json:"itemInx"`
+	Quantity int    `json:"quantity"`
 }
 
 // AttendanceRewardConfig modela data/World/Attendance/AttendanceReward.json.
 type AttendanceRewardConfig struct {
-	JoinKeepMinutes int                       `json:"joinKeepMinutes"`
-	Daily           []AttendanceDailyReward   `json:"daily"`
-	Milestones      []AttendanceMilestoneView `json:"milestones"`
+	JoinKeepMinutes int                         `json:"joinKeepMinutes"`
+	Milestones      []AttendanceMilestoneReward `json:"milestones"`
+	Daily           []AttendanceDailyReward     `json:"daily"`
 }
 
 // LoadAttendanceRewardConfig carga AttendanceReward.json.
@@ -87,36 +88,37 @@ type attendanceManager struct {
 	mu         sync.Mutex
 	sessions   map[*network.Client]*attendSession
 	daily      map[int]AttendanceDailyReward
+	milestones map[byte]AttendanceMilestoneReward
 	keep       time.Duration
 	itemKeySeq atomic.Int64
 }
 
 func newAttendanceManager(h *Handler) *attendanceManager {
 	m := &attendanceManager{
-		h:        h,
-		sessions: make(map[*network.Client]*attendSession),
-		daily:    make(map[int]AttendanceDailyReward),
-		keep:     attendDefaultKeepMin * time.Minute,
+		h:          h,
+		sessions:   make(map[*network.Client]*attendSession),
+		daily:      make(map[int]AttendanceDailyReward),
+		milestones: make(map[byte]AttendanceMilestoneReward),
+		keep:       attendDefaultKeepMin * time.Minute,
 	}
 	// Desfase de 2^52 sobre UnixMicro para no colisionar con las nItemKey generadas por ZoneService.
 	m.itemKeySeq.Store(time.Now().UnixMicro() + (int64(1) << 52))
 
 	if ds := h.dataStore; ds != nil {
-		if ds.AttendSchedule != nil && len(ds.AttendSchedule.Rows) > 0 {
-			if minutes := ds.AttendSchedule.Rows[0].GetInt("AS_JoinKeepTime"); minutes > 0 {
-				m.keep = time.Duration(minutes) * time.Minute
-			}
-		}
 		cfgPath := filepath.Join(ds.DataDir, "World", "Attendance", "AttendanceReward.json")
 		if cfg, err := LoadAttendanceRewardConfig(cfgPath); err == nil {
+			if cfg.JoinKeepMinutes > 0 {
+				m.keep = time.Duration(cfg.JoinKeepMinutes) * time.Minute
+			}
 			for _, d := range cfg.Daily {
 				if d.Day >= 1 && d.Day <= attendCycleDays {
 					m.daily[d.Day] = d
 				}
 			}
-			if cfg.JoinKeepMinutes > 0 && time.Duration(cfg.JoinKeepMinutes)*time.Minute != m.keep {
-				log.Printf("[World][Attendance] Warning: joinKeepMinutes=%d en %s no coincide con AttendSchedule.shn (%v)",
-					cfg.JoinKeepMinutes, cfgPath, m.keep)
+			for _, ms := range cfg.Milestones {
+				if ms.RewardID > attendCycleDays && ms.RewardID <= 255 {
+					m.milestones[byte(ms.RewardID)] = ms
+				}
 			}
 		} else {
 			log.Printf("[World][Attendance] Warning: no se pudo cargar %s: %v", cfgPath, err)
@@ -356,17 +358,18 @@ func (m *attendanceManager) Claim(client *network.Client, index, rewardID byte) 
 		}
 		quantity = d.Quantity
 	} else {
-		def, ok := m.h.dataStore.GetAttendReward(rewardID)
-		if !ok || def.ItemID == 0 {
+		ms, ok := m.milestones[rewardID]
+		if !ok {
+			log.Printf("[World][Attendance] Hito %d sin premio configurado en AttendanceReward.json", rewardID)
 			return attendErrFail
 		}
 		count := 0
 		for _, v := range earned {
 			count += int(v)
 		}
-		switch def.Type {
-		case 0: // semana N completa (7/7 días)
-			week := int(def.Count)
+		switch ms.Type {
+		case "week": // semana N completa (7/7 días)
+			week := ms.Count
 			if week < 1 || week*7 > attendCycleDays {
 				return attendErrFail
 			}
@@ -375,14 +378,22 @@ func (m *attendanceManager) Claim(client *network.Client, index, rewardID byte) 
 					return attendErrNotYet
 				}
 			}
-		case 1: // AR_Count días acumulados en el ciclo
-			if count < int(def.Count) {
+		case "days": // count días acumulados en el ciclo
+			if count < ms.Count {
 				return attendErrNotYet
 			}
 		default:
 			return attendErrFail
 		}
-		itemID = def.ItemID
+		itemID = m.h.dataStore.GetItemIDByInx(ms.ItemInx)
+		if itemID == 0 {
+			log.Printf("[World][Attendance] ItemInx '%s' del hito %d no existe en ItemInfo.shn", ms.ItemInx, rewardID)
+			return attendErrFail
+		}
+		quantity = ms.Quantity
+		if quantity <= 0 {
+			quantity = 1
+		}
 	}
 
 	ret, err := repo.SetAttendanceRewardAt(charID, monthStart, int(rewardID))
