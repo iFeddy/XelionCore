@@ -1,6 +1,10 @@
-import { defineAsyncComponent, type Component } from 'vue'
+import type { Component } from 'vue'
 import storeIcon from '../../assets/icons/store.png'
 import attendIcon from '../../assets/icons/attend.png'
+import DemoWindow from '../../features/demo/DemoWindow.vue'
+import ShopWindow from '../../features/shop/ShopWindow.vue'
+import PetWindow from '../../features/pet/PetWindow.vue'
+import AttendanceWindow from '../../features/attendance/AttendanceWindow.vue'
 
 export type WindowId = 'demo' | 'shop' | 'pet' | 'attendance'
 
@@ -9,6 +13,7 @@ export interface WindowMeta {
   title: string
   defaultWidth: number
   image?: string
+  showHelp?: boolean
   component: Component
 }
 
@@ -17,26 +22,30 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     id: 'demo',
     title: 'Xelion UI — Demo & IPC',
     defaultWidth: 440,
-    component: defineAsyncComponent(() => import('../../features/demo/DemoWindow.vue')),
+    showHelp: false,
+    component: DemoWindow,
   },
   shop: {
     id: 'shop',
     title: 'Item Mall',
     defaultWidth: 560,
     image: storeIcon,
-    component: defineAsyncComponent(() => import('../../features/shop/ShopWindow.vue')),
+    showHelp: false,
+    component: ShopWindow,
   },
   pet: {
     id: 'pet',
     title: 'Mascotas',
     defaultWidth: 460,
-    component: defineAsyncComponent(() => import('../../features/pet/PetWindow.vue')),
+    showHelp: false,
+    component: PetWindow,
   },
   attendance: {
     id: 'attendance',
     title: 'Asistencia Diaria',
     defaultWidth: 560,
-    component: defineAsyncComponent(() => import('../../features/attendance/AttendanceWindow.vue')),
     image: attendIcon,
+    showHelp: false,
+    component: AttendanceWindow,
   },
 }

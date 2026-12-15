@@ -746,6 +746,14 @@ static uint8_t* EncodeIconPngLocked(const char* iconFile, uint32_t iconIdx, size
     return EncodePngRgba32(tile, ICON_TILE_SIZE, ICON_TILE_SIZE, outSize);
 }
 
+static DWORD WINAPI PreloadShnThread(LPVOID param) {
+    (void)param;
+    EnterCriticalSection(&g_assetLock);
+    EnsureShnLoadedLocked();
+    LeaveCriticalSection(&g_assetLock);
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -759,6 +767,11 @@ void GameAssets_Init(const char* rescoreDir) {
     char* fslash = strrchr(g_gameRoot, '/');
     if (fslash > slash) slash = fslash;
     if (slash) *slash = '\0';
+
+    HANDLE hThread = CreateThread(NULL, 0, PreloadShnThread, NULL, 0, NULL);
+    if (hThread) {
+        CloseHandle(hThread);
+    }
 }
 
 void GameAssets_SetUseDataUrls(bool useDataUrls) {

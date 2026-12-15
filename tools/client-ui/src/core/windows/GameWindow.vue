@@ -5,15 +5,21 @@ import type { WindowId } from './windowRegistry'
 import skinUrl from '../../assets/skin.png'
 import { X } from 'lucide-vue-next'
 
-const props = defineProps<{
-  id: WindowId
-  title: string
-  x: number
-  y: number
-  width: number
-  zIndex: number
-  image?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    id: WindowId
+    title: string
+    x: number
+    y: number
+    width: number
+    zIndex: number
+    image?: string
+    showHelp?: boolean
+  }>(),
+  {
+    showHelp: false,
+  },
+)
 
 const store = useWindowStore()
 const dragging = ref(false)
@@ -42,7 +48,7 @@ function onTitlePointerDown(e: MouseEvent) {
 </script>
 
 <template>
-  <section class="fixed top-0 left-0 will-change-transform bg-no-repeat bg-[length:100%_100%]
+  <section class="fixed top-0 left-0 will-change-transform bg-[#121622] bg-no-repeat bg-[length:100%_100%]
            border border-[#dddddd] outline outline-1 outline-[#080b12] rounded-tl-[1.8rem] rounded-t-2xl
          shadow-[inset_0_0_0_1px_#162036,0_6px_16px_rgba(0,0,0,0.85)]
          text-slate-100 pointer-events-auto [font-family:Tahoma,Arial,sans-serif]" :style="{
@@ -77,7 +83,7 @@ function onTitlePointerDown(e: MouseEvent) {
 
       <!-- Controles derechos: botón [?] cuadrado biselado + botón [X] circular dorado -->
       <div class="absolute right-3 flex items-center gap-1" @mousedown.stop>
-        <button type="button" class="size-4 rounded-full flex items-center justify-center p-[2px]
+        <button v-if="showHelp" type="button" class="size-4 rounded-full flex items-center justify-center p-[2px]
          bg-gradient-to-b from-[#f3d47a] via-[#b88935] to-[#5e4214]
          shadow-[0_1px_2px_rgba(0,0,0,0.9)]
          hover:brightness-200 active:scale-95 transition" title="Ayuda">

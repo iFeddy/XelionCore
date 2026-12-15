@@ -631,6 +631,10 @@ static void EnsureWndProcSubclassed(void) {
 static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
     EnsureWndProcSubclassed();
     DrainJSQueueOnMainThread();
+    if (g_gameHwnd != NULL && PatchUltralight_HasKeyboardFocus() &&
+        GetForegroundWindow() == g_gameHwnd && GetFocus() != g_gameHwnd) {
+        SetFocus(g_gameHwnd);
+    }
 
     if (self != NULL && *((const uint8_t*)self + 0x4F8) == 0) {
         IDirect3DDevice9* dev = *(IDirect3DDevice9**)((const uint8_t*)self + 0x84);
@@ -712,6 +716,9 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                 int x = GET_X_LPARAM(lParam);
                 int y = GET_Y_LPARAM(lParam);
                 if (UltralightHitTestAlpha(x, y)) {
+                    if (GetFocus() != hwnd) {
+                        SetFocus(hwnd);
+                    }
                     XelionIpcMouse m;
                     m.eventType = XELION_MOUSE_DOWN;
                     m.button = (msg == WM_LBUTTONDOWN) ? XELION_MOUSE_BTN_LEFT
@@ -804,7 +811,15 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
             case WM_CHAR:
                 if (PatchUltralight_HasKeyboardFocus()) {
                     XelionIpcChar c;
-                    c.utf16Char = (uint16_t)wParam;
+                    uint16_t utf16 = (uint16_t)(wParam & 0xFFFFu);
+                    if (utf16 >= 0x80u && utf16 <= 0xFFu) {
+                        char ansiCh = (char)(utf16 & 0xFFu);
+                        WCHAR wch = 0;
+                        if (MultiByteToWideChar(CP_ACP, 0, &ansiCh, 1, &wch, 1) == 1) {
+                            utf16 = (uint16_t)wch;
+                        }
+                    }
+                    c.utf16Char = utf16;
                     c.modifiers = GetCurrentModifiers();
                     PipeSendMsg(XELION_IPC_INPUT_CHAR, &c, sizeof(c));
                     return 0;

@@ -572,10 +572,22 @@ static void HandleResize(const XelionIpcResize* req) {
     DestroyFBMapping(&oldMap, &oldBase);
 }
 
+static unsigned int MapIpcModifiersToUL(uint16_t m) {
+    unsigned int out = 0;
+    if (m & 1u) out |= kKeyEventModifier_AltKey;
+    if (m & 2u) out |= kKeyEventModifier_CtrlKey;
+    if (m & 4u) out |= kKeyEventModifier_ShiftKey;
+    return out;
+}
+
 static void HandleMouse(const XelionIpcMouse* msg) {
     ULMouseEventType evType = kMouseEventType_MouseMoved;
-    if (msg->eventType == XELION_MOUSE_DOWN) evType = kMouseEventType_MouseDown;
-    else if (msg->eventType == XELION_MOUSE_UP) evType = kMouseEventType_MouseUp;
+    if (msg->eventType == XELION_MOUSE_DOWN) {
+        evType = kMouseEventType_MouseDown;
+        if (g_host.view) ulViewFocus(g_host.view);
+    } else if (msg->eventType == XELION_MOUSE_UP) {
+        evType = kMouseEventType_MouseUp;
+    }
 
     ULMouseButton btn = kMouseButton_None;
     if (msg->button == XELION_MOUSE_BTN_LEFT) btn = kMouseButton_Left;
@@ -595,19 +607,33 @@ static void HandleWheel(const XelionIpcWheel* msg) {
 }
 
 static void HandleKey(const XelionIpcKey* msg) {
+    if (g_host.view) ulViewFocus(g_host.view);
     ULKeyEventType evType = msg->isKeyUp ? kKeyEventType_KeyUp : kKeyEventType_RawKeyDown;
-    ULKeyEvent evt = ulCreateKeyEventWindows(
-        evType, (uintptr_t)msg->virtualKeyCode, (intptr_t)msg->nativeKeyCode,
-        msg->isSystemKey != 0);
+    unsigned int mods = MapIpcModifiersToUL(msg->modifiers);
+    bool isRepeat = (!msg->isKeyUp) && ((msg->nativeKeyCode & (1u << 30)) != 0);
+    ULString empty = ulCreateStringUTF8("", 0);
+    ULKeyEvent evt = ulCreateKeyEvent(
+        evType, mods, (int)msg->virtualKeyCode, (int)msg->nativeKeyCode,
+        empty, empty, false, isRepeat, msg->isSystemKey != 0);
     ulViewFireKeyEvent(g_host.view, evt);
     ulDestroyKeyEvent(evt);
+    ulDestroyString(empty);
 }
 
 static void HandleChar(const XelionIpcChar* msg) {
-    ULKeyEvent evt = ulCreateKeyEventWindows(
-        kKeyEventType_Char, (uintptr_t)msg->utf16Char, 0, false);
+    if (g_host.view) ulViewFocus(g_host.view);
+    if (msg->utf16Char < 0x20u) return; // control chars (Backspace/Enter/Tab/Esc) are handled by RawKeyDown
+    unsigned int mods = MapIpcModifiersToUL(msg->modifiers);
+    WCHAR wch = (WCHAR)msg->utf16Char;
+    char utf8[8];
+    int ulen = WideCharToMultiByte(CP_UTF8, 0, &wch, 1, utf8, (int)sizeof(utf8), NULL, NULL);
+    if (ulen <= 0) return;
+    ULString text = ulCreateStringUTF8(utf8, (size_t)ulen);
+    ULKeyEvent evt = ulCreateKeyEvent(
+        kKeyEventType_Char, mods, 0, 0, text, text, false, false, false);
     ulViewFireKeyEvent(g_host.view, evt);
     ulDestroyKeyEvent(evt);
+    ulDestroyString(text);
 }
 
 static void HandleGameToJS(const uint8_t* payload, uint32_t payloadLen) {

@@ -42,7 +42,8 @@ onUnmounted(() => {
   <div class="fixed inset-0 pointer-events-none">
     <img :src="skinUrl" alt="" class="fixed w-px h-px opacity-0 pointer-events-none" />
     <GameWindow v-for="win in store.openWindows" :key="win.id" :id="win.id" :title="win.title" :x="win.x" :y="win.y"
-      :width="win.width" :z-index="win.zIndex" :image="WINDOW_REGISTRY[win.id].image">
+      :width="win.width" :z-index="win.zIndex" :image="WINDOW_REGISTRY[win.id].image"
+      :show-help="WINDOW_REGISTRY[win.id].showHelp">
       <component :is="WINDOW_REGISTRY[win.id].component" />
     </GameWindow>
 
