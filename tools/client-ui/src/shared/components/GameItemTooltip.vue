@@ -31,8 +31,7 @@ const positionStyle = computed(() => {
   }
 
   return {
-    left: `${Math.round(left)}px`,
-    top: `${Math.round(top)}px`,
+    transform: `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`,
   }
 })
 
@@ -44,7 +43,7 @@ const displayName = computed(() => props.item?.name || props.fallbackName || 'Re
     <div
       v-if="visible"
       :style="positionStyle"
-      class="fixed z-[9999] w-64 pointer-events-none select-none rounded-lg border border-[#dddddd] outline outline-1 outline-[#080b12] bg-[#0b101b]/95 p-2.5 shadow-[inset_0_0_0_1px_#162036,0_6px_16px_rgba(0,0,0,0.85)] backdrop-blur-sm"
+      class="fixed top-0 left-0 z-[9999] w-64 will-change-transform pointer-events-none select-none rounded-lg border border-[#dddddd] outline outline-1 outline-[#080b12] bg-[#0b101b]/[0.97] p-2.5 shadow-[inset_0_0_0_1px_#162036,0_6px_16px_rgba(0,0,0,0.85)]"
     >
       <div class="flex items-start gap-2.5">
         <div

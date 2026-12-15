@@ -14,6 +14,7 @@ export interface WindowMeta {
   defaultWidth: number
   image?: string
   showHelp?: boolean
+  fullscreen?: boolean
   component: Component
 }
 
@@ -31,6 +32,7 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     defaultWidth: 560,
     image: storeIcon,
     showHelp: false,
+    fullscreen: true,
     component: ShopWindow,
   },
   pet: {

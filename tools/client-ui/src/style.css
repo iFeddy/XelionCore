@@ -11,7 +11,7 @@ body,
   padding: 0;
   background: transparent !important;
   overflow: hidden;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   color: #e5e7eb;
 }
 
