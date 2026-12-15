@@ -100,7 +100,7 @@ const todayNumber = computed(() => (curIndex.value < 28 ? curIndex.value + 1 : 2
 const isTodayEarned = computed(() => !isOutsideCycle.value && earnedSet.value.has(todayNumber.value))
 
 const statusText = computed(() => {
-  if (!isOutsideCycle.value) {
+  if (isOutsideCycle.value) {
     return 'Ciclo Mensual Finalizado'
   }
   if (isTodayEarned.value) {
