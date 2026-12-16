@@ -68,11 +68,28 @@ onUnmounted(() => {
 <template>
   <div class="fixed inset-0 pointer-events-none">
     <img :src="skinUrl" alt="" class="fixed w-px h-px opacity-0 pointer-events-none" />
-    <GameWindow v-for="win in store.openWindows" :key="win.id" :id="win.id" :title="win.title" :x="win.x" :y="win.y"
-      :width="win.width" :z-index="win.zIndex" :image="WINDOW_REGISTRY[win.id].image"
-      :show-help="WINDOW_REGISTRY[win.id].showHelp">
-      <component :is="WINDOW_REGISTRY[win.id].component" />
-    </GameWindow>
+    <template v-for="win in store.openWindows" :key="win.id">
+      <div
+        v-if="WINDOW_REGISTRY[win.id].fullscreen"
+        class="fixed inset-0 pointer-events-auto"
+        :style="{ zIndex: win.zIndex }"
+      >
+        <component :is="WINDOW_REGISTRY[win.id].component" />
+      </div>
+      <GameWindow
+        v-else
+        :id="win.id"
+        :title="win.title"
+        :x="win.x"
+        :y="win.y"
+        :width="win.width"
+        :z-index="win.zIndex"
+        :image="WINDOW_REGISTRY[win.id].image"
+        :show-help="WINDOW_REGISTRY[win.id].showHelp"
+      >
+        <component :is="WINDOW_REGISTRY[win.id].component" />
+      </GameWindow>
+    </template>
 
     <DevDock />
   </div>

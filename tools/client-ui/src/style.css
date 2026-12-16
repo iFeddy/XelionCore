@@ -11,8 +11,18 @@ body,
   padding: 0;
   background: transparent !important;
   overflow: hidden;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   color: #e5e7eb;
+}
+
+/* GDI en Windows registra SemiBold (600) y Black (900) como subfamilias separadas */
+.font-semibold {
+  font-family: 'Inter SemiBold', 'Inter', 'Segoe UI', sans-serif;
+}
+
+.font-extrabold,
+.font-black {
+  font-family: 'Inter Black', 'Inter', 'Segoe UI', sans-serif;
 }
 
 @keyframes xelion-claimable-glow {

@@ -74,7 +74,7 @@ static uint64_t             g_ddsUseSeq      = 1;
 // ---------------------------------------------------------------------------
 static uint8_t* ReadWholeFile(const char* path, size_t* outSize) {
     *outSize = 0;
-    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return NULL;
 
     LARGE_INTEGER sz;
@@ -223,7 +223,6 @@ static void CopyFixedStr(char* dst, size_t dstCap, const uint8_t* src, size_t sr
 
 static void EnsureShnLoadedLocked(void) {
     if (g_shnLoaded) return;
-    g_shnLoaded = true;
 
     for (size_t i = 0; i < 65536; i++) {
         g_idToIdx[i] = -1;
@@ -362,6 +361,10 @@ static void EnsureShnLoadedLocked(void) {
             }
         }
         ShnClose(&tMobView);
+    }
+
+    if (g_itemCount > 0 || g_mobCount > 0) {
+        g_shnLoaded = true;
     }
 }
 
@@ -516,11 +519,15 @@ static void SbAppendBase64(StrBuf* sb, const uint8_t* data, size_t len) {
 }
 
 static void SbAppendItemJson(StrBuf* sb, const GameItemEntry* e) {
-    char num[64];
+    char num[256];
     SbAppendCStr(sb, "{");
     int n = snprintf(num, sizeof(num), "\"id\":%u,\"demandLv\":%u,\"grade\":%u,\"itemClass\":%u,\"iconIndex\":%u,",
                      (unsigned)e->id, (unsigned)e->demandLv, (unsigned)e->grade, (unsigned)e->itemClass, (unsigned)e->iconIndex);
-    SbAppend(sb, num, (size_t)n);
+    if (n > 0) {
+        size_t len = (size_t)n;
+        if (len >= sizeof(num)) len = sizeof(num) - 1;
+        SbAppend(sb, num, len);
+    }
     SbAppendCStr(sb, "\"inxName\":");     SbAppendJsonCp1252(sb, e->inxName);
     SbAppendCStr(sb, ",\"name\":");       SbAppendJsonCp1252(sb, e->name);
     SbAppendCStr(sb, ",\"description\":");SbAppendJsonCp1252(sb, e->descript);

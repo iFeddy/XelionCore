@@ -32,7 +32,7 @@ function toggle(id: WindowId) {
 <template>
   <aside
     v-if="store.devDockVisible"
-    class="fixed bottom-4 left-4 z-[9999] flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-400/40 bg-[#0b0f18]/92 shadow-xl pointer-events-auto"
+    class="fixed bottom-4 left-4 z-50 flex items-center gap-2 px-3 py-2 rounded-lg border border-amber-400/40 bg-[#0b0f18]/92 shadow-xl pointer-events-auto"
   >
     <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300 pr-2 border-r border-slate-700">
       Xelion UI {{ xelion.isNative ? '(UL 2.0)' : '(Mock)' }}

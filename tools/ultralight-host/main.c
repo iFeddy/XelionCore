@@ -1046,15 +1046,39 @@ static ULFontFile LoadFontViaGdi(const char* faceName, int weight, bool italic) 
     return result;
 }
 
+static void LoadPrivateGameFonts(const char* rescoreDir) {
+    char root[MAX_PATH];
+    snprintf(root, sizeof(root), "%s", rescoreDir ? rescoreDir : ".");
+    char* slash = strrchr(root, '\\');
+    char* fslash = strrchr(root, '/');
+    if (fslash > slash) slash = fslash;
+    if (slash) *slash = '\0';
+
+    char pattern[MAX_PATH * 2];
+    snprintf(pattern, sizeof(pattern), "%s\\ressystem\\Fonts\\*.ttf", root);
+
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA(pattern, &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return;
+    do {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) continue;
+        char fullPath[MAX_PATH * 2];
+        snprintf(fullPath, sizeof(fullPath), "%s\\ressystem\\Fonts\\%s", root, fd.cFileName);
+        int added = AddFontResourceExA(fullPath, FR_PRIVATE, 0);
+        HostLog("Loaded private TTF: %s (faces=%d)", fullPath, added);
+    } while (FindNextFileA(hFind, &fd));
+    FindClose(hFind);
+}
+
 static ULString PlatformFont_GetFallback(void) {
-    return ulCreateString("Arial");
+    return ulCreateString("Inter");
 }
 
 static ULString PlatformFont_GetFallbackForChars(ULString characters, int weight, bool italic) {
     (void)characters;
     (void)weight;
     (void)italic;
-    return ulCreateString("Arial");
+    return ulCreateString("Inter");
 }
 
 static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
@@ -1066,13 +1090,23 @@ static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
         memcpy(face, famData, n);
         face[n] = '\0';
     } else {
-        strcpy(face, "Arial");
+        strcpy(face, "Inter");
     }
 
     EnterCriticalSection(&g_fontLock);
-    ULFontFile ff = LoadFontViaGdi(face, weight, italic);
+    ULFontFile ff = NULL;
+    if (_stricmp(face, "Inter") == 0) {
+        if (weight >= 800) {
+            ff = LoadFontViaGdi("Inter Black", FW_NORMAL, italic);
+        } else if (weight >= 550 && weight < 650) {
+            ff = LoadFontViaGdi("Inter SemiBold", FW_NORMAL, italic);
+        }
+    }
     if (!ff) {
-        static const char* kFallbacks[] = { "Arial", "Tahoma", "Segoe UI", "Liberation Sans", "DejaVu Sans", "Verdana" };
+        ff = LoadFontViaGdi(face, weight, italic);
+    }
+    if (!ff) {
+        static const char* kFallbacks[] = { "Inter", "Segoe UI", "Arial", "Tahoma", "Liberation Sans", "DejaVu Sans", "Verdana" };
         for (size_t i = 0; i < sizeof(kFallbacks) / sizeof(kFallbacks[0]); i++) {
             ff = LoadFontViaGdi(kFallbacks[i], weight, italic);
             if (ff) break;
@@ -1085,6 +1119,7 @@ static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
 static void InitUltralightPlatform(void) {
     InitializeCriticalSection(&g_logLock);
     InitializeCriticalSection(&g_fontLock);
+    LoadPrivateGameFonts(g_host.rescoreDir);
     GameAssets_Init(g_host.rescoreDir);
     bool isHttpOrigin = (_strnicmp(g_host.initialUrl, "http://", 7) == 0 ||
                          _strnicmp(g_host.initialUrl, "https://", 8) == 0);

@@ -3295,4 +3295,16 @@ const (
 	PROTO_NC_MAIL_OPEN_ACK                                            uint16 = ( 54 << 10) | 22  // 0xD816
 	PROTO_NC_MAIL_UNREAD_CMD                                          uint16 = ( 54 << 10) | 27  // 0xD81B
 
+	// XelionCore Item Mall (Store UI Ultralight <-> WorldService)
+	PROTO_NC_XELION_SHOP_CATALOG_REQ                                  uint16 = (  4 << 10) | 900 // 0x1384
+	PROTO_NC_XELION_SHOP_CATALOG_ACK                                  uint16 = (  4 << 10) | 901 // 0x1385
+	PROTO_NC_XELION_SHOP_BUY_REQ                                      uint16 = (  4 << 10) | 902 // 0x1386
+	PROTO_NC_XELION_SHOP_BUY_ACK                                      uint16 = (  4 << 10) | 903 // 0x1387
+	PROTO_NC_XELION_SHOP_CHAR_LOOKUP_REQ                              uint16 = (  4 << 10) | 904 // 0x1388
+	PROTO_NC_XELION_SHOP_CHAR_LOOKUP_ACK                              uint16 = (  4 << 10) | 905 // 0x1389
+	PROTO_NC_XELION_SHOP_HISTORY_REQ                                  uint16 = (  4 << 10) | 906 // 0x138A
+	PROTO_NC_XELION_SHOP_HISTORY_ACK                                  uint16 = (  4 << 10) | 907 // 0x138B
+	PROTO_NC_XELION_SHOP_LIMITED_REQ                                  uint16 = (  4 << 10) | 908 // 0x138C
+	PROTO_NC_XELION_SHOP_LIMITED_ACK                                  uint16 = (  4 << 10) | 909 // 0x138D
+
 )

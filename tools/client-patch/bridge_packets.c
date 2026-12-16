@@ -60,6 +60,12 @@ static uint8_t  g_AttendClaimed[255];
 static uint8_t  g_AttendClaimedCount = 0;
 static DWORD    g_AttendStartTick = 0;
 
+// Ensamblador de chunks para PROTO_NC_XELION_SHOP_CATALOG_ACK (0x1385)
+static char*    g_ShopCatBuf = NULL;
+static size_t   g_ShopCatLen = 0;
+static size_t   g_ShopCatCap = 0;
+static uint16_t g_ShopCatExpectIdx = 0;
+
 static int ExtractJsonInt(const char* json, const char* key, int defaultVal) {
     if (json == NULL || key == NULL) return defaultVal;
     char pattern[64];
@@ -242,7 +248,9 @@ static BOOL SendToWorldSocket(uint8_t dept, uint16_t cmd, const void* body, uint
     PFN_PgNetFlush fnFlush = (PFN_PgNetFlush)(uintptr_t)FIESTA_ADDR_PGNET_FLUSH;
 
     fnHdr(worldPgNet, &header, 2u);
-    fnBody(worldPgNet, body, (uint32_t)bodyLen);
+    if (body != NULL && bodyLen > 0) {
+        fnBody(worldPgNet, body, (uint32_t)bodyLen);
+    }
     fnFlush(worldPgNet);
     return TRUE;
 }
@@ -364,6 +372,99 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         g_AttendClaimedCount = 0;
         g_AttendStartTick = GetTickCount();
         EmitAttendanceSyncToJS();
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_CATALOG_ACK (0x1385 -> dept 4, cmd 901)
+    // Formato: [uint16 chunkIdx][uint16 totalChunks][jsonBytes...]
+    if (cmd == 901u && body != NULL && bodyLen >= 4u) {
+        uint16_t chunkIdx    = (uint16_t)(body[0] | (body[1] << 8));
+        uint16_t totalChunks = (uint16_t)(body[2] | (body[3] << 8));
+        const uint8_t* chunkData = body + 4;
+        uint32_t chunkLen = bodyLen - 4u;
+
+        if (chunkIdx == 0) {
+            g_ShopCatLen = 0;
+            g_ShopCatExpectIdx = 0;
+        }
+        if (chunkIdx == g_ShopCatExpectIdx && totalChunks > 0) {
+            size_t needed = g_ShopCatLen + (size_t)chunkLen + 1u;
+            if (needed > g_ShopCatCap && needed <= (2u * 1024u * 1024u)) {
+                size_t newCap = g_ShopCatCap ? g_ShopCatCap * 2u : 32768u;
+                while (newCap < needed) newCap *= 2u;
+                char* nb = (char*)realloc(g_ShopCatBuf, newCap);
+                if (nb != NULL) {
+                    g_ShopCatBuf = nb;
+                    g_ShopCatCap = newCap;
+                }
+            }
+            if (g_ShopCatBuf != NULL && g_ShopCatLen + (size_t)chunkLen + 1u <= g_ShopCatCap) {
+                memcpy(g_ShopCatBuf + g_ShopCatLen, chunkData, chunkLen);
+                g_ShopCatLen += (size_t)chunkLen;
+                g_ShopCatBuf[g_ShopCatLen] = '\0';
+                g_ShopCatExpectIdx++;
+
+                if (chunkIdx + 1u >= totalChunks) {
+                    XelionLog("[Bridge] Recv 0x1385 shop:catalog complete (%u chunks, %u bytes)",
+                              (unsigned)totalChunks, (unsigned)g_ShopCatLen);
+                    PatchUltralight_SendGameToJS("shop:catalog", g_ShopCatBuf);
+                    g_ShopCatLen = 0;
+                    g_ShopCatExpectIdx = 0;
+                }
+            }
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_BUY_ACK (0x1387 -> dept 4, cmd 903)
+    if (cmd == 903u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x1387 shop:buyResult %s", json);
+            PatchUltralight_SendGameToJS("shop:buyResult", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_CHAR_LOOKUP_ACK (0x1389 -> dept 4, cmd 905)
+    if (cmd == 905u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x1389 shop:charLookupResult %s", json);
+            PatchUltralight_SendGameToJS("shop:charLookupResult", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_HISTORY_ACK (0x138B -> dept 4, cmd 907)
+    if (cmd == 907u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x138B shop:history (%u bytes)", (unsigned)bodyLen);
+            PatchUltralight_SendGameToJS("shop:history", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_LIMITED_ACK (0x138D -> dept 4, cmd 909)
+    if (cmd == 909u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x138D shop:limitedItems (%u bytes)", (unsigned)bodyLen);
+            PatchUltralight_SendGameToJS("shop:limitedItems", json);
+            free(json);
+        }
         return TRUE;
     }
 
@@ -516,6 +617,43 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         pktBody[1] = (uint8_t)rewardId;
         BOOL sent = BridgePackets_SendRaw(4u, 241u, pktBody, 2u); // 0x10F1
         XelionLog("[Bridge] JS attendance:claim index=%d rewardId=%d -> sent=%d", index, rewardId, (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:requestCatalog") == 0) {
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(4u, 900u, &dummy, 1u); // 0x1384
+        XelionLog("[Bridge] JS shop:requestCatalog -> sent=%d", (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:buy") == 0) {
+        size_t len = strlen(jsonPayload);
+        if (len > 4096u) len = 4096u;
+        BOOL sent = BridgePackets_SendRaw(4u, 902u, jsonPayload, (uint16_t)len); // 0x1386
+        XelionLog("[Bridge] JS shop:buy (%u bytes) -> sent=%d", (unsigned)len, (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:lookupChar") == 0) {
+        size_t len = strlen(jsonPayload);
+        if (len > 512u) len = 512u;
+        BOOL sent = BridgePackets_SendRaw(4u, 904u, jsonPayload, (uint16_t)len); // 0x1388
+        XelionLog("[Bridge] JS shop:lookupChar (%u bytes) -> sent=%d", (unsigned)len, (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:requestHistory") == 0) {
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(4u, 906u, &dummy, 1u); // 0x138A
+        XelionLog("[Bridge] JS shop:requestHistory -> sent=%d", (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:requestLimited") == 0) {
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(4u, 908u, &dummy, 1u); // 0x138C
+        XelionLog("[Bridge] JS shop:requestLimited -> sent=%d", (int)sent);
         return;
     }
 }
