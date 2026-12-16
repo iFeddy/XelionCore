@@ -5,8 +5,9 @@ import DemoWindow from '../../features/demo/DemoWindow.vue'
 import ShopWindow from '../../features/shop/ShopWindow.vue'
 import PetWindow from '../../features/pet/PetWindow.vue'
 import AttendanceWindow from '../../features/attendance/AttendanceWindow.vue'
+import CharSelectInfoPanel from '../../features/charselect/CharSelectInfoPanel.vue'
 
-export type WindowId = 'demo' | 'shop' | 'pet' | 'attendance'
+export type WindowId = 'demo' | 'shop' | 'pet' | 'attendance' | 'charselect'
 
 export interface WindowMeta {
   id: WindowId
@@ -47,5 +48,12 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     image: attendIcon,
     showHelp: false,
     component: AttendanceWindow,
+  },
+  charselect: {
+    id: 'charselect',
+    title: 'Información del Personaje',
+    defaultWidth: 300,
+    showHelp: false,
+    component: CharSelectInfoPanel,
   },
 }

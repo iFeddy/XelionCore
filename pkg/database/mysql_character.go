@@ -182,6 +182,7 @@ func (r *MySQLCharacterRepository) GetCharacterByID(id int) (*Character, error) 
 		Exp:      exp,
 		Money:    money,
 		Fame:     fame,
+		PKCount:  pkCount,
 	}
 
 	// 2. Cargar tCharacterShape canónico

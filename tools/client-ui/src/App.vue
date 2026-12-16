@@ -4,10 +4,12 @@ import { useWindowStore } from './core/windows/windowStore'
 import { WINDOW_REGISTRY } from './core/windows/windowRegistry'
 import GameWindow from './core/windows/GameWindow.vue'
 import DevDock from './core/dev/DevDock.vue'
+import { useCharSelectStore, type CharSelectDataPayload } from './features/charselect/charSelectStore'
 import { xelion } from './core/bridge/xelion'
 import skinUrl from './assets/skin.png'
 
 const store = useWindowStore()
+const charSelectStore = useCharSelectStore()
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -19,6 +21,9 @@ function onKeyDown(e: KeyboardEvent) {
 
 let offDevToggle: (() => void) | null = null
 let offAttendanceToggle: (() => void) | null = null
+let offCharSelectData: (() => void) | null = null
+let offCharSelectSelect: (() => void) | null = null
+let offCharSelectHide: (() => void) | null = null
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
@@ -29,12 +34,34 @@ onMounted(() => {
     const meta = WINDOW_REGISTRY.attendance
     store.toggle(meta.id, meta.title, meta.defaultWidth)
   })
+  offCharSelectData = xelion.on<CharSelectDataPayload>('charselect:data', (payload) => {
+    charSelectStore.setData(payload)
+  })
+  offCharSelectSelect = xelion.on<{ slot?: number }>('charselect:select', (payload) => {
+    if (typeof payload?.slot === 'number' && payload.slot >= 0 && payload.slot < 6) {
+      charSelectStore.setSelectedSlot(payload.slot)
+      const meta = WINDOW_REGISTRY.charselect
+      const x = Math.max(16, window.innerWidth - meta.defaultWidth - 20)
+      store.open(meta.id, meta.title, meta.defaultWidth, x, 20)
+    } else {
+      charSelectStore.setSelectedSlot(null)
+      store.close('charselect')
+    }
+  })
+  offCharSelectHide = xelion.on('charselect:hide', () => {
+    charSelectStore.setSelectedSlot(null)
+    store.close('charselect')
+  })
+  xelion.send('charselect:requestSync', {})
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   offDevToggle?.()
   offAttendanceToggle?.()
+  offCharSelectData?.()
+  offCharSelectSelect?.()
+  offCharSelectHide?.()
 })
 </script>
 

@@ -10,10 +10,20 @@ const items: { id: WindowId; label: string }[] = [
   { id: 'shop', label: 'Item Mall' },
   { id: 'pet', label: 'Mascotas' },
   { id: 'attendance', label: 'Asistencia' },
+  { id: 'charselect', label: 'Info PJ' },
 ]
 
 function toggle(id: WindowId) {
   const meta = WINDOW_REGISTRY[id]
+  if (id === 'charselect') {
+    const x = Math.max(16, window.innerWidth - meta.defaultWidth - 20)
+    if (store.openWindows.some((w) => w.id === id)) {
+      store.close(id)
+    } else {
+      store.open(meta.id, meta.title, meta.defaultWidth, x, 20)
+    }
+    return
+  }
   store.toggle(meta.id, meta.title, meta.defaultWidth)
 }
 </script>

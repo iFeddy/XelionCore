@@ -60,6 +60,7 @@ type TCharacterState struct {
 	Exp      int64  `json:"nExp"`
 	Money    int64  `json:"nMoney"`
 	Fame     int    `json:"nFame"`
+	PKCount  int    `json:"nPKCount"`
 }
 
 // TCharacterKeyMap represents the quickbar settings from tCharacterKeyMap.

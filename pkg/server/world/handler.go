@@ -238,6 +238,9 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_CHAR_LOGIN_REQ:
 		h.handleCharSelect(client, pkt)
 
+	case xelionCharSelectInfoReqOpCode:
+		h.sendCharSelectExtendedInfo(client, nil)
+
 	case protocol.PROTO_NC_CHAR_SET_STYLE_REQ:
 		h.handleSetStyle(client, pkt)
 

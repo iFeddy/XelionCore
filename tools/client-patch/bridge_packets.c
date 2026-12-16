@@ -16,16 +16,31 @@
 #define FIESTA_ADDR_ATTEND_ICON_INIT   0x004D3B10u
 #define FIESTA_ADDR_ATTEND_ICON_CLICK  0x004D3E70u
 #define FIESTA_ADDR_ATTEND_ICON_DTOR   0x004D40F0u
+#define FIESTA_ADDR_CHARSELECT_INIT      0x0040E6E0u
+#define FIESTA_ADDR_CHARSELECT_UPDATE    0x00411FF0u
+#define FIESTA_ADDR_CHARSELECT_EXIT      0x0040E640u /* called by CharSelectFrameWork::vfunc_10 on any exit */
+#define FIESTA_ADDR_CHARSELECT_SLOT_BYTE 0x00A8C4A4u /* *(uint8_t*)(0x00A8C040 + 0x464) */
 
 typedef void     (__thiscall *PFN_AttendIconSetAlert)(void* iconWin, uint8_t active);
 typedef uint32_t (__thiscall *PFN_AttendIconInit)(void* iconWin, int a1);
 typedef void     (__thiscall *PFN_AttendIconClick)(void* iconWin, int a1, int a2);
 typedef void*    (__thiscall *PFN_AttendIconDtor)(void* iconWin, uint8_t flags);
+typedef uint32_t (__thiscall *PFN_CharSelectInit)(void* self, void* arg);
+typedef void     (__thiscall *PFN_CharSelectUpdate)(void* self, uint32_t dt);
+typedef void     (__thiscall *PFN_CharSelectExit)(void* self);
 
-static void*               g_AttendIconWin       = NULL;
-static PFN_AttendIconInit  g_OrigAttendIconInit  = NULL;
-static PFN_AttendIconClick g_OrigAttendIconClick = NULL;
-static PFN_AttendIconDtor  g_OrigAttendIconDtor  = NULL;
+static void*                  g_AttendIconWin         = NULL;
+static PFN_AttendIconInit     g_OrigAttendIconInit    = NULL;
+static PFN_AttendIconClick    g_OrigAttendIconClick   = NULL;
+static PFN_AttendIconDtor     g_OrigAttendIconDtor    = NULL;
+static PFN_CharSelectInit     g_OrigCharSelectInit    = NULL;
+static PFN_CharSelectUpdate   g_OrigCharSelectUpdate  = NULL;
+static PFN_CharSelectExit     g_OrigCharSelectExit    = NULL;
+
+static BOOL    g_InCharSelect       = FALSE;
+static uint8_t g_LastCharSelectSlot = 0xFFu;
+static char    g_CharSelectJson[8192];
+static BOOL    g_CharSelectHasData  = FALSE;
 
 typedef int (__thiscall *PFN_FiestaSendPacket)(
     void* netClient, uint32_t dept, uint32_t cmd, const void* body, uint32_t bodyLen);
@@ -153,6 +168,55 @@ static void* __thiscall Hook_AttendIconDtor(void* self, uint8_t flags) {
     return g_OrigAttendIconDtor(self, flags);
 }
 
+static void EmitCharSelectSlotToJS(uint8_t slot) {
+    if (slot < 6u) {
+        char json[64];
+        snprintf(json, sizeof(json), "{\"slot\":%u}", (unsigned)slot);
+        PatchUltralight_SendGameToJS("charselect:select", json);
+    } else {
+        PatchUltralight_SendGameToJS("charselect:hide", "{}");
+    }
+}
+
+static BOOL SendToWorldSocket(uint8_t dept, uint16_t cmd, const void* body, uint16_t bodyLen);
+
+static uint32_t __thiscall Hook_CharSelectInit(void* self, void* arg) {
+    uint32_t res = g_OrigCharSelectInit(self, arg);
+    if (res & 0xFFu) {
+        g_InCharSelect = TRUE;
+        g_LastCharSelectSlot = 0xFFu;
+        PatchUltralight_SendGameToJS("charselect:hide", "{}");
+        if (g_CharSelectHasData) {
+            PatchUltralight_SendGameToJS("charselect:data", g_CharSelectJson);
+        }
+        BOOL reqSent = SendToWorldSocket(63u, 2u, NULL, 0u); // 0xFC02: pedir resumen actualizado a WorldService
+        XelionLog("[Bridge] CharSelectInit -> sent 0xFC02=%d", (int)reqSent);
+    }
+    return res;
+}
+
+static void __thiscall Hook_CharSelectUpdate(void* self, uint32_t dt) {
+    g_OrigCharSelectUpdate(self, dt);
+    if (!g_InCharSelect) return;
+
+    uint8_t curSlot = *(const volatile uint8_t*)(uintptr_t)FIESTA_ADDR_CHARSELECT_SLOT_BYTE;
+    if (curSlot != g_LastCharSelectSlot) {
+        g_LastCharSelectSlot = curSlot;
+        XelionLog("[Bridge] CharSelect slot changed -> %u", (unsigned)curSlot);
+        EmitCharSelectSlotToJS(curSlot);
+    }
+}
+
+static void __thiscall Hook_CharSelectExit(void* self) {
+    if (g_InCharSelect) {
+        g_InCharSelect = FALSE;
+        g_LastCharSelectSlot = 0xFFu;
+        XelionLog("[Bridge] CharSelectExit -> charselect:hide");
+        PatchUltralight_SendGameToJS("charselect:hide", "{}");
+    }
+    g_OrigCharSelectExit(self);
+}
+
 static void AddClaimedRewardToCache(uint8_t rewardId) {
     for (uint32_t i = 0; i < (uint32_t)g_AttendClaimedCount; ++i) {
         if (g_AttendClaimed[i] == rewardId) return;
@@ -192,6 +256,25 @@ BOOL BridgePackets_SendRaw(uint8_t dept, uint16_t cmd, const void* body, uint16_
 
 static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
                                const uint8_t* body, uint32_t bodyLen) {
+    // XelionCore custom S2C: dept 63, cmd 1 (0xFC01) -> resumen extendido de selección de personajes (JSON)
+    if (dept == 63u && cmd == 1u) {
+        if (body != NULL && bodyLen > 0u) {
+            uint32_t copyLen = bodyLen;
+            if (copyLen >= sizeof(g_CharSelectJson)) {
+                copyLen = (uint32_t)(sizeof(g_CharSelectJson) - 1u);
+            }
+            memcpy(g_CharSelectJson, body, copyLen);
+            g_CharSelectJson[copyLen] = '\0';
+            g_CharSelectHasData = TRUE;
+            XelionLog("[Bridge] Recv 0xFC01 charselect:data (%u bytes)", (unsigned)copyLen);
+            PatchUltralight_SendGameToJS("charselect:data", g_CharSelectJson);
+            if (g_InCharSelect && g_LastCharSelectSlot < 6u) {
+                EmitCharSelectSlotToJS(g_LastCharSelectSlot);
+            }
+        }
+        return TRUE;
+    }
+
     if (dept != 4u) return FALSE;
 
     // PROTO_NC_CHAR_EVENT_ATTENDANCE_LIST_CLIENT_CMD (0x10ED -> dept 4, cmd 237)
@@ -335,6 +418,28 @@ void BridgePackets_Install(void) {
     }
     XelionLog("[Bridge] Installed AttendIconWin hooks: init=%p click=%p dtor=%p",
               (void*)g_OrigAttendIconInit, (void*)g_OrigAttendIconClick, (void*)g_OrigAttendIconDtor);
+
+    // Hooks de CharSelectFrameWork / CharSelectInfoWin para el panel extendido top-right
+    const uint8_t* csInit = (const uint8_t*)(uintptr_t)FIESTA_ADDR_CHARSELECT_INIT;
+    if (csInit[0] == 0x55 && csInit[1] == 0x8B && csInit[2] == 0xEC &&
+        csInit[3] == 0x83 && csInit[4] == 0xEC && csInit[5] == 0x08) {
+        g_OrigCharSelectInit = (PFN_CharSelectInit)XelionInstallDetour(
+            FIESTA_ADDR_CHARSELECT_INIT, (void*)Hook_CharSelectInit, 6);
+    }
+    const uint8_t* csUpd = (const uint8_t*)(uintptr_t)FIESTA_ADDR_CHARSELECT_UPDATE;
+    if (csUpd[0] == 0x55 && csUpd[1] == 0x8B && csUpd[2] == 0xEC &&
+        csUpd[3] == 0x83 && csUpd[4] == 0xEC && csUpd[5] == 0x18) {
+        g_OrigCharSelectUpdate = (PFN_CharSelectUpdate)XelionInstallDetour(
+            FIESTA_ADDR_CHARSELECT_UPDATE, (void*)Hook_CharSelectUpdate, 6);
+    }
+    const uint8_t* csExit = (const uint8_t*)(uintptr_t)FIESTA_ADDR_CHARSELECT_EXIT;
+    if (csExit[0] == 0x53 && csExit[1] == 0x56 && csExit[2] == 0x8B &&
+        csExit[3] == 0xF1 && csExit[4] == 0x8B && csExit[5] == 0x8E) {
+        g_OrigCharSelectExit = (PFN_CharSelectExit)XelionInstallDetour(
+            FIESTA_ADDR_CHARSELECT_EXIT, (void*)Hook_CharSelectExit, 10);
+    }
+    XelionLog("[Bridge] Installed CharSelect hooks: init=%p update=%p exit=%p",
+              (void*)g_OrigCharSelectInit, (void*)g_OrigCharSelectUpdate, (void*)g_OrigCharSelectExit);
 }
 
 void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
@@ -353,6 +458,20 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
 
     if (strcmp(eventName, "attendance:requestSync") == 0) {
         EmitAttendanceSyncToJS();
+        return;
+    }
+
+    if (strcmp(eventName, "charselect:requestSync") == 0) {
+        if (g_CharSelectHasData) {
+            PatchUltralight_SendGameToJS("charselect:data", g_CharSelectJson);
+        } else if (g_InCharSelect) {
+            SendToWorldSocket(63u, 2u, NULL, 0u);
+        }
+        if (g_InCharSelect && g_LastCharSelectSlot < 6u) {
+            EmitCharSelectSlotToJS(g_LastCharSelectSlot);
+        } else {
+            PatchUltralight_SendGameToJS("charselect:hide", "{}");
+        }
         return;
     }
 
