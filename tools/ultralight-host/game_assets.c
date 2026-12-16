@@ -27,6 +27,20 @@ typedef struct GameItemEntry {
     char     descript[264];  // raw CP1252 from ItemViewInfo.shn
 } GameItemEntry;
 
+typedef struct GameMobEntry {
+    uint16_t id;
+    uint32_t level;
+    uint32_t maxHp;
+    uint32_t walkSpeed;
+    uint32_t runSpeed;
+    uint32_t size;
+    uint32_t gradeType;
+    uint32_t mobType;
+    char     inxName[36];
+    char     name[48];       // raw CP1252 from MobInfo.shn
+    char     portrait[40];   // MobPortrait from MobViewInfo.shn
+} GameMobEntry;
+
 typedef struct DdsAtlasCacheEntry {
     char     name[64];
     uint32_t width;
@@ -47,6 +61,10 @@ static char                 g_gameRoot[MAX_PATH];
 static GameItemEntry*       g_items          = NULL;
 static size_t               g_itemCount      = 0;
 static int32_t              g_idToIdx[65536];
+
+static GameMobEntry*        g_mobs           = NULL;
+static size_t               g_mobCount       = 0;
+static int32_t              g_mobIdToIdx[65536];
 
 static DdsAtlasCacheEntry   g_ddsCache[DDS_CACHE_SLOTS];
 static uint64_t             g_ddsUseSeq      = 1;
@@ -207,7 +225,10 @@ static void EnsureShnLoadedLocked(void) {
     if (g_shnLoaded) return;
     g_shnLoaded = true;
 
-    for (size_t i = 0; i < 65536; i++) g_idToIdx[i] = -1;
+    for (size_t i = 0; i < 65536; i++) {
+        g_idToIdx[i] = -1;
+        g_mobIdToIdx[i] = -1;
+    }
 
     // 1. Load ItemInfo.shn
     char path[MAX_PATH * 2];
@@ -273,6 +294,75 @@ static void EnsureShnLoadedLocked(void) {
         }
         ShnClose(&tView);
     }
+
+    // 3. Load MobInfo.shn
+    snprintf(path, sizeof(path), "%s\\ressystem\\MobInfo.shn", g_gameRoot);
+    ShnTable tMob;
+    if (ShnOpen(path, &tMob)) {
+        ShnColInfo cId       = ShnFindCol(&tMob, "ID");
+        ShnColInfo cInx      = ShnFindCol(&tMob, "InxName");
+        ShnColInfo cName     = ShnFindCol(&tMob, "Name");
+        ShnColInfo cLevel    = ShnFindCol(&tMob, "Level");
+        ShnColInfo cMaxHp    = ShnFindCol(&tMob, "MaxHP");
+        ShnColInfo cWalk     = ShnFindCol(&tMob, "WalkSpeed");
+        ShnColInfo cRun      = ShnFindCol(&tMob, "RunSpeed");
+        ShnColInfo cSize     = ShnFindCol(&tMob, "Size");
+        ShnColInfo cGrade    = ShnFindCol(&tMob, "GradeType");
+        ShnColInfo cType     = ShnFindCol(&tMob, "Type");
+
+        g_mobs = (GameMobEntry*)calloc(tMob.numRows > 0 ? tMob.numRows : 1, sizeof(GameMobEntry));
+        if (g_mobs && cId.found && cInx.found) {
+            size_t off = tMob.rowsOffset;
+            for (uint32_t r = 0; r < tMob.numRows && off + 2 <= tMob.decLen; r++) {
+                uint16_t rlen = RdU16(tMob.dec + off);
+                if (rlen < 2 || off + rlen > tMob.decLen) break;
+                const uint8_t* row = tMob.dec + off;
+                GameMobEntry* e = &g_mobs[g_mobCount];
+                if (cId.offset + 2 <= rlen) e->id = RdU16(row + cId.offset);
+                if (cInx.offset + cInx.size <= rlen) CopyFixedStr(e->inxName, sizeof(e->inxName), row + cInx.offset, cInx.size);
+                if (cName.found && cName.offset + cName.size <= rlen) CopyFixedStr(e->name, sizeof(e->name), row + cName.offset, cName.size);
+                if (cLevel.found && cLevel.offset + 4 <= rlen) e->level = RdU32(row + cLevel.offset);
+                if (cMaxHp.found && cMaxHp.offset + 4 <= rlen) e->maxHp = RdU32(row + cMaxHp.offset);
+                if (cWalk.found && cWalk.offset + 4 <= rlen) e->walkSpeed = RdU32(row + cWalk.offset);
+                if (cRun.found && cRun.offset + 4 <= rlen) e->runSpeed = RdU32(row + cRun.offset);
+                if (cSize.found && cSize.offset + 4 <= rlen) e->size = RdU32(row + cSize.offset);
+                if (cGrade.found && cGrade.offset + 4 <= rlen) e->gradeType = RdU32(row + cGrade.offset);
+                if (cType.found && cType.offset + 4 <= rlen) e->mobType = RdU32(row + cType.offset);
+                g_mobIdToIdx[e->id] = (int32_t)g_mobCount;
+                g_mobCount++;
+                off += rlen;
+            }
+        }
+        ShnClose(&tMob);
+    }
+
+    // 4. Enrich from MobViewInfo.shn (MobPortrait)
+    snprintf(path, sizeof(path), "%s\\ressystem\\MobViewInfo.shn", g_gameRoot);
+    ShnTable tMobView;
+    if (g_mobs && ShnOpen(path, &tMobView)) {
+        ShnColInfo cId       = ShnFindCol(&tMobView, "ID");
+        ShnColInfo cPortrait = ShnFindCol(&tMobView, "MobPortrait");
+        if (cId.found && cPortrait.found) {
+            size_t off = tMobView.rowsOffset;
+            for (uint32_t r = 0; r < tMobView.numRows && off + 2 <= tMobView.decLen; r++) {
+                uint16_t rlen = RdU16(tMobView.dec + off);
+                if (rlen < 2 || off + rlen > tMobView.decLen) break;
+                const uint8_t* row = tMobView.dec + off;
+                if (cId.offset + 2 <= rlen) {
+                    uint16_t id = RdU16(row + cId.offset);
+                    int32_t idx = g_mobIdToIdx[id];
+                    if (idx >= 0 && (size_t)idx < g_mobCount) {
+                        GameMobEntry* e = &g_mobs[idx];
+                        if (cPortrait.offset + cPortrait.size <= rlen) {
+                            CopyFixedStr(e->portrait, sizeof(e->portrait), row + cPortrait.offset, cPortrait.size);
+                        }
+                    }
+                }
+                off += rlen;
+            }
+        }
+        ShnClose(&tMobView);
+    }
 }
 
 static const GameItemEntry* FindItemByInxLocked(const char* inx) {
@@ -290,6 +380,34 @@ static const GameItemEntry* FindItemByIdLocked(uint16_t id) {
     int32_t idx = g_idToIdx[id];
     if (idx < 0 || (size_t)idx >= g_itemCount) return NULL;
     return &g_items[idx];
+}
+
+static const GameMobEntry* FindMobByInxLocked(const char* inx) {
+    EnsureShnLoadedLocked();
+    if (!g_mobs || !inx || !inx[0]) return NULL;
+    for (size_t i = 0; i < g_mobCount; i++) {
+        if (StrEqualsI(g_mobs[i].inxName, inx)) return &g_mobs[i];
+    }
+    return NULL;
+}
+
+static const GameMobEntry* FindMobByIdLocked(uint16_t id) {
+    EnsureShnLoadedLocked();
+    if (!g_mobs) return NULL;
+    int32_t idx = g_mobIdToIdx[id];
+    if (idx < 0 || (size_t)idx >= g_mobCount) return NULL;
+    return &g_mobs[idx];
+}
+
+static uint8_t* ReadMobPortraitPngLocked(const char* portrait, size_t* outSize) {
+    *outSize = 0;
+    if (!portrait || !portrait[0]) return NULL;
+    for (const char* p = portrait; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':' || *p == '.') return NULL;
+    }
+    char path[MAX_PATH * 2];
+    snprintf(path, sizeof(path), "%s\\resmenu\\game\\MobPortrait\\%s.png", g_gameRoot, portrait);
+    return ReadWholeFile(path, outSize);
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +541,43 @@ static void SbAppendItemJson(StrBuf* sb, const GameItemEntry* e) {
         } else {
             char url[128];
             snprintf(url, sizeof(url), "file:///game-asset/icon/%s/%u.png", e->iconFile, (unsigned)e->iconIndex);
+            SbAppendCStr(sb, ",\"iconUrl\":");
+            SbAppendJsonCp1252(sb, url);
+        }
+    } else {
+        SbAppendCStr(sb, ",\"iconUrl\":\"\"");
+    }
+    SbAppendCStr(sb, "}");
+}
+
+static void SbAppendMobJson(StrBuf* sb, const GameMobEntry* e) {
+    char num[192];
+    SbAppendCStr(sb, "{");
+    int n = snprintf(num, sizeof(num),
+                     "\"id\":%u,\"level\":%u,\"maxHp\":%u,\"maxSp\":0,\"walkSpeed\":%u,\"runSpeed\":%u,\"size\":%u,\"gradeType\":%u,\"mobType\":%u,",
+                     (unsigned)e->id, (unsigned)e->level, (unsigned)e->maxHp,
+                     (unsigned)e->walkSpeed, (unsigned)e->runSpeed, (unsigned)e->size,
+                     (unsigned)e->gradeType, (unsigned)e->mobType);
+    SbAppend(sb, num, (size_t)n);
+    SbAppendCStr(sb, "\"inxName\":");  SbAppendJsonCp1252(sb, e->inxName);
+    SbAppendCStr(sb, ",\"name\":");    SbAppendJsonCp1252(sb, e->name);
+    SbAppendCStr(sb, ",\"portrait\":");SbAppendJsonCp1252(sb, e->portrait);
+    if (e->portrait[0]) {
+        if (g_useDataUrls) {
+            size_t pngSz = 0;
+            uint8_t* png = ReadMobPortraitPngLocked(e->portrait, &pngSz);
+            if (png && pngSz > 0) {
+                SbAppendCStr(sb, ",\"iconUrl\":\"data:image/png;base64,");
+                SbAppendBase64(sb, png, pngSz);
+                SbAppendCStr(sb, "\"");
+                free(png);
+            } else {
+                free(png);
+                SbAppendCStr(sb, ",\"iconUrl\":\"\"");
+            }
+        } else {
+            char url[128];
+            snprintf(url, sizeof(url), "file:///game-asset/mob-portrait/%s.png", e->portrait);
             SbAppendCStr(sb, ",\"iconUrl\":");
             SbAppendJsonCp1252(sb, url);
         }
@@ -805,14 +960,18 @@ bool GameAssets_Exists(const char* relPath, size_t relLen) {
     const char* sub = StripVirtualPrefix(relPath, relLen, &subLen);
     if (!sub || subLen == 0) return false;
     return (subLen >= 5 && strncmp(sub, "icon/", 5) == 0) ||
+           (subLen >= 13 && strncmp(sub, "mob-portrait/", 13) == 0) ||
            (subLen >= 9 && strncmp(sub, "item/inx/", 9) == 0) ||
-           (subLen >= 8 && strncmp(sub, "item/id/", 8) == 0);
+           (subLen >= 8 && strncmp(sub, "item/id/", 8) == 0) ||
+           (subLen >= 8 && strncmp(sub, "mob/inx/", 8) == 0) ||
+           (subLen >= 7 && strncmp(sub, "mob/id/", 7) == 0);
 }
 
 const char* GameAssets_GetMimeType(const char* relPath, size_t relLen) {
     size_t subLen = 0;
     const char* sub = StripVirtualPrefix(relPath, relLen, &subLen);
-    if (sub && subLen >= 5 && strncmp(sub, "icon/", 5) == 0) {
+    if (sub && ((subLen >= 5 && strncmp(sub, "icon/", 5) == 0) ||
+                (subLen >= 13 && strncmp(sub, "mob-portrait/", 13) == 0))) {
         return "image/png";
     }
     return "application/json";
@@ -884,6 +1043,66 @@ uint8_t* GameAssets_Open(const char* relPath, size_t relLen, size_t* outSize) {
         }
         StrBuf sb = { 0 };
         SbAppendItemJson(&sb, e);
+        LeaveCriticalSection(&g_assetLock);
+        *outSize = sb.len;
+        return (uint8_t*)sb.data;
+    }
+
+    // 4. game-asset/mob-portrait/<Portrait>.png
+    if (subLen > 13 && strncmp(sub, "mob-portrait/", 13) == 0) {
+        char name[64];
+        size_t n = subLen - 13;
+        if (n > 4 && strncmp(sub + subLen - 4, ".png", 4) == 0) n -= 4;
+        if (n == 0 || n >= sizeof(name)) return NULL;
+        memcpy(name, sub + 13, n);
+        name[n] = '\0';
+
+        EnterCriticalSection(&g_assetLock);
+        uint8_t* png = ReadMobPortraitPngLocked(name, outSize);
+        LeaveCriticalSection(&g_assetLock);
+        return png;
+    }
+
+    // 5. game-asset/mob/inx/<InxName>.json
+    if (subLen > 8 && strncmp(sub, "mob/inx/", 8) == 0) {
+        char key[64];
+        size_t n = subLen - 8;
+        if (n > 5 && strncmp(sub + subLen - 5, ".json", 5) == 0) n -= 5;
+        if (n == 0 || n >= sizeof(key)) return NULL;
+        memcpy(key, sub + 8, n);
+        key[n] = '\0';
+
+        EnterCriticalSection(&g_assetLock);
+        const GameMobEntry* e = FindMobByInxLocked(key);
+        if (!e) {
+            LeaveCriticalSection(&g_assetLock);
+            return NULL;
+        }
+        StrBuf sb = { 0 };
+        SbAppendMobJson(&sb, e);
+        LeaveCriticalSection(&g_assetLock);
+        *outSize = sb.len;
+        return (uint8_t*)sb.data;
+    }
+
+    // 6. game-asset/mob/id/<ID>.json
+    if (subLen > 7 && strncmp(sub, "mob/id/", 7) == 0) {
+        char key[32];
+        size_t n = subLen - 7;
+        if (n > 5 && strncmp(sub + subLen - 5, ".json", 5) == 0) n -= 5;
+        if (n == 0 || n >= sizeof(key)) return NULL;
+        memcpy(key, sub + 7, n);
+        key[n] = '\0';
+        uint16_t id = (uint16_t)strtoul(key, NULL, 10);
+
+        EnterCriticalSection(&g_assetLock);
+        const GameMobEntry* e = FindMobByIdLocked(id);
+        if (!e) {
+            LeaveCriticalSection(&g_assetLock);
+            return NULL;
+        }
+        StrBuf sb = { 0 };
+        SbAppendMobJson(&sb, e);
         LeaveCriticalSection(&g_assetLock);
         *outSize = sb.len;
         return (uint8_t*)sb.data;

@@ -1,0 +1,45 @@
+{
+  "title": "Monstruopedia",
+  "mobs": [
+    {
+      "id": 0,
+      "desc": "Una criatura gelatinosa muy común en los alrededores de Roumen. Aunque parece inofensiva, suele sorprender a los aventureros novatos que bajan la guardia."
+    },
+    {
+      "id": 1,
+      "desc": "Hongo caminante que habita en praderas húmedas y bosques jóvenes. Libera esporas molestas cuando se siente amenazado."
+    },
+    {
+      "id": 2,
+      "desc": "Pequeño demonio travieso y veloz. Le encanta emboscar a viajeros solitarios cerca de los caminos principales."
+    },
+    {
+      "id": 3,
+      "desc": "Crustáceo acorazado que patrulla las costas arenosas. Su caparazón duro resiste bien los golpes sin filo."
+    },
+    {
+      "id": 4,
+      "desc": "Abeja gigante y agresiva que defiende ferozmente su territorio. Su aguijón es rápido y sorpresivamente certero."
+    },
+    {
+      "id": 5,
+      "desc": "Depredador ágil que caza en manada por las colinas. Cuando huele debilidad, persigue a su presa sin descanso."
+    },
+    {
+      "id": 6,
+      "desc": "Criatura salvaje de aspecto peculiar que merodea los campos abiertos. Suele ser territorial ante cualquier intruso."
+    },
+    {
+      "id": 7,
+      "desc": "Variante alada del Phino capaz de atacar a distancia desde el aire. Más frágil que su par terrestre, pero mucho más escurridiza."
+    },
+    {
+      "id": 8,
+      "desc": "Roedor humanoide astuto que saquea campamentos y ruinas antiguas. Siempre busca objetos brillantes que robar."
+    },
+    {
+      "id": 9,
+      "desc": "Bestia robusta de colmillos afilados que embiste con gran fuerza. Su piel gruesa lo convierte en un rival resistente."
+    }
+  ]
+}

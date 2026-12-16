@@ -1682,4 +1682,17 @@ CREATE TABLE IF NOT EXISTS `tMail` (
     KEY `idx_mail_receiver` (`nReceiverCharNo`, `bIsGift`, `nMailNo`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ----------------------------------------------------------------------------
+-- Table: tMonsterpedia
+-- Registro de monstruos vistos/derrotados por cuenta (Monstruopedia)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `tMonsterpedia` (
+    `nUserNo` INT NOT NULL,
+    `nMobID` SMALLINT UNSIGNED NOT NULL,
+    `nKillCount` INT UNSIGNED NOT NULL DEFAULT 0,
+    `dFirstSeen` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`nUserNo`, `nMobID`),
+    KEY `idx_monsterpedia_user` (`nUserNo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 

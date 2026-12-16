@@ -397,6 +397,37 @@ static JSValueRef JSBridge_GetItemById(JSContextRef ctx, JSObjectRef function,
     return JSReturnGameAssetJson(ctx, vpath);
 }
 
+static JSValueRef JSBridge_GetMobByInx(JSContextRef ctx, JSObjectRef function,
+                                       JSObjectRef thisObject, size_t argumentCount,
+                                       const JSValueRef arguments[], JSValueRef* exception) {
+    (void)function;
+    (void)thisObject;
+    (void)exception;
+    if (argumentCount < 1) return JSValueMakeNull(ctx);
+    JSStringRef s = JSValueToStringCopy(ctx, arguments[0], NULL);
+    if (!s) return JSValueMakeNull(ctx);
+    char inx[64];
+    JSStringGetUTF8CString(s, inx, sizeof(inx));
+    JSStringRelease(s);
+    char vpath[128];
+    snprintf(vpath, sizeof(vpath), "game-asset/mob/inx/%s.json", inx);
+    return JSReturnGameAssetJson(ctx, vpath);
+}
+
+static JSValueRef JSBridge_GetMobById(JSContextRef ctx, JSObjectRef function,
+                                      JSObjectRef thisObject, size_t argumentCount,
+                                      const JSValueRef arguments[], JSValueRef* exception) {
+    (void)function;
+    (void)thisObject;
+    (void)exception;
+    if (argumentCount < 1) return JSValueMakeNull(ctx);
+    double num = JSValueToNumber(ctx, arguments[0], NULL);
+    if (num < 0 || num > 65535) return JSValueMakeNull(ctx);
+    char vpath[64];
+    snprintf(vpath, sizeof(vpath), "game-asset/mob/id/%u.json", (unsigned)num);
+    return JSReturnGameAssetJson(ctx, vpath);
+}
+
 static void RegisterXelionJSBridge(ULView view) {
     JSContextRef ctx = ulViewLockJSContext(view);
     if (ctx == NULL) return;
@@ -432,6 +463,16 @@ static void RegisterXelionJSBridge(ULView view) {
     JSObjectRef getIdFn = JSObjectMakeFunctionWithCallback(ctx, getIdName, JSBridge_GetItemById);
     JSObjectSetProperty(ctx, xelionObj, getIdName, getIdFn, kJSPropertyAttributeNone, NULL);
     JSStringRelease(getIdName);
+
+    JSStringRef getMobInxName = JSStringCreateWithUTF8CString("getMobByInx");
+    JSObjectRef getMobInxFn = JSObjectMakeFunctionWithCallback(ctx, getMobInxName, JSBridge_GetMobByInx);
+    JSObjectSetProperty(ctx, xelionObj, getMobInxName, getMobInxFn, kJSPropertyAttributeNone, NULL);
+    JSStringRelease(getMobInxName);
+
+    JSStringRef getMobIdName = JSStringCreateWithUTF8CString("getMobById");
+    JSObjectRef getMobIdFn = JSObjectMakeFunctionWithCallback(ctx, getMobIdName, JSBridge_GetMobById);
+    JSObjectSetProperty(ctx, xelionObj, getMobIdName, getMobIdFn, kJSPropertyAttributeNone, NULL);
+    JSStringRelease(getMobIdName);
 
     JSStringRelease(xelionKey);
     ulViewUnlockJSContext(view);

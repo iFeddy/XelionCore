@@ -11,6 +11,7 @@ const items: { id: WindowId; label: string }[] = [
   { id: 'pet', label: 'Mascotas' },
   { id: 'attendance', label: 'Asistencia' },
   { id: 'charselect', label: 'Info PJ' },
+  { id: 'monsterpedia', label: 'Monstruopedia' },
 ]
 
 function toggle(id: WindowId) {
