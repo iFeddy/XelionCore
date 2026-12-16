@@ -1053,7 +1053,17 @@ static ULFontFile PlatformFont_Load(ULString family, int weight, bool italic) {
     }
 
     EnterCriticalSection(&g_fontLock);
-    ULFontFile ff = LoadFontViaGdi(face, weight, italic);
+    ULFontFile ff = NULL;
+    if (_stricmp(face, "Inter") == 0) {
+        if (weight >= 800) {
+            ff = LoadFontViaGdi("Inter Black", FW_NORMAL, italic);
+        } else if (weight >= 550 && weight < 650) {
+            ff = LoadFontViaGdi("Inter SemiBold", FW_NORMAL, italic);
+        }
+    }
+    if (!ff) {
+        ff = LoadFontViaGdi(face, weight, italic);
+    }
     if (!ff) {
         static const char* kFallbacks[] = { "Inter", "Segoe UI", "Arial", "Tahoma", "Liberation Sans", "DejaVu Sans", "Verdana" };
         for (size_t i = 0; i < sizeof(kFallbacks) / sizeof(kFallbacks[0]); i++) {

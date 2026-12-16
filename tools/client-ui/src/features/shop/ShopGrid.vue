@@ -7,6 +7,7 @@ import type { CurrencyType, ResolvedShopItem, ShopMode } from './types'
 const props = defineProps<{
   items: ResolvedShopItem[]
   mode: ShopMode
+  preferSlimeCoins?: boolean
   page: number
   totalPages: number
   totalItems: number
@@ -45,12 +46,13 @@ function goTo(p: number) {
 <template>
   <div class="flex-1 min-h-0 flex flex-col px-6 pb-3 overflow-hidden">
     <div class="shop-scroll-area flex-1 min-h-0 overflow-y-auto">
-      <div v-if="items.length > 0" class="grid grid-cols-6 gap-2.5">
+      <div v-if="items.length > 0" class="grid grid-cols-6 gap-2.5 pt-2 pr-2">
         <ShopCard
           v-for="item in items"
           :key="item.id"
           :item="item"
           :mode="mode"
+          :prefer-slime-coins="preferSlimeCoins"
           @buy="(it, c) => emit('buy', it, c)"
           @hover-start="(it, ev) => emit('hoverStart', it, ev)"
           @hover-move="(ev) => emit('hoverMove', ev)"

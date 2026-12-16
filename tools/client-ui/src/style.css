@@ -15,6 +15,16 @@ body,
   color: #e5e7eb;
 }
 
+/* GDI en Windows registra SemiBold (600) y Black (900) como subfamilias separadas */
+.font-semibold {
+  font-family: 'Inter SemiBold', 'Inter', 'Segoe UI', sans-serif;
+}
+
+.font-extrabold,
+.font-black {
+  font-family: 'Inter Black', 'Inter', 'Segoe UI', sans-serif;
+}
+
 @keyframes xelion-claimable-glow {
   0%, 100% {
     border-color: rgba(147, 197, 253, 0.65);

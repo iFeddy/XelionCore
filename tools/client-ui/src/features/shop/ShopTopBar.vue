@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ArrowUpDown, ChevronDown, Gift, Plus, ShoppingBag } from 'lucide-vue-next'
-import type { ShopMode, SortOption } from './types'
+import { ArrowUpDown, ChevronDown, Gift, History, Plus, ShoppingBag } from 'lucide-vue-next'
+import xcIcon from '../../assets/icons/xc.png'
+import scIcon from '../../assets/icons/sc.png'
+import { formatCoins, type ShopMode, type SortOption } from './types'
 
 const props = defineProps<{
   sortBy: SortOption
   mode: ShopMode
   xelionCoins: number
   slimeCoins: number
+  historyActive?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:sortBy': [val: SortOption]
   'update:mode': [val: ShopMode]
   topUp: []
+  openHistory: []
 }>()
 
 const sortOpen = ref(false)
@@ -33,12 +37,12 @@ function selectSort(opt: SortOption) {
 
 <template>
   <header class="relative z-20 flex items-center justify-between px-6 pt-4 pb-3 select-none">
-    <!-- Izquierda: Ordenamiento + Toggle Comprar / Regalar -->
+    <!-- Izquierda: Ordenamiento + Toggle Comprar / Regalar (altura exacta 32px) -->
     <div class="flex items-center gap-3">
-      <div class="relative">
+      <div class="relative flex items-center h-8">
         <button
           type="button"
-          class="h-8 min-w-[140px] px-3 rounded-md bg-[#162036]/90 border border-[#3a558c] text-slate-100 text-[12px] font-bold flex items-center justify-between gap-2 hover:border-[#c7a14a] transition-colors cursor-pointer"
+          class="box-border h-8 min-w-[140px] px-3 rounded-md bg-[#162036]/90 border border-[#3a558c] text-slate-100 text-[12px] font-bold leading-none flex items-center justify-between gap-2 hover:border-[#c7a14a] cursor-pointer"
           @click="sortOpen = !sortOpen"
         >
           <span class="flex items-center gap-1.5">
@@ -56,7 +60,7 @@ function selectSort(opt: SortOption) {
             v-for="(label, key) in sortLabels"
             :key="key"
             type="button"
-            class="w-full px-3 py-1.5 text-left text-[12px] font-semibold transition-colors cursor-pointer"
+            class="w-full px-3 py-1.5 text-left text-[12px] font-semibold cursor-pointer"
             :class="
               props.sortBy === key
                 ? 'bg-[#222f86]/70 text-[#ffe45e]'
@@ -69,73 +73,105 @@ function selectSort(opt: SortOption) {
         </div>
       </div>
 
-      <!-- Toggle Comprar / Regalar -->
-      <div class="flex items-center rounded-md overflow-hidden border border-[#3a558c] bg-[#101727]/90 p-[2px]">
+      <!-- Toggle Comprar / Regalar: sin padding interno, botones a ras de 30px + 2px borde = 32px exactos -->
+      <div class="box-border h-8 flex items-center rounded-md overflow-hidden border border-[#3a558c] bg-[#101727]/90">
         <button
           type="button"
-          class="h-7 px-3.5 text-[12px] font-bold rounded-[4px] flex items-center gap-1.5 transition-colors cursor-pointer"
+          class="box-border h-[30px] px-3.5 text-[12px] font-bold leading-none flex items-center gap-1.5 cursor-pointer"
           :class="
             props.mode === 'buy'
-              ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border border-[#c7a14a]/70'
-              : 'bg-transparent text-slate-300 hover:text-white border border-transparent'
+              ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border-r border-[#c7a14a]/70'
+              : 'bg-transparent text-slate-300 hover:text-white border-r border-transparent'
           "
           @click="emit('update:mode', 'buy')"
         >
-          <ShoppingBag :size="13" :stroke-width="2.2" />
+          <ShoppingBag :size="13" :stroke-width="2.2" class="shrink-0" />
           <span>Comprar</span>
         </button>
         <button
           type="button"
-          class="h-7 px-3.5 text-[12px] font-bold rounded-[4px] flex items-center gap-1.5 transition-colors cursor-pointer"
+          class="box-border h-[30px] px-3.5 text-[12px] font-bold leading-none flex items-center gap-1.5 cursor-pointer"
           :class="
             props.mode === 'gift'
-              ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border border-[#c7a14a]/70'
-              : 'bg-transparent text-slate-300 hover:text-white border border-transparent'
+              ? 'bg-gradient-to-b from-[#222f86] to-[#113f84] text-[#ffe45e] border-l border-[#c7a14a]/70'
+              : 'bg-transparent text-slate-300 hover:text-white border-l border-transparent'
           "
           @click="emit('update:mode', 'gift')"
         >
-          <Gift :size="13" :stroke-width="2.2" />
+          <Gift :size="13" :stroke-width="2.2" class="shrink-0" />
           <span>Regalar</span>
         </button>
       </div>
     </div>
 
-    <!-- Derecha: 2 Monedas de cuenta (sSlimeCoins y sXelionCoins en tUser) -->
-    <div class="flex items-center gap-3">
+    <!-- Derecha: SlimeCoins + XelionCoins (+) + Historial (altura exacta 32px) -->
+    <div class="flex items-center gap-2.5">
       <!-- SlimeCoins -->
-      <div
-        class="h-7 min-w-[96px] px-2.5 rounded-full bg-[#101727]/85 border border-emerald-400/40 flex items-center justify-between gap-2"
-        title="Slime Coins"
-      >
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none">
-          <circle cx="10" cy="10" r="8.5" fill="#10b981" stroke="#6ee7b7" stroke-width="1.2" />
-          <circle cx="7.6" cy="9" r="1.2" fill="#064e3b" />
-          <circle cx="12.4" cy="9" r="1.2" fill="#064e3b" />
-          <path d="M7.5 12.2C8.3 13.2 11.7 13.2 12.5 12.2" stroke="#064e3b" stroke-width="1.3" stroke-linecap="round" />
-        </svg>
-        <span class="text-[12px] font-bold text-emerald-300 tabular-nums">{{ slimeCoins }}</span>
+      <div class="relative group flex items-center h-8">
+        <div
+          class="box-border h-8 min-w-[100px] px-3 rounded-md bg-[#101727]/85 border border-purple-400/45 flex items-center justify-between gap-2"
+        >
+          <img :src="scIcon" alt="SC" class="w-4 h-4 shrink-0 object-contain pointer-events-none" draggable="false" />
+          <span class="text-[12px] font-bold leading-none text-purple-300 tabular-nums">{{ formatCoins(slimeCoins) }}</span>
+        </div>
+        <span
+          class="pointer-events-none opacity-0 group-hover:opacity-100 absolute left-1/2 -translate-x-1/2 top-9 z-40 whitespace-nowrap px-2 py-1 rounded bg-[#0b101b] border border-white/20 text-[11px] font-semibold text-slate-100"
+        >
+          Slime Coins
+        </span>
       </div>
 
       <!-- XelionCoins + botón "+" -->
-      <div class="flex items-center">
-        <div
-          class="h-7 min-w-[96px] px-2.5 rounded-l-full bg-[#101727]/85 border border-r-0 border-[#c7a14a]/60 flex items-center justify-between gap-2"
-          title="Xelion Coins"
-        >
-          <svg class="w-4 h-4 shrink-0" viewBox="0 0 20 20" fill="none">
-            <polygon points="10,2 17,8 10,18 3,8" fill="#38bdf8" stroke="#bae6fd" stroke-width="1.2" />
-            <polygon points="10,2 14,8 10,18 6,8" fill="#e0f2fe" />
-          </svg>
-          <span class="text-[12px] font-bold text-[#bae6fd] tabular-nums">{{ xelionCoins }}</span>
+      <div class="flex items-center h-8">
+        <div class="relative group flex items-center h-8">
+          <div
+            class="box-border h-8 min-w-[100px] px-3 rounded-l-md bg-[#101727]/85 border border-r-0 border-[#c7a14a]/60 flex items-center justify-between gap-2"
+          >
+            <img :src="xcIcon" alt="XC" class="w-4 h-4 shrink-0 object-contain pointer-events-none" draggable="false" />
+            <span class="text-[12px] font-bold leading-none text-[#ffe45e] tabular-nums">{{ formatCoins(xelionCoins) }}</span>
+          </div>
+          <span
+            class="pointer-events-none opacity-0 group-hover:opacity-100 absolute left-1/2 -translate-x-1/2 top-9 z-40 whitespace-nowrap px-2 py-1 rounded bg-[#0b101b] border border-white/20 text-[11px] font-semibold text-slate-100"
+          >
+            Xelion Coins
+          </span>
         </div>
+
+        <div class="relative group flex items-center h-8">
+          <button
+            type="button"
+            class="box-border w-8 h-8 rounded-r-md border border-[#ffe45e] bg-gradient-to-b from-[#ffe45e] to-[#c7a14a] hover:from-[#fff2a6] hover:to-[#e0b85c] hover:border-white active:from-[#e0b85c] active:to-[#a88232] text-[#0e1936] flex items-center justify-center cursor-pointer"
+            @click="emit('topUp')"
+          >
+            <Plus :size="15" :stroke-width="3" class="shrink-0" />
+          </button>
+          <span
+            class="pointer-events-none opacity-0 group-hover:opacity-100 absolute left-1/2 -translate-x-1/2 top-9 z-40 whitespace-nowrap px-2 py-1 rounded bg-[#0b101b] border border-white/20 text-[11px] font-semibold text-slate-100"
+          >
+            Agregar
+          </span>
+        </div>
+      </div>
+
+      <!-- Botón Historial (32x32 exactos; activo = solo borde e ícono dorados) -->
+      <div class="relative group flex items-center h-8">
         <button
           type="button"
-          class="w-7 h-7 rounded-r-md border border-[#ffe45e] bg-gradient-to-b from-[#ffe45e] to-[#c7a14a] hover:from-[#fff2a6] hover:to-[#e0b85c] hover:border-white active:from-[#e0b85c] active:to-[#a88232] text-[#0e1936] flex items-center justify-center cursor-pointer"
-          title="Recargar Xelion Coins"
-          @click="emit('topUp')"
+          class="box-border w-8 h-8 rounded-md border flex items-center justify-center cursor-pointer"
+          :class="
+            props.historyActive
+              ? 'bg-[#222f86] border-[#ffe45e] text-[#ffe45e]'
+              : 'bg-[#162036]/90 border-[#3a558c] hover:border-slate-300 hover:bg-[#1e2f52] text-slate-200 hover:text-white'
+          "
+          @click="emit('openHistory')"
         >
-          <Plus :size="15" :stroke-width="3" />
+          <History :size="15" :stroke-width="2.2" class="shrink-0" />
         </button>
+        <span
+          class="pointer-events-none opacity-0 group-hover:opacity-100 absolute right-0 top-9 z-40 whitespace-nowrap px-2 py-1 rounded bg-[#0b101b] border border-white/20 text-[11px] font-semibold text-slate-100"
+        >
+          Historial de Compras
+        </span>
       </div>
     </div>
   </header>

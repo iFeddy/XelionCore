@@ -2,7 +2,10 @@ package world
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
+	"strings"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -124,9 +127,28 @@ func (h *Handler) handleXelionShopBuyReq(client *network.Client, pkt *protocol.P
 		bal, _ := sr.GetStoreBalances(client.AccountID)
 		log.Printf("[World][Shop] Purchase failed (user=%d char=%d item=%d): %v",
 			client.AccountID, client.CharacterID, req.ShopItemID, err)
+		msg := "No se pudo completar la operación. Intentá nuevamente."
+		highlight := ""
+		switch {
+		case errors.Is(err, database.ErrStoreGiftTargetNotFnd):
+			target := strings.TrimSpace(req.TargetCharName)
+			msg = fmt.Sprintf("No encontramos al personaje %s. Revisá el nombre e intentá nuevamente.", target)
+			highlight = target
+		case errors.Is(err, database.ErrStoreInsufficientCoin):
+			msg = "No tenés saldo suficiente para completar esta operación."
+		case errors.Is(err, database.ErrStoreOutOfStock):
+			msg = "Este artículo se encuentra agotado."
+		case errors.Is(err, database.ErrStoreAccountLimit):
+			msg = "Ya alcanzaste el límite de compras por cuenta para este artículo."
+		case errors.Is(err, database.ErrStoreInvalidCurrency):
+			msg = "Esta moneda no está habilitada para este artículo."
+		case errors.Is(err, database.ErrStoreItemNotFound):
+			msg = "El artículo no existe o ya no está disponible."
+		}
 		sendAck(database.StorePurchaseResult{
 			OK:          false,
-			Message:     err.Error(),
+			Message:     msg,
+			Highlight:   highlight,
 			ShopItemID:  req.ShopItemID,
 			XelionCoins: bal.XelionCoins,
 			SlimeCoins:  bal.SlimeCoins,
@@ -137,4 +159,94 @@ func (h *Handler) handleXelionShopBuyReq(client *network.Client, pkt *protocol.P
 	log.Printf("[World][Shop] Purchase OK: user=%d char=%d shopItem=%d goodsNo=%d currency=%s mode=%s -> XC=%d SC=%d",
 		client.AccountID, client.CharacterID, res.ShopItemID, res.GoodsNo, req.Currency, req.Mode, res.XelionCoins, res.SlimeCoins)
 	sendAck(*res)
+}
+
+type shopCharLookupRequestPayload struct {
+	CharName string `json:"charName"`
+}
+
+// handleXelionShopCharLookupReq consulta tCharacter + tCharacterShape para doble verificación antes de regalar (0x1388 -> 0x1389).
+func (h *Handler) handleXelionShopCharLookupReq(client *network.Client, pkt *protocol.Packet) {
+	sendAck := func(res database.StoreGiftRecipient) {
+		raw, err := json.Marshal(res)
+		if err != nil {
+			return
+		}
+		w := protocol.NewPacketWriter(protocol.PROTO_NC_XELION_SHOP_CHAR_LOOKUP_ACK)
+		w.WriteBytes(raw)
+		_ = client.SendPacket(w)
+	}
+
+	sr := h.getStoreRepo()
+	if sr == nil {
+		sendAck(database.StoreGiftRecipient{Found: false, Message: "Tienda no disponible en este momento."})
+		return
+	}
+
+	rawReq, err := pkt.Reader.ReadBytes(pkt.Reader.Remaining())
+	if err != nil {
+		sendAck(database.StoreGiftRecipient{Found: false, Message: "Solicitud inválida."})
+		return
+	}
+	var req shopCharLookupRequestPayload
+	if err := json.Unmarshal(rawReq, &req); err != nil {
+		sendAck(database.StoreGiftRecipient{Found: false, Message: "Solicitud inválida."})
+		return
+	}
+
+	res, err := sr.LookupGiftRecipient(req.CharName)
+	if err != nil {
+		log.Printf("[World][Shop] LookupGiftRecipient(%q) error: %v", req.CharName, err)
+		sendAck(database.StoreGiftRecipient{Found: false, Message: "No se pudo verificar el personaje. Intentá nuevamente."})
+		return
+	}
+	sendAck(*res)
+}
+
+type shopHistoryPayload struct {
+	Entries []database.StoreHistoryEntry `json:"entries"`
+}
+
+// handleXelionShopHistoryReq devuelve el historial reciente de tItemShopLog para la cuenta (0x138A -> 0x138B).
+func (h *Handler) handleXelionShopHistoryReq(client *network.Client, _ *protocol.Packet) {
+	payload := shopHistoryPayload{Entries: []database.StoreHistoryEntry{}}
+	if sr := h.getStoreRepo(); sr != nil && client.AccountID > 0 {
+		if entries, err := sr.GetStoreHistory(client.AccountID, 50); err == nil {
+			payload.Entries = entries
+		} else {
+			log.Printf("[World][Shop] GetStoreHistory(user=%d) error: %v", client.AccountID, err)
+		}
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	w := protocol.NewPacketWriter(protocol.PROTO_NC_XELION_SHOP_HISTORY_ACK)
+	w.WriteBytes(raw)
+	_ = client.SendPacket(w)
+}
+
+type shopLimitedPayload struct {
+	Items []database.StoreLimitedItem `json:"items"`
+}
+
+// handleXelionShopLimitedReq devuelve los objetos con tiempo limitado del personaje (0x138C -> 0x138D).
+func (h *Handler) handleXelionShopLimitedReq(client *network.Client, _ *protocol.Packet) {
+	payload := shopLimitedPayload{Items: []database.StoreLimitedItem{}}
+	if sr := h.getStoreRepo(); sr != nil && client.CharacterID > 0 {
+		if items, err := sr.GetLimitedItems(client.CharacterID); err == nil {
+			payload.Items = items
+		} else {
+			log.Printf("[World][Shop] GetLimitedItems(char=%d) error: %v", client.CharacterID, err)
+		}
+	}
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	w := protocol.NewPacketWriter(protocol.PROTO_NC_XELION_SHOP_LIMITED_ACK)
+	w.WriteBytes(raw)
+	_ = client.SendPacket(w)
 }

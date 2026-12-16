@@ -328,6 +328,45 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         return TRUE;
     }
 
+    // PROTO_NC_XELION_SHOP_CHAR_LOOKUP_ACK (0x1389 -> dept 4, cmd 905)
+    if (cmd == 905u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x1389 shop:charLookupResult %s", json);
+            PatchUltralight_SendGameToJS("shop:charLookupResult", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_HISTORY_ACK (0x138B -> dept 4, cmd 907)
+    if (cmd == 907u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x138B shop:history (%u bytes)", (unsigned)bodyLen);
+            PatchUltralight_SendGameToJS("shop:history", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_XELION_SHOP_LIMITED_ACK (0x138D -> dept 4, cmd 909)
+    if (cmd == 909u && body != NULL && bodyLen > 0) {
+        char* json = (char*)malloc(bodyLen + 1u);
+        if (json != NULL) {
+            memcpy(json, body, bodyLen);
+            json[bodyLen] = '\0';
+            XelionLog("[Bridge] Recv 0x138D shop:limitedItems (%u bytes)", (unsigned)bodyLen);
+            PatchUltralight_SendGameToJS("shop:limitedItems", json);
+            free(json);
+        }
+        return TRUE;
+    }
+
     return FALSE;
 }
 
@@ -447,6 +486,28 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         if (len > 4096u) len = 4096u;
         BOOL sent = BridgePackets_SendRaw(4u, 902u, jsonPayload, (uint16_t)len); // 0x1386
         XelionLog("[Bridge] JS shop:buy (%u bytes) -> sent=%d", (unsigned)len, (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:lookupChar") == 0) {
+        size_t len = strlen(jsonPayload);
+        if (len > 512u) len = 512u;
+        BOOL sent = BridgePackets_SendRaw(4u, 904u, jsonPayload, (uint16_t)len); // 0x1388
+        XelionLog("[Bridge] JS shop:lookupChar (%u bytes) -> sent=%d", (unsigned)len, (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:requestHistory") == 0) {
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(4u, 906u, &dummy, 1u); // 0x138A
+        XelionLog("[Bridge] JS shop:requestHistory -> sent=%d", (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "shop:requestLimited") == 0) {
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(4u, 908u, &dummy, 1u); // 0x138C
+        XelionLog("[Bridge] JS shop:requestLimited -> sent=%d", (int)sent);
         return;
     }
 }

@@ -6,6 +6,7 @@ const props = defineProps<{
   categories: ShopCategory[]
   activeCategoryId: number // 0 = Todos
   searchQuery: string
+  limitedActive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -45,7 +46,7 @@ function clearSearch() {
           <ArrowLeft :size="15" :stroke-width="2.4" class="text-[#ffe45e]" />
         </span>
         <span class="text-[14px] font-bold tracking-wide [text-shadow:0_1px_2px_rgba(0,0,0,0.8)]">
-          Volver
+          Salir
         </span>
       </button>
     </div>
@@ -134,7 +135,12 @@ function clearSearch() {
     <div class="relative z-10 px-3 pb-4 pt-3 border-t border-white/[0.08]">
       <button
         type="button"
-        class="w-full py-2 px-3 rounded-md flex items-center justify-center gap-1.5 text-[11px] font-bold tracking-wide text-[#f3d47a] hover:text-[#ffe45e] bg-[#162036]/90 hover:bg-[#1e2f52] border border-[#c7a14a]/50 transition-colors cursor-pointer"
+        class="w-full py-2 px-3 rounded-md flex items-center justify-center gap-1.5 text-[11px] font-bold tracking-wide border transition-colors cursor-pointer"
+        :class="
+          props.limitedActive
+            ? 'bg-[#222f86] border-[#ffe45e] text-[#ffe45e]'
+            : 'text-[#f3d47a] hover:text-[#ffe45e] bg-[#162036]/90 hover:bg-[#1e2f52] border-[#c7a14a]/50'
+        "
         @click="emit('openRewards')"
       >
         <Clock :size="14" :stroke-width="2.2" class="shrink-0" />

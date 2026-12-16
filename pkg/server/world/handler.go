@@ -256,6 +256,15 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_XELION_SHOP_BUY_REQ:
 		h.handleXelionShopBuyReq(client, pkt)
 
+	case protocol.PROTO_NC_XELION_SHOP_CHAR_LOOKUP_REQ:
+		h.handleXelionShopCharLookupReq(client, pkt)
+
+	case protocol.PROTO_NC_XELION_SHOP_HISTORY_REQ:
+		h.handleXelionShopHistoryReq(client, pkt)
+
+	case protocol.PROTO_NC_XELION_SHOP_LIMITED_REQ:
+		h.handleXelionShopLimitedReq(client, pkt)
+
 	case protocol.PROTO_NC_CHAR_TUTORIAL_POPUP_ACK:
 		h.handleTutorialPopup(client, pkt)
 
