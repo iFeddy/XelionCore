@@ -45,6 +45,7 @@ func (h *Handler) handleMonsterpediaSync(client *network.Client) {
 			seen = entries
 		}
 	}
+	database.EnrichMonsterpediaEntries(seen)
 
 	payload, err := json.Marshal(monsterpediaSyncPayload{Seen: seen})
 	if err != nil {

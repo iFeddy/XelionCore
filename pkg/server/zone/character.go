@@ -486,6 +486,7 @@ type ZonePlayer struct {
 	ChargedWithdrawPending bool      // [esi+0x2A758] withdraw en curso (0x104B)
 	ChatColorID            uint32    // so_ply_ChatColorInfoApply (0x563AC0)
 	ItemCooldowns          map[uint16]time.Time
+	MonsterpediaSeen       map[uint16]bool // caché por sesión de mobs ya registrados en tMonsterpedia
 }
 
 // ActivePetState mantiene el estado vivo en mapa de la mascota invocada por un jugador.

@@ -272,6 +272,7 @@ func (h *Handler) handleTargettingReq(client *network.Client, pkt *protocol.Pack
 		e.mu.RLock()
 		player.SecondaryTargetHandle = e.TargetHandle
 		e.mu.RUnlock()
+		h.recordMonsterpediaSeenOnTarget(player, e)
 	default:
 		player.SecondaryTargetHandle = 0
 	}

@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import storeIcon from '../../assets/icons/store.png'
 import attendIcon from '../../assets/icons/attend.png'
+import monsterpediaIcon from '../../assets/icons/monsterpedia.png'
 import DemoWindow from '../../features/demo/DemoWindow.vue'
 import ShopWindow from '../../features/shop/ShopWindow.vue'
 import PetWindow from '../../features/pet/PetWindow.vue'
@@ -63,6 +64,7 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     id: 'monsterpedia',
     title: 'Monstruopedia',
     defaultWidth: 560,
+    image: monsterpediaIcon,
     showHelp: false,
     component: MonsterpediaWindow,
   },

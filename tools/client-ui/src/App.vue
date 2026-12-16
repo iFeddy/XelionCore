@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useWindowStore } from './core/windows/windowStore'
 import { WINDOW_REGISTRY } from './core/windows/windowRegistry'
 import GameWindow from './core/windows/GameWindow.vue'
@@ -7,9 +7,14 @@ import DevDock from './core/dev/DevDock.vue'
 import { useCharSelectStore, type CharSelectDataPayload } from './features/charselect/charSelectStore'
 import { xelion } from './core/bridge/xelion'
 import skinUrl from './assets/skin.png'
+import monsterpediaIcon from './assets/icons/monsterpedia.png'
 
 const store = useWindowStore()
 const charSelectStore = useCharSelectStore()
+
+const pediaToast = ref<string | null>(null)
+let pediaToastTimer: ReturnType<typeof setTimeout> | null = null
+let lastPediaToastTs = 0
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -24,6 +29,7 @@ let offAttendanceToggle: (() => void) | null = null
 let offCharSelectData: (() => void) | null = null
 let offCharSelectSelect: (() => void) | null = null
 let offCharSelectHide: (() => void) | null = null
+let offMonsterpediaSync: (() => void) | null = null
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
@@ -52,6 +58,20 @@ onMounted(() => {
     charSelectStore.setSelectedSlot(null)
     store.close('charselect')
   })
+  offMonsterpediaSync = xelion.on<{ newlySeen?: { mobId: number; name: string; ts: number } }>(
+    'monsterpedia:sync',
+    (payload) => {
+      const ns = payload?.newlySeen
+      if (!ns?.name || !ns.ts || ns.ts === lastPediaToastTs) return
+      lastPediaToastTs = ns.ts
+      pediaToast.value = ns.name
+      if (pediaToastTimer) clearTimeout(pediaToastTimer)
+      pediaToastTimer = setTimeout(() => {
+        pediaToast.value = null
+        pediaToastTimer = null
+      }, 3200)
+    },
+  )
   xelion.send('charselect:requestSync', {})
 })
 
@@ -62,6 +82,8 @@ onUnmounted(() => {
   offCharSelectData?.()
   offCharSelectSelect?.()
   offCharSelectHide?.()
+  offMonsterpediaSync?.()
+  if (pediaToastTimer) clearTimeout(pediaToastTimer)
 })
 </script>
 
@@ -90,6 +112,17 @@ onUnmounted(() => {
         <component :is="WINDOW_REGISTRY[win.id].component" />
       </GameWindow>
     </template>
+
+    <!-- Aviso discreto inferior al registrar un monstruo nuevo en Monstruopedia -->
+    <div
+      v-if="pediaToast"
+      class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[9500] pointer-events-none select-none flex items-center gap-2 px-3.5 py-1.5 rounded-md border border-[#c7a14a]/70 bg-[#0b101b]/90 text-[12px] font-semibold text-slate-100 [text-shadow:0_1px_2px_rgba(0,0,0,0.95)]"
+    >
+      <img :src="monsterpediaIcon" alt="" class="w-4 h-4 rounded-full object-cover shrink-0" draggable="false" />
+      <span>
+        <span class="text-[#ffe45e] font-bold">{{ pediaToast }}</span> registrado en la Monstruopedia
+      </span>
+    </div>
 
     <DevDock />
   </div>

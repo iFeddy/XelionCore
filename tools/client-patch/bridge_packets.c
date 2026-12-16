@@ -250,6 +250,9 @@ static BOOL SendToWorldSocket(uint8_t dept, uint16_t cmd, const void* body, uint
     fnHdr(worldPgNet, &header, 2u);
     if (body != NULL && bodyLen > 0) {
         fnBody(worldPgNet, body, (uint32_t)bodyLen);
+    } else {
+        uint8_t dummy = 0;
+        fnBody(worldPgNet, &dummy, 1u);
     }
     fnFlush(worldPgNet);
     return TRUE;
