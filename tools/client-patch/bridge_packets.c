@@ -41,6 +41,8 @@ static BOOL    g_InCharSelect       = FALSE;
 static uint8_t g_LastCharSelectSlot = 0xFFu;
 static char    g_CharSelectJson[8192];
 static BOOL    g_CharSelectHasData  = FALSE;
+static char    g_MonsterpediaJson[16384];
+static BOOL    g_MonsterpediaHasData = FALSE;
 
 typedef int (__thiscall *PFN_FiestaSendPacket)(
     void* netClient, uint32_t dept, uint32_t cmd, const void* body, uint32_t bodyLen);
@@ -275,6 +277,22 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
         return TRUE;
     }
 
+    // XelionCore custom S2C: dept 63, cmd 3 (0xFC03) -> Monstruopedia de la cuenta (JSON)
+    if (dept == 63u && cmd == 3u) {
+        if (body != NULL && bodyLen > 0u) {
+            uint32_t copyLen = bodyLen;
+            if (copyLen >= sizeof(g_MonsterpediaJson)) {
+                copyLen = (uint32_t)(sizeof(g_MonsterpediaJson) - 1u);
+            }
+            memcpy(g_MonsterpediaJson, body, copyLen);
+            g_MonsterpediaJson[copyLen] = '\0';
+            g_MonsterpediaHasData = TRUE;
+            XelionLog("[Bridge] Recv 0xFC03 monsterpedia:sync (%u bytes)", (unsigned)copyLen);
+            PatchUltralight_SendGameToJS("monsterpedia:sync", g_MonsterpediaJson);
+        }
+        return TRUE;
+    }
+
     if (dept != 4u) return FALSE;
 
     // PROTO_NC_CHAR_EVENT_ATTENDANCE_LIST_CLIENT_CMD (0x10ED -> dept 4, cmd 237)
@@ -472,6 +490,15 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         } else {
             PatchUltralight_SendGameToJS("charselect:hide", "{}");
         }
+        return;
+    }
+
+    if (strcmp(eventName, "monsterpedia:requestSync") == 0) {
+        if (g_MonsterpediaHasData) {
+            PatchUltralight_SendGameToJS("monsterpedia:sync", g_MonsterpediaJson);
+        }
+        BOOL sent = SendToWorldSocket(63u, 4u, NULL, 0u); // 0xFC04: consultar tMonsterpedia por cuenta
+        XelionLog("[Bridge] JS monsterpedia:requestSync -> sent 0xFC04=%d", (int)sent);
         return;
     }
 

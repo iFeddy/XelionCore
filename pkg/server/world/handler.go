@@ -241,6 +241,9 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case xelionCharSelectInfoReqOpCode:
 		h.sendCharSelectExtendedInfo(client, nil)
 
+	case xelionMonsterpediaReqOpCode:
+		h.handleMonsterpediaSync(client)
+
 	case protocol.PROTO_NC_CHAR_SET_STYLE_REQ:
 		h.handleSetStyle(client, pkt)
 

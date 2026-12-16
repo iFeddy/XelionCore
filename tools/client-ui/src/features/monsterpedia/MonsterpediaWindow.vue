@@ -35,16 +35,8 @@ const GRADE_LABELS: Record<number, string> = {
   4: 'Jefe Mundial',
 }
 
-// Estado por cuenta (tMonsterpedia): por ahora precargamos algunos vistos de muestra
-// hasta conectar el sync real con el servidor.
-const seenMap = ref<Map<number, number>>(
-  new Map<number, number>([
-    [0, 12],
-    [1, 5],
-    [2, 3],
-    [3, 1],
-  ])
-)
+// Estado real por cuenta sincronizado desde tMonsterpedia (usp_Monsterpedia_GetByUser via 0xFC04/0xFC03)
+const seenMap = ref<Map<number, number>>(new Map<number, number>())
 
 const searchQuery = ref('')
 const selectedId = ref<number>((monsterpediaConfig.mobs as ConfigMobEntry[])[0]?.id ?? 0)
@@ -123,6 +115,8 @@ onMounted(() => {
     }
     seenMap.value = next
   })
+
+  xelion.send('monsterpedia:requestSync', {})
 })
 
 onUnmounted(() => {

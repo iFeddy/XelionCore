@@ -16025,3 +16025,33 @@ BEGIN
     WHERE nReceiverCharNo = in_nCharNo AND bIsRead = 0;
 END$$
 DELIMITER ;
+
+-- ----------------------------------------------------------------------------
+-- Monsterpedia (por cuenta: tMonsterpedia)
+-- ----------------------------------------------------------------------------
+DROP PROCEDURE IF EXISTS `usp_Monsterpedia_GetByUser`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Monsterpedia_GetByUser`(
+    IN in_nUserNo INT
+)
+BEGIN
+    SELECT nMobID, nKillCount
+    FROM tMonsterpedia
+    WHERE nUserNo = in_nUserNo
+    ORDER BY nMobID ASC;
+END$$
+DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `usp_Monsterpedia_RecordSeen`;
+DELIMITER $$
+CREATE PROCEDURE `usp_Monsterpedia_RecordSeen`(
+    IN in_nUserNo INT,
+    IN in_nMobID SMALLINT UNSIGNED,
+    IN in_nKillDelta INT UNSIGNED
+)
+BEGIN
+    INSERT INTO tMonsterpedia (nUserNo, nMobID, nKillCount)
+    VALUES (in_nUserNo, in_nMobID, in_nKillDelta)
+    ON DUPLICATE KEY UPDATE nKillCount = nKillCount + in_nKillDelta;
+END$$
+DELIMITER ;
