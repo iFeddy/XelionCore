@@ -93,6 +93,9 @@ func (b *ZoneWorldBridge) GetObjectType(handle uint32) int {
 	if b.zMap.GetMonster(uint16(handle)) != nil {
 		return 6
 	}
+	if b.zMap.GetPetByHandle(uint16(handle)) != nil {
+		return 12 // ObjectType.Pet
+	}
 	return 0
 }
 
@@ -107,7 +110,14 @@ func (b *ZoneWorldBridge) GetObjectCoord(handle uint32) (float64, float64, strin
 	return 0, 0, b.zMap.MapID, false
 }
 
-func (b *ZoneWorldBridge) GetMaster(handle uint32) uint32 { return 0 }
+func (b *ZoneWorldBridge) GetMaster(handle uint32) uint32 {
+	if b.zMap != nil {
+		if pet := b.zMap.GetPetByHandle(uint16(handle)); pet != nil {
+			return uint32(pet.MasterHandle)
+		}
+	}
+	return 0
+}
 func (b *ZoneWorldBridge) GetAdminLevel(handle uint32) int {
 	if b.zMap != nil {
 		if p := b.zMap.GetPlayer(uint16(handle)); p != nil && p.Char != nil {
@@ -169,6 +179,9 @@ func (b *ZoneWorldBridge) IsObjectDead(handle uint32) bool {
 	if p := b.zMap.GetPlayer(uint16(handle)); p != nil && p.Char != nil {
 		return p.Char.CurHP <= 0 || p.State == 3
 	}
+	if pet := b.zMap.GetPetByHandle(uint16(handle)); pet != nil {
+		return false
+	}
 	return true
 }
 func (b *ZoneWorldBridge) IsMovable(handle uint32) bool {
@@ -227,7 +240,23 @@ func (b *ZoneWorldBridge) CameraMove(handle uint32, cameraID int)         {}
 func (b *ZoneWorldBridge) Animate(handle uint32, animID int, forced bool) {}
 func (b *ZoneWorldBridge) Emotion(handle uint32, emotionID int)           {}
 func (b *ZoneWorldBridge) PlaySound(soundID int, x, y float64)            {}
-func (b *ZoneWorldBridge) ObjectEffect(handle uint32, effectID int)       {}
+func (b *ZoneWorldBridge) ObjectEffect(handle uint32, effectID int) {
+	if b.zMap == nil || effectID <= 0 {
+		return
+	}
+	x, y, _, ok := b.GetObjectCoord(handle)
+	if !ok {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_OBJECT_EFFECT_CMD)
+	pw.WriteUint16(uint16(handle))
+	pw.WriteUint32(uint32(effectID))
+	if b.zMap.grid != nil {
+		b.zMap.grid.BroadcastAOI(pw, int(x), int(y), 0)
+	} else {
+		b.zMap.Broadcast(pw, 0)
+	}
+}
 
 func (b *ZoneWorldBridge) MobRegenXY(mobID uint32, mapName string, x, y float64, layer int) uint32 {
 	if b.zMap == nil {
@@ -469,9 +498,23 @@ func (b *ZoneWorldBridge) NoticeString(msg string) {
 	}
 }
 func (b *ZoneWorldBridge) ScriptMsg(handle uint32, msg string) {
-	if b.zMap != nil {
-		b.zMap.bridgeScriptMsg(handle, msg)
+	if b.zMap == nil || msg == "" || msg == "-" {
+		return
 	}
+	if pet := b.zMap.GetPetByHandle(uint16(handle)); pet != nil {
+		px, py := pet.GetPosition()
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SCRIPT_MSG_CMD)
+		pw.WriteUint16(pet.Handle)
+		pw.WriteString(msg, 32)
+		pw.Fill(5, 0) // nlen[5] = 0 (sin contenido extra)
+		if b.zMap.grid != nil {
+			b.zMap.grid.BroadcastAOI(pw, px, py, 0)
+		} else {
+			b.zMap.Broadcast(pw, 0)
+		}
+		return
+	}
+	b.zMap.bridgeScriptMsg(handle, msg)
 }
 func (b *ZoneWorldBridge) SysMsg(handle uint32, code int) {
 	if b.zMap != nil {
@@ -511,15 +554,47 @@ func (b *ZoneWorldBridge) PetGetActionRecord(petHandle uint32, action string) (s
 	}
 	return "Idle", "SM_PetIdle", "", "", true
 }
-func (b *ZoneWorldBridge) PetGetRunSpeed(petHandle uint32) int  { return 115 }
-func (b *ZoneWorldBridge) PetGetWalkSpeed(petHandle uint32) int { return 40 }
+func (b *ZoneWorldBridge) PetGetRunSpeed(petHandle uint32) int {
+	if b.zMap != nil {
+		if pet := b.zMap.GetPetByHandle(uint16(petHandle)); pet != nil {
+			if b.zMap.dataStore != nil && b.zMap.dataStore.PupCatalog != nil {
+				if def := b.zMap.dataStore.PupCatalog.MainByID[pet.PupID]; def != nil && def.PupSpeed > 0 {
+					return int(def.PupSpeed)
+				}
+			}
+			if pet.MoveSpeed > 0 {
+				return int(pet.MoveSpeed)
+			}
+		}
+	}
+	return 130
+}
+func (b *ZoneWorldBridge) PetGetWalkSpeed(petHandle uint32) int {
+	runSpd := b.PetGetRunSpeed(petHandle)
+	walk := runSpd / 2
+	if walk < 40 {
+		walk = 40
+	}
+	return walk
+}
 func (b *ZoneWorldBridge) PetGetStress(petHandle uint32) int {
 	if b.zMap != nil {
 		return b.zMap.bridgePetGetStress(petHandle)
 	}
-	return 0
+	return 5
 }
-func (b *ZoneWorldBridge) PetIsMasterCalling(petHandle uint32) bool { return false }
+func (b *ZoneWorldBridge) PetIsMasterCalling(petHandle uint32) bool {
+	if b.zMap != nil {
+		if pet := b.zMap.GetPetByHandle(uint16(petHandle)); pet != nil {
+			pet.mu.Lock()
+			calling := pet.MasterCalling
+			pet.MasterCalling = false
+			pet.mu.Unlock()
+			return calling
+		}
+	}
+	return false
+}
 func (b *ZoneWorldBridge) PetSaveTendency(petHandle uint32) bool {
 	if b.zMap != nil {
 		return b.zMap.bridgePetSaveTendency(petHandle)

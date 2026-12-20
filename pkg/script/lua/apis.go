@@ -331,7 +331,7 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cCurrentSecond", L.NewFunction(func(L *glua.LState) int {
-		L.Push(glua.LNumber(time.Now().Unix()))
+		L.Push(glua.LNumber(float64(time.Now().UnixNano()) / 1e9))
 		return 1
 	}))
 	L.SetGlobal("cpp_CurrentTime", L.NewFunction(func(L *glua.LState) int {
@@ -349,6 +349,16 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cRandomInt", L.NewFunction(func(L *glua.LState) int {
+		if L.GetTop() >= 2 {
+			min := L.OptInt(1, 0)
+			max := L.OptInt(2, min)
+			if max <= min {
+				L.Push(glua.LNumber(min))
+				return 1
+			}
+			L.Push(glua.LNumber(min + rand.Intn(max-min+1)))
+			return 1
+		}
 		max := L.OptInt(1, 100)
 		if max <= 0 {
 			L.Push(glua.LNumber(0))
@@ -367,6 +377,20 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cDistanceSquar", L.NewFunction(func(L *glua.LState) int {
+		if L.GetTop() == 2 {
+			h1 := uint32(L.OptInt(1, 0))
+			h2 := uint32(L.OptInt(2, 0))
+			x1, y1, _, ok1 := br.GetObjectCoord(h1)
+			x2, y2, _, ok2 := br.GetObjectCoord(h2)
+			if !ok1 || !ok2 {
+				L.Push(glua.LNil)
+				return 1
+			}
+			dx := x1 - x2
+			dy := y1 - y2
+			L.Push(glua.LNumber(dx*dx + dy*dy))
+			return 1
+		}
 		x1 := L.CheckNumber(1)
 		y1 := L.CheckNumber(2)
 		x2 := L.CheckNumber(3)
@@ -536,9 +560,9 @@ func (e *Engine) registerAllOfficialAPIs() {
 	L.SetGlobal("cIsObjectDead", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
 		if br.IsObjectDead(handle) {
-			L.Push(glua.LTrue)
+			L.Push(glua.LNumber(1))
 		} else {
-			L.Push(glua.LFalse)
+			L.Push(glua.LNil)
 		}
 		return 1
 	}))
@@ -562,7 +586,12 @@ func (e *Engine) registerAllOfficialAPIs() {
 	}))
 	L.SetGlobal("cGetMaster", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
-		L.Push(glua.LNumber(br.GetMaster(handle)))
+		m := br.GetMaster(handle)
+		if m == 0 {
+			L.Push(glua.LNil)
+			return 1
+		}
+		L.Push(glua.LNumber(m))
 		return 1
 	}))
 	L.SetGlobal("cGetAdminLevel", L.NewFunction(func(L *glua.LState) int {
@@ -603,9 +632,8 @@ func (e *Engine) registerAllOfficialAPIs() {
 			L.Push(glua.LNumber(y))
 			return 2
 		}
-		L.Push(glua.LNumber(0))
-		L.Push(glua.LNumber(0))
-		return 2
+		L.Push(glua.LNil)
+		return 1
 	}))
 	L.SetGlobal("cObjectLocateDirection", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
@@ -622,6 +650,15 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 3
 	}))
 	L.SetGlobal("cGetAroundCoord", L.NewFunction(func(L *glua.LState) int {
+		first := uint32(L.OptInt(1, 0))
+		if tx, ty, _, ok := br.GetObjectCoord(first); ok {
+			dirDeg := float64(L.OptNumber(2, 0))
+			gap := float64(L.OptNumber(3, 50))
+			rad := dirDeg * math.Pi / 180.0
+			L.Push(glua.LNumber(tx + gap*math.Cos(rad)))
+			L.Push(glua.LNumber(ty + gap*math.Sin(rad)))
+			return 2
+		}
 		x := L.OptNumber(1, 0)
 		y := L.OptNumber(2, 0)
 		dist := L.OptNumber(3, 50)
@@ -641,18 +678,53 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 2
 	}))
 	L.SetGlobal("cGetDirect", L.NewFunction(func(L *glua.LState) int {
+		handle := uint32(L.OptInt(1, 0))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			L.Push(glua.LNumber(ext.GetDirect(handle)))
+			return 1
+		}
 		L.Push(glua.LNumber(0))
 		return 1
 	}))
 	L.SetGlobal("cSetObjectDirect", L.NewFunction(func(L *glua.LState) int {
+		handle := uint32(L.OptInt(1, 0))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			if L.GetTop() >= 3 {
+				tx := float64(L.OptNumber(2, 0))
+				ty := float64(L.OptNumber(3, 0))
+				ext.SetObjectDirectToCoord(handle, tx, ty)
+			} else {
+				dir := L.OptInt(2, 0)
+				ext.SetObjectDirect(handle, dir)
+			}
+		}
 		return 0
 	}))
 	L.SetGlobal("cGetObjectMode", L.NewFunction(func(L *glua.LState) int {
-		L.Push(glua.LNumber(0))
+		handle := uint32(L.OptInt(1, 0))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			mode := ext.GetObjectMode(handle)
+			if mode == "" {
+				L.Push(glua.LNil)
+				return 1
+			}
+			L.Push(glua.LString(mode))
+			return 1
+		}
+		L.Push(glua.LString("normal"))
 		return 1
 	}))
 	L.SetGlobal("cGetRegistNumber", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			regNo, found := ext.GetRegistNumber(handle)
+			if !found {
+				L.Push(glua.LNil)
+				return 1
+			}
+			L.Push(glua.LNumber(regNo))
+			return 1
+		}
 		L.Push(glua.LNumber(handle))
 		return 1
 	}))
@@ -698,9 +770,17 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cNearObjectList", L.NewFunction(func(L *glua.LState) int {
-		tbl := L.NewTable()
-		L.Push(tbl)
-		return 1
+		handle := uint32(L.OptInt(1, 0))
+		dist := float64(L.OptNumber(2, 0))
+		objType := L.OptInt(3, 0)
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			handles := ext.NearObjectList(handle, dist, objType)
+			for _, h := range handles {
+				L.Push(glua.LNumber(h))
+			}
+			return len(handles)
+		}
+		return 0
 	}))
 	L.SetGlobal("cGetNearObjListByCoord", L.NewFunction(func(L *glua.LState) int {
 		tbl := L.NewTable()
@@ -739,7 +819,18 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cActByEventCode", L.NewFunction(func(L *glua.LState) int {
-		return 0
+		handle := uint32(L.OptInt(1, 0))
+		eventCode := L.OptInt(2, 0)
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			if ext.ActByEventCode(handle, eventCode) {
+				L.Push(glua.LNumber(1))
+				return 1
+			}
+			L.Push(glua.LNil)
+			return 1
+		}
+		L.Push(glua.LNumber(1))
+		return 1
 	}))
 	L.SetGlobal("cAddCharacterTitle", L.NewFunction(func(L *glua.LState) int {
 		return 0
@@ -934,6 +1025,12 @@ func (e *Engine) registerAllOfficialAPIs() {
 		handle := uint32(L.OptInt(1, 0))
 		x := L.OptNumber(2, 0)
 		y := L.OptNumber(3, 0)
+		if L.GetTop() >= 4 {
+			if ext, ok := br.(LuaPetRuntimeBridge); ok {
+				ext.RunToRate(handle, float64(x), float64(y), L.OptInt(4, 1000))
+				return 0
+			}
+		}
 		br.MoveTo(handle, float64(x), float64(y), 115)
 		return 0
 	}))
@@ -957,6 +1054,13 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0
 	}))
 	L.SetGlobal("cFollow", L.NewFunction(func(L *glua.LState) int {
+		handle := uint32(L.OptInt(1, 0))
+		target := uint32(L.OptInt(2, 0))
+		gap := float64(L.OptNumber(3, 50))
+		stopDist := float64(L.OptNumber(4, 200))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			ext.Follow(handle, target, gap, stopDist)
+		}
 		return 0
 	}))
 	L.SetGlobal("cCastTeleport", L.NewFunction(func(L *glua.LState) int {
@@ -1014,6 +1118,12 @@ func (e *Engine) registerAllOfficialAPIs() {
 	}))
 	L.SetGlobal("cObjectSound", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
+		if L.Get(2).Type() == glua.LTString {
+			if ext, ok := br.(LuaPetRuntimeBridge); ok {
+				ext.ObjectSoundFile(handle, L.OptString(2, ""))
+				return 0
+			}
+		}
 		sndID := L.OptInt(2, 0)
 		x, y, _, _ := br.GetObjectCoord(handle)
 		br.PlaySound(sndID, x, y)
@@ -1021,8 +1131,15 @@ func (e *Engine) registerAllOfficialAPIs() {
 	}))
 	L.SetGlobal("cObjectEffect", L.NewFunction(func(L *glua.LState) int {
 		handle := uint32(L.OptInt(1, 0))
-		effID := L.OptInt(2, 0)
-		br.ObjectEffect(handle, effID)
+		effID := 0
+		if L.Get(2).Type() == glua.LTString {
+			effID, _ = strconv.Atoi(L.OptString(2, "0"))
+		} else {
+			effID = L.OptInt(2, 0)
+		}
+		if effID > 0 {
+			br.ObjectEffect(handle, effID)
+		}
 		return 0
 	}))
 	L.SetGlobal("cEffectMsg", L.NewFunction(func(L *glua.LState) int {
@@ -1508,6 +1625,16 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0
 	}))
 	L.SetGlobal("cAIScriptSet", L.NewFunction(func(L *glua.LState) int {
+		if L.GetTop() == 1 {
+			if _, isNum := L.Get(1).(glua.LNumber); isNum {
+				handle := uint32(L.OptInt(1, 0))
+				if ext, ok := br.(LuaPetRuntimeBridge); ok && handle != 0 {
+					ext.AIScriptDetach(handle)
+				}
+				L.Push(glua.LNumber(1))
+				return 1
+			}
+		}
 		var handle uint32
 		if _, isNum := L.Get(1).(glua.LNumber); isNum {
 			handle = uint32(L.OptInt(1, 0))
@@ -2241,24 +2368,14 @@ func (e *Engine) registerAllOfficialAPIs() {
 	// ==========================================
 	L.SetGlobal("cPet_ChangeMind", L.NewFunction(func(L *glua.LState) int {
 		petHandle := uint32(L.OptInt(1, 0))
-		mind := 50
 		if L.Get(2).Type() == glua.LTString {
-			switch L.OptString(2, "") {
-			case "follow":
-				mind = 1
-			case "revolution":
-				mind = 2
-			case "dance":
-				mind = 3
-			case "attack":
-				mind = 4
-			case "talk":
-				mind = 5
+			condName := L.OptString(2, "")
+			if ext, ok := br.(LuaPetRuntimeBridge); ok {
+				ext.PetChangeMindByCondition(petHandle, condName)
+				return 0
 			}
-		} else {
-			mind = L.OptInt(2, 50)
 		}
-		br.PetChangeMind(petHandle, mind)
+		br.PetChangeMind(petHandle, L.OptInt(2, 50))
 		return 0
 	}))
 	L.SetGlobal("cPet_GetMind", L.NewFunction(func(L *glua.LState) int {
@@ -2267,8 +2384,17 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cPet_Unsummon", L.NewFunction(func(L *glua.LState) int {
-		petHandle := uint32(L.OptInt(1, 0))
-		br.PetUnsummon(petHandle)
+		handle := uint32(L.OptInt(1, 0))
+		if ext, ok := br.(LuaPetRuntimeBridge); ok {
+			if ext.PetUnsummonByMaster(handle) {
+				L.Push(glua.LNumber(1))
+				return 1
+			}
+			L.Push(glua.LNil)
+			return 1
+		}
+		br.PetUnsummon(handle)
+		L.Push(glua.LNumber(1))
 		return 1
 	}))
 	L.SetGlobal("cPet_GetActionRecord", L.NewFunction(func(L *glua.LState) int {

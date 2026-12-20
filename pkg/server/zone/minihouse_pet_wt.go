@@ -12,7 +12,6 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
-	glua "github.com/yuin/gopher-lua"
 )
 
 // miniHouseState mantiene el estado vivo en memoria de la MiniHouse de un dueño.
@@ -1241,24 +1240,15 @@ func (h *Handler) FeedActivePet(player *ZonePlayer, mindDelta, stressDelta int) 
 	return true
 }
 
-// TickActivePet actualiza el hambre periódica de la mascota y dispara eventos Lua GTI.
+// TickActivePet ejecuta el paso de movimiento e IA Lua oficial (PetBase.lua) para la mascota activa.
 func (h *Handler) TickActivePet(player *ZonePlayer) {
-	if player == nil || player.ActivePet == nil {
+	if player == nil || player.CurrentMap == nil {
 		return
 	}
-	if player.ActivePet.Mind > 0 {
-		player.ActivePet.Mind--
-	}
-	if player.ActivePet.Hunger > 0 {
-		player.ActivePet.Hunger--
-	}
-	if player.CurrentMap != nil {
-		player.CurrentMap.mu.RLock()
-		eng := player.CurrentMap.luaEngine
-		player.CurrentMap.mu.RUnlock()
-		if eng != nil {
-			_, _ = eng.CallFunction("Pet_AI", glua.LNumber(player.ActivePet.Handle), glua.LNumber(1000))
-		}
+	if player.Pet != nil {
+		player.CurrentMap.StepPetMovement(player.Pet, 0.2)
+		player.CurrentMap.TickPetAI(player.Pet)
+		syncLegacyActivePetState(player, player.Pet)
 	}
 }
 
@@ -1267,6 +1257,11 @@ func (h *Handler) TickActivePet(player *ZonePlayer) {
 func (m *ZoneMap) findPlayerWithPet(petHandle uint32) *ZonePlayer {
 	if m == nil {
 		return nil
+	}
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		if p := m.GetPlayer(pet.MasterHandle); p != nil {
+			return p
+		}
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1279,6 +1274,12 @@ func (m *ZoneMap) findPlayerWithPet(petHandle uint32) *ZonePlayer {
 }
 
 func (m *ZoneMap) bridgePetGetMind(petHandle uint32) int {
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		pet.mu.RLock()
+		v := int(pet.Mind)
+		pet.mu.RUnlock()
+		return v
+	}
 	p := m.findPlayerWithPet(petHandle)
 	if p == nil || p.ActivePet == nil {
 		return 0
@@ -1287,6 +1288,17 @@ func (m *ZoneMap) bridgePetGetMind(petHandle uint32) int {
 }
 
 func (m *ZoneMap) bridgePetChangeMind(petHandle uint32, newMind int) {
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		if newMind < int(PupMindMin) {
+			newMind = int(PupMindMin)
+		} else if newMind > int(PupMindMax) {
+			newMind = int(PupMindMax)
+		}
+		pet.mu.Lock()
+		pet.Mind = uint8(newMind)
+		pet.mu.Unlock()
+		return
+	}
 	p := m.findPlayerWithPet(petHandle)
 	if p == nil || p.ActivePet == nil {
 		return
@@ -1300,6 +1312,12 @@ func (m *ZoneMap) bridgePetChangeMind(petHandle uint32, newMind int) {
 }
 
 func (m *ZoneMap) bridgePetUnsummon(petHandle uint32) {
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		if p := m.GetPlayer(pet.MasterHandle); p != nil && m.handler != nil {
+			m.handler.UnsummonPlayerPet(p, false)
+			return
+		}
+	}
 	p := m.findPlayerWithPet(petHandle)
 	if p == nil || p.ActivePet == nil {
 		return
@@ -1312,17 +1330,36 @@ func (m *ZoneMap) bridgePetUnsummon(petHandle uint32) {
 }
 
 func (m *ZoneMap) bridgePetGetActionRecord(petHandle uint32, action string) (string, string, string, string, bool) {
-	if m == nil || m.dataStore == nil || m.dataStore.PetCatalog == nil {
+	if m == nil || m.dataStore == nil {
 		return "", "", "", "", false
 	}
-	def, ok := m.dataStore.PetCatalog.ActionsByInx[strings.ToLower(strings.TrimSpace(action))]
-	if !ok || def == nil {
-		return "", "", "", "", false
+	if m.dataStore.PupCatalog != nil {
+		if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+			pet.mu.RLock()
+			pupIDX := pet.PupIDX
+			mind := pet.Mind
+			stress := pet.Stress
+			pet.mu.RUnlock()
+			if ai, sm, eff, snd, ok := m.dataStore.PupCatalog.SelectActionRecordByName(pupIDX, action, mind, stress); ok {
+				return ai, sm, eff, snd, true
+			}
+		}
 	}
-	return def.InxName, fmt.Sprintf("%d", def.ID), fmt.Sprintf("%d", def.ActionType), fmt.Sprintf("%d", def.TargetValue), true
+	if m.dataStore.PetCatalog != nil {
+		if def, ok := m.dataStore.PetCatalog.ActionsByInx[strings.ToLower(strings.TrimSpace(action))]; ok && def != nil {
+			return def.InxName, fmt.Sprintf("%d", def.ID), fmt.Sprintf("%d", def.ActionType), fmt.Sprintf("%d", def.TargetValue), true
+		}
+	}
+	return "", "", "", "", false
 }
 
 func (m *ZoneMap) bridgePetGetStress(petHandle uint32) int {
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		pet.mu.RLock()
+		v := int(pet.Stress)
+		pet.mu.RUnlock()
+		return v
+	}
 	p := m.findPlayerWithPet(petHandle)
 	if p == nil || p.ActivePet == nil {
 		return 0
@@ -1331,6 +1368,24 @@ func (m *ZoneMap) bridgePetGetStress(petHandle uint32) int {
 }
 
 func (m *ZoneMap) bridgePetSaveTendency(petHandle uint32) bool {
+	if pet := m.GetPetByHandle(uint16(petHandle)); pet != nil {
+		pet.mu.RLock()
+		regNo := pet.PetRegNum
+		mind := pet.Mind
+		stress := pet.Stress
+		masterChar := pet.MasterCharID
+		x, y := pet.X, pet.Y
+		pet.mu.RUnlock()
+		if m.handler != nil && m.handler.charRepo != nil && regNo > 0 {
+			if err := m.handler.charRepo.SetPetTendency(int(regNo), mind, stress); err != nil {
+				return false
+			}
+		}
+		if m.handler != nil && m.handler.gameLogDispatcher != nil && masterChar > 0 {
+			m.handler.gameLogDispatcher.EnqueueTypeG(3, masterChar, m.MapID, int(x), int(y), 0, int(regNo), int64(petHandle), int(mind), int(stress), 0)
+		}
+		return true
+	}
 	p := m.findPlayerWithPet(petHandle)
 	if p == nil || p.ActivePet == nil {
 		return false

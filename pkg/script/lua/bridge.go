@@ -477,3 +477,20 @@ func (b *DefaultBridge) TimerObj(playerHandle uint32, seconds int) bool {
 	b.TimerStart(int(playerHandle), seconds)
 	return true
 }
+
+// LuaPetRuntimeBridge extiende WorldBridge con las C-APIs oficiales requeridas por data/LuaScript/PetSystem/*.lua.
+type LuaPetRuntimeBridge interface {
+	GetRegistNumber(handle uint32) (uint32, bool)
+	GetObjectMode(handle uint32) string
+	GetDirect(handle uint32) int
+	SetObjectDirect(handle uint32, dir int)
+	SetObjectDirectToCoord(handle uint32, targetX, targetY float64)
+	NearObjectList(handle uint32, dist float64, objType int) []uint32
+	Follow(handle, targetHandle uint32, gap, stopDist float64)
+	RunToRate(handle uint32, x, y float64, speedRateMil int)
+	ActByEventCode(handle uint32, eventCode int) bool
+	ObjectSoundFile(handle uint32, soundFile string)
+	AIScriptDetach(handle uint32)
+	PetChangeMindByCondition(petHandle uint32, condName string)
+	PetUnsummonByMaster(masterHandle uint32) bool
+}

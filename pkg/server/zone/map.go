@@ -376,6 +376,7 @@ type ZoneMap struct {
 	mobCatalog         *MobCatalog
 	regenGroups        map[string]*MobRegenGroup
 	luaEngine          *lua.Engine
+	petLuaEngine       *lua.Engine
 	loadedAIScripts    map[string]bool
 	worldBridge        *ZoneWorldBridge
 	aiTimersSec        map[int]int64
@@ -1134,6 +1135,9 @@ func (m *ZoneMap) GetEntity(handle uint16) GridEntity {
 	}
 	if di, ok := m.droppedItems[handle]; ok {
 		return di
+	}
+	if pet, ok := m.pets[handle]; ok {
+		return pet
 	}
 	return nil
 }
