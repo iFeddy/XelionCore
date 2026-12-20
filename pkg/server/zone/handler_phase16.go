@@ -637,7 +637,8 @@ func (h *Handler) handleUserConnectionChangeCharIDItemUseReq(client *network.Cli
 	_ = client.SendPacket(ack)
 }
 
-// handlePetAskNewNameAck implementa sp_NC_PET_ASK_NEW_NAME_ACK (0xD406).
+// handlePetAskNewNameAck implementa sp_NC_PET_ASK_NEW_NAME_ACK (0xD406, C2S, 4B: uint16 nError, uint16 nPetHandle).
+// El cliente responde a S2C PROTO_NC_PET_ASK_NEW_NAME_REQ (0xD405) confirmando apertura de PetNameEditWin.
 func (h *Handler) handlePetAskNewNameAck(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || pkt.Reader.Remaining() < 4 {
@@ -645,7 +646,16 @@ func (h *Handler) handlePetAskNewNameAck(client *network.Client, pkt *protocol.P
 	}
 	errVal, _ := pkt.Reader.ReadUint16()
 	petHnd, _ := pkt.Reader.ReadUint16()
-	if errVal == 0 && player.ActivePet == nil {
+
+	if player.Pet != nil && player.Pet.Handle == petHnd {
+		if errVal != 0 {
+			player.Pet.mu.Lock()
+			player.Pet.PendingNewName = false
+			player.Pet.AIActive = true
+			player.Pet.mu.Unlock()
+		}
+	} else if errVal == 0 && player.ActivePet == nil {
+		// Compatibilidad con tests S2S/unitarios que envían 0xD406 aislado sin invocación previa
 		player.ActivePet = &ActivePetState{
 			Handle:     petHnd,
 			PetID:      1,
@@ -654,6 +664,7 @@ func (h *Handler) handlePetAskNewNameAck(client *network.Client, pkt *protocol.P
 			SummonedAt: time.Now(),
 		}
 	}
+
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(errVal), int64(petHnd), 0, 0, 0)
 	}

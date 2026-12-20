@@ -627,6 +627,11 @@ func (h *Handler) buildItemAttrFromDB(it *database.Item) []byte {
 		opts, _ = h.charRepo.GetItemOptions(it.ItemKey)
 	}
 	iac := NewItemAttributeFromDB(it, opts, h.itemStore)
+	if iac.ItemClass == 36 && iac.PetRegistNumber > 0 && iac.PetName == "" && h.charRepo != nil {
+		if pd, err := h.charRepo.GetPetInfo(int(iac.PetRegistNumber)); err == nil && pd != nil {
+			iac.PetName = pd.PetName
+		}
+	}
 	return iac.iac_fill2buffer()
 }
 

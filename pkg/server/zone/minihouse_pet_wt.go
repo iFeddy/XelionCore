@@ -1088,7 +1088,7 @@ func (h *Handler) handlePetAskNewNameReq(client *network.Client, pkt *protocol.P
 	}
 }
 
-// handlePetSetNameReq maneja PROTO_NC_PET_SET_NAME_REQ (0xD407).
+// handlePetSetNameReq maneja PROTO_NC_PET_SET_NAME_REQ (0xD407, C2S, 18B: uint16 nPetHandle, char[16] sPetName).
 func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 18 {
@@ -1097,57 +1097,115 @@ func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Pack
 	petHnd, _ := pkt.Reader.ReadUint16()
 	petName := readFixedStr(pkt.Reader, 16)
 
-	var petID uint32
-	if player.ActivePet != nil {
-		petID = uint32(player.ActivePet.PetID)
+	var pupID uint32
+	var petRegNum uint32
+	pet := player.Pet
+	if pet != nil {
+		pet.mu.RLock()
+		pupID = pet.PupID
+		petRegNum = pet.PetRegNum
+		pet.mu.RUnlock()
+	} else if player.ActivePet != nil {
+		pupID = uint32(player.ActivePet.PetType)
+		petRegNum = uint32(player.ActivePet.PetID)
 	}
+
 	cleanName := strings.TrimSpace(petName)
 	var errCode uint16
-	if len(cleanName) < 4 || len(cleanName) > 16 || strings.ContainsAny(cleanName, " \t\r\n") {
+	if pet != nil && pet.Handle != petHnd {
+		errCode = 0x34c0
+	} else if len(cleanName) < 4 || len(cleanName) > 16 || strings.ContainsAny(cleanName, " \t\r\n") {
 		errCode = 0x34c0 // Zone.exe sp_NC_PET_SET_NAME_REQ (0x4d1d59): len 4..16 / GetIsBadName
 	} else if h.charRepo != nil {
-		if petID == 0 {
-			newNo, _ := h.charRepo.CreatePet(player.Char.ID, cleanName, 100, 0)
-			petID = uint32(newNo)
+		if petRegNum == 0 {
+			newNo, _ := h.charRepo.CreatePet(player.Char.ID, cleanName, 50, 5)
+			petRegNum = uint32(newNo)
+			if pet != nil {
+				pet.mu.Lock()
+				pet.PetRegNum = petRegNum
+				pet.mu.Unlock()
+			}
 		} else {
-			_ = h.charRepo.SetPetName(int(petID), player.Char.ID, cleanName)
+			_ = h.charRepo.SetPetName(int(petRegNum), player.Char.ID, cleanName)
 		}
 	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_ACK)
 	ack.WriteUint16(errCode)
-	ack.WriteUint32(petID)
+	ack.WriteUint32(pupID)
 	_ = client.SendPacket(ack)
 
 	if errCode == 0 {
-		cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_CMD)
-		cmd.WriteUint16(petHnd)
-		writeFixedStr(cmd, petName, 16)
-		if player.CurrentMap != nil {
-			player.CurrentMap.Broadcast(cmd, 0)
+		if pet != nil {
+			pet.mu.Lock()
+			pet.Name = cleanName
+			pet.PendingNewName = false
+			pet.FirstSummon = false
+			pet.AIActive = true
+			itemSlot := pet.ItemSlot
+			itemKey := pet.ItemKey
+			x, y := pet.X, pet.Y
+			pet.mu.Unlock()
+
+			// Actualizar tooltip del ítem en inventario del cliente con el nuevo nombre
+			if h.charRepo != nil && itemKey > 0 {
+				if srcItem := h.findItemAt(player.Char.ID, 9, int16(itemSlot)); srcItem != nil && srcItem.ItemKey == itemKey {
+					h.sendCellChangeFull(client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+				}
+			}
+
+			cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_CMD)
+			cmd.WriteUint16(petHnd)
+			writeFixedStr(cmd, cleanName, 16)
+			if player.CurrentMap != nil && player.CurrentMap.grid != nil {
+				player.CurrentMap.grid.BroadcastAOI(cmd, int(x), int(y), 0)
+			} else if player.CurrentMap != nil {
+				player.CurrentMap.Broadcast(cmd, 0)
+			} else {
+				_ = client.SendPacket(cmd)
+			}
 		} else {
-			_ = client.SendPacket(cmd)
+			cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_CMD)
+			cmd.WriteUint16(petHnd)
+			writeFixedStr(cmd, cleanName, 16)
+			if player.CurrentMap != nil {
+				player.CurrentMap.Broadcast(cmd, 0)
+			} else {
+				_ = client.SendPacket(cmd)
+			}
 		}
+
 		if h.gameLogDispatcher != nil {
-			h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(petID), int64(petHnd), 0, 0, 0)
+			mapID := ""
+			if player.CurrentMap != nil {
+				mapID = player.CurrentMap.MapID
+			}
+			h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(petHnd), 0, 0, 0)
 		}
 	}
 }
 
-// handlePetSetNameCancelReq maneja PROTO_NC_PET_SET_NAME_CANCEL_REQ (0xD409).
+// handlePetSetNameCancelReq maneja PROTO_NC_PET_SET_NAME_CANCEL_REQ (0xD409, C2S, 2B: uint16 nPetHandle).
 func (h *Handler) handlePetSetNameCancelReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
-	_, _ = pkt.Reader.ReadUint16()
-	var petID uint32
-	if player.ActivePet != nil {
-		petID = uint32(player.ActivePet.PetID)
+	petHnd, _ := pkt.Reader.ReadUint16()
+	var pupID uint32
+	if player.Pet != nil && player.Pet.Handle == petHnd {
+		player.Pet.mu.Lock()
+		pupID = player.Pet.PupID
+		player.Pet.PendingNewName = false
+		player.Pet.FirstSummon = false
+		player.Pet.AIActive = true
+		player.Pet.mu.Unlock()
+	} else if player.ActivePet != nil {
+		pupID = uint32(player.ActivePet.PetType)
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_CANCEL_ACK)
 	ack.WriteUint16(0)
-	ack.WriteUint32(petID)
+	ack.WriteUint32(pupID)
 	_ = client.SendPacket(ack)
 }
 

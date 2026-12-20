@@ -1,9 +1,12 @@
 package zone
 
 import (
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/iFeddy/XelionCore/pkg/data/item"
+	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -340,4 +343,263 @@ func (m *ZoneMap) CleanupPlayerPetOnLeave(p *ZonePlayer, keepSummonAttr bool) {
 	m.BroadcastPetDespawn(petHandle, x, y)
 	p.Pet = nil
 	p.ActivePet = nil
+}
+
+// syncLegacyActivePetState sincroniza player.ActivePet con player.Pet para compatibilidad con helpers legacy.
+func syncLegacyActivePetState(player *ZonePlayer, pet *ZonePet) {
+	if player == nil {
+		return
+	}
+	if pet == nil {
+		player.ActivePet = nil
+		return
+	}
+	pet.mu.RLock()
+	defer pet.mu.RUnlock()
+	player.ActivePet = &ActivePetState{
+		Handle:     pet.Handle,
+		PetID:      int(pet.PetRegNum),
+		ItemKey:    pet.ItemKey,
+		PetType:    uint16(pet.PupID),
+		Mind:       pet.Mind,
+		Hunger:     pet.Mind,
+		Stress:     pet.Stress,
+		Tendency:   int16(pet.Mind),
+		SummonedAt: pet.SummonedAt,
+	}
+}
+
+// sendPetUseItemFailAck emite PROTO_NC_PET_USE_ITEM_FAIL_ACK (0xD411, 2B: uint16 nError).
+func (h *Handler) sendPetUseItemFailAck(client *network.Client, errCode uint16) {
+	if client == nil {
+		return
+	}
+	ack := protocol.NewPacketWriter(protocol.PROTO_NC_PET_USE_ITEM_FAIL_ACK)
+	ack.WriteUint16(errCode)
+	_ = client.SendPacket(ack)
+}
+
+// IsPetItemSummoned indica si un ítem ItemClass 36 corresponde a la mascota actualmente invocada.
+func (h *Handler) IsPetItemSummoned(player *ZonePlayer, itemKey int64) bool {
+	if player == nil || itemKey <= 0 {
+		return false
+	}
+	if player.Pet != nil && player.Pet.ItemKey == itemKey {
+		return true
+	}
+	if h.charRepo != nil {
+		if opts, err := h.charRepo.GetItemOptions(itemKey); err == nil && opts[iotDuringPetSummon] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// OnPetItemDestroyed elimina el registro de tPetNew cuando un ítem ItemClass 36 es destruido definitivamente.
+func (h *Handler) OnPetItemDestroyed(ownerNo int, itemKey int64) {
+	if h == nil || h.charRepo == nil || itemKey <= 0 {
+		return
+	}
+	opts, err := h.charRepo.GetItemOptions(itemKey)
+	if err != nil {
+		return
+	}
+	if petRegNo := opts[iotPetRegNo]; petRegNo > 0 {
+		_ = h.charRepo.DeletePet(ownerNo, int(petRegNo))
+		if h.gameLogDispatcher != nil {
+			h.gameLogDispatcher.EnqueueTypeG(6, ownerNo, "", 0, 0, 0, int(petRegNo), itemKey, 0, 0, 0)
+		}
+	}
+}
+
+// UnsummonPlayerPet desinvoca limpiamente la mascota activa de player, persiste (Mind, Stress) en tPetNew,
+// actualiza DuringPetSummon en tItemOptions/cliente y emite BRIEFINFODELETE al AOI.
+func (h *Handler) UnsummonPlayerPet(player *ZonePlayer, keepSummonAttr bool) bool {
+	if h == nil || player == nil || player.Pet == nil {
+		return false
+	}
+	pet := player.Pet
+	pet.mu.Lock()
+	pet.AIActive = false
+	petHandle := pet.Handle
+	petRegNum := pet.PetRegNum
+	itemKey := pet.ItemKey
+	itemSlot := pet.ItemSlot
+	mind := pet.Mind
+	stress := pet.Stress
+	x, y := pet.X, pet.Y
+	pet.mu.Unlock()
+
+	if h.charRepo != nil && petRegNum > 0 {
+		_ = h.charRepo.SetPetTendency(int(petRegNum), mind, stress)
+	}
+	if !keepSummonAttr && h.charRepo != nil && itemKey > 0 {
+		_ = h.charRepo.SetItemOption(itemKey, iotDuringPetSummon, 0)
+		if player.Client != nil && player.Char != nil {
+			if srcItem := h.findItemAt(player.Char.ID, 9, int16(itemSlot)); srcItem != nil && srcItem.ItemKey == itemKey {
+				h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+			}
+		}
+	}
+
+	mapID := ""
+	if player.CurrentMap != nil {
+		mapID = player.CurrentMap.MapID
+		player.CurrentMap.UnregisterPet(petHandle)
+		player.CurrentMap.BroadcastPetDespawn(petHandle, x, y)
+	}
+
+	player.Pet = nil
+	player.ActivePet = nil
+
+	if h.gameLogDispatcher != nil && player.Char != nil {
+		h.gameLogDispatcher.EnqueueTypeG(4, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(petHandle), int(mind), int(stress), 0)
+	}
+	return true
+}
+
+// HandleUsePetItem procesa el uso de un ítem ItemClass == 36 (P_Slime 63804, P_Honeying 63805, P_Kebing 63806).
+// Nunca consume el ítem.
+func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, info *item.ItemInfo) {
+	if h == nil || player == nil || player.Char == nil || srcItem == nil || info == nil {
+		return
+	}
+	// 1. Validaciones previas
+	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil || player.InsideMiniHouseOwner != 0 || player.CurrentMap == nil {
+		h.sendPetUseItemFailAck(player.Client, 1)
+		return
+	}
+
+	var pupMain *PupMainDef
+	if h.dataStore != nil && h.dataStore.PupCatalog != nil {
+		pupMain = h.dataStore.PupCatalog.MainByItemIDX[strings.ToLower(strings.TrimSpace(info.InxName))]
+	}
+	if pupMain == nil {
+		h.sendPetUseItemFailAck(player.Client, 1)
+		return
+	}
+
+	// 2. Leer atributos persistidos del ítem (ItemAttributeClass 26B)
+	var opts map[int16]int64
+	if h.charRepo != nil && srcItem.ItemKey > 0 {
+		opts, _ = h.charRepo.GetItemOptions(srcItem.ItemKey)
+	}
+	iac := NewItemAttributeFromDB(srcItem, opts, h.itemStore)
+
+	// 3. Caso A: Desinvocar si el ítem corresponde a la pet activa
+	if player.Pet != nil && (player.Pet.ItemKey == srcItem.ItemKey || iac.DuringPetSummon) {
+		h.UnsummonPlayerPet(player, false)
+		return
+	}
+	// Si hay otra mascota invocada, desinvocarla limpiamente antes de invocar la nueva
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
+
+	// 4. Caso B (Primera invocación: PetRegistNumber == 0) vs Caso C (Invocación normal: PetRegistNumber > 0)
+	now := time.Now()
+	var petRegNum uint32
+	var petName string
+	var mind, stress uint8
+	firstSummon := false
+
+	if iac.PetRegistNumber == 0 {
+		firstSummon = true
+		mind, stress = h.dataStore.PupCatalog.RollInitialTendency(pupMain.PupIDX)
+		petName = h.dataStore.PupCatalog.DefaultViewName(pupMain.PupIDX)
+		if petName == "" {
+			petName = info.Name
+		}
+		if len(petName) > 16 {
+			petName = petName[:16]
+		}
+		if h.charRepo != nil {
+			createdNo, err := h.charRepo.CreatePet(player.Char.ID, petName, mind, stress)
+			if err != nil || createdNo <= 0 {
+				h.sendPetUseItemFailAck(player.Client, 2)
+				return
+			}
+			petRegNum = uint32(createdNo)
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotPetID, int64(pupMain.PupID))
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotPetRegNo, int64(petRegNum))
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 1)
+		} else {
+			petRegNum = 1
+		}
+	} else {
+		petRegNum = iac.PetRegistNumber
+		if h.charRepo != nil {
+			pd, err := h.charRepo.GetPetInfo(int(petRegNum))
+			if err != nil || pd == nil || (pd.OwnerNo != 0 && pd.OwnerNo != player.Char.ID) {
+				h.sendPetUseItemFailAck(player.Client, 2)
+				return
+			}
+			petName = pd.PetName
+			mind = pd.Mind
+			stress = pd.Stress
+			if mind < PupMindMin {
+				mind = PupMindMin
+			}
+			if stress < PupStressMin {
+				stress = PupStressMin
+			}
+			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 1)
+		} else {
+			petName = iac.PetName
+			mind, stress = 50, 5
+		}
+	}
+
+	if player.Client != nil {
+		h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+	}
+
+	// 5. Crear y registrar ZonePet en el mapa
+	pet := &ZonePet{
+		Handle:         player.CurrentMap.AllocPetHandle(),
+		MasterHandle:   player.MapObjectID,
+		MasterCharID:   player.Char.ID,
+		PetRegNum:      petRegNum,
+		PupID:          pupMain.PupID,
+		PupIDX:         pupMain.PupIDX,
+		Name:           petName,
+		ItemSlot:       uint16(srcItem.Storage),
+		ItemKey:        srcItem.ItemKey,
+		ItemID:         srcItem.ItemID,
+		X:              int32(player.Char.XPos + 25),
+		Y:              int32(player.Char.YPos + 25),
+		Dir:            0,
+		MoveSpeed:      pupMain.PupSpeed,
+		AnimationIndex: "",
+		Mind:           mind,
+		Stress:         stress,
+		PendingNewName: firstSummon,
+		FirstSummon:    firstSummon,
+		AIActive:       !firstSummon,
+		SummonedAt:     now,
+		LastSaveAt:     now,
+	}
+
+	player.Pet = pet
+	syncLegacyActivePetState(player, pet)
+	player.CurrentMap.RegisterPet(pet)
+	player.CurrentMap.BroadcastPetSpawn(pet)
+
+	// 6. En primera invocación, enviar S2C PROTO_NC_PET_ASK_NEW_NAME_REQ (0xD405, 7B)
+	if firstSummon && player.Client != nil {
+		ask := protocol.NewPacketWriter(protocol.PROTO_NC_PET_ASK_NEW_NAME_REQ)
+		ask.WriteUint16(pet.Handle) // 0x00: uint16 nPetHandle
+		ask.WriteUint32(pet.PupID)  // 0x02: uint32 nPetID (PupID)
+		ask.WriteByte(1)            // 0x06: uint8 nFirstSummon
+		_ = player.Client.SendPacket(ask)
+	}
+
+	if h.gameLogDispatcher != nil {
+		actionCode := 5 // summon
+		if firstSummon {
+			actionCode = 1 // create + first summon
+		}
+		h.gameLogDispatcher.EnqueueTypeG(actionCode, player.Char.ID, player.CurrentMap.MapID,
+			player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(pet.Handle), int(mind), int(stress), 0)
+	}
 }

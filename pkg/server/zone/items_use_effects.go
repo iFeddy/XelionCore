@@ -276,38 +276,7 @@ func (h *Handler) applySpecialItemUseEffect(
 
 	// 10. UseItemPet (Class 36: P_Slime/P_Honeying/P_Kebing): invoca/guarda mascota sin consumir el ítem
 	if info.Class == 36 {
-		if player.ActivePet != nil && player.ActivePet.PetID == int(srcItem.ItemID) {
-			player.ActivePet = nil
-			if h.charRepo != nil {
-				_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 0)
-			}
-		} else {
-			player.ActivePet = &ActivePetState{
-				PetID:      int(srcItem.ItemID),
-				Handle:     uint16(50000 + (player.MapObjectID % 9000)),
-				ItemKey:    srcItem.ItemKey,
-				PetType:    srcItem.ItemID,
-				Hunger:     100,
-				SummonedAt: time.Now(),
-			}
-			if h.charRepo != nil {
-				_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 1)
-			}
-			if player.CurrentMap != nil {
-				petPw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENPET_CMD)
-				petPw.WriteUint16(player.ActivePet.Handle)
-				petPw.WriteUint32(uint32(srcItem.ItemID))
-				petPw.WriteInt32(int32(player.Char.XPos))
-				petPw.WriteInt32(int32(player.Char.YPos))
-				petPw.WriteByte(0)
-				petPw.WriteString(info.Name, 16)
-				petPw.WriteString("", 32)
-				player.CurrentMap.grid.BroadcastAOI(petPw, player.Char.XPos, player.Char.YPos, 0)
-			}
-		}
-		if player.Client != nil {
-			h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
-		}
+		h.HandleUsePetItem(player, srcItem, info)
 		res.skipConsume = true
 		return res
 	}

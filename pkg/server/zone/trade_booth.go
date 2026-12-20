@@ -313,7 +313,7 @@ func (h *Handler) handleTradeUpboardReq(client *network.Client, pkt *protocol.Pa
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_UPBOARDFAIL_ACK, 0x0843)
 		return
 	}
-	if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) {
+	if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) {
 		sess.mu.Unlock()
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_UPBOARDFAIL_ACK, 0x0851)
 		return

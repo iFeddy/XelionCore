@@ -527,8 +527,6 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleMiniHouseFurnitureEmotionReq(client, pkt)
 	case protocol.PROTO_NC_MINIHOUSE_FURNITURE_EMOTION_CANCEL_REQ:
 		h.handleMiniHouseFurnitureEmotionCancelReq(client, pkt)
-	case protocol.PROTO_NC_PET_ASK_NEW_NAME_REQ:
-		h.handlePetAskNewNameReq(client, pkt)
 	case protocol.PROTO_NC_PET_ASK_NEW_NAME_ACK:
 		h.handlePetAskNewNameAck(client, pkt)
 	case protocol.PROTO_NC_PET_SET_NAME_REQ:
@@ -4268,8 +4266,8 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 
-	// 0x0052A274: iba_Judge (NoDrop / bound) -> 0x030D
-	if h.getBelongRule(srcItem.ItemID).NoDrop || h.isItemBound(srcItem) {
+	// 0x0052A274: iba_Judge (NoDrop / bound / mascota invocada) -> 0x030D
+	if h.getBelongRule(srcItem.ItemID).NoDrop || h.isItemBound(srcItem) || h.IsPetItemSummoned(player, srcItem.ItemKey) {
 		sendDropErr(0x030D)
 		return
 	}

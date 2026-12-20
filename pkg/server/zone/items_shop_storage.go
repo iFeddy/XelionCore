@@ -359,6 +359,10 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 		sendSellAck(errItemSellMissing)
 		return
 	}
+	if h.IsPetItemSummoned(player, srcItem.ItemKey) {
+		sendSellAck(errItemSellNoSell)
+		return
+	}
 	// 0x00539213..0x0053921C: IA_CanNpcSell == 0 -> 0x038F
 	rule := h.getBelongRule(srcItem.ItemID)
 	if rule.NoSell {
