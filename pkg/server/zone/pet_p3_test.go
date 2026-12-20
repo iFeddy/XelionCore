@@ -104,8 +104,8 @@ func TestP3_ItemClass36FullSummonNameUnsummonResummonFlow(t *testing.T) {
 	h.HandlePacket(pA.Client, buildTestPacket(protocol.PROTO_NC_PET_SET_NAME_REQ, okNameBuf))
 
 	setAcks = connA.findByOpcode(protocol.PROTO_NC_PET_SET_NAME_ACK)
-	if len(setAcks) != 1 || binary.LittleEndian.Uint16(setAcks[0].Payload[0:2]) != 0 || binary.LittleEndian.Uint32(setAcks[0].Payload[2:6]) != 1 {
-		t.Fatalf("expected 0xD408 (err=0, PupID=1), got %+v", setAcks)
+	if len(setAcks) != 1 || binary.LittleEndian.Uint16(setAcks[0].Payload[0:2]) != 0x34D0 || binary.LittleEndian.Uint32(setAcks[0].Payload[2:6]) != 1 {
+		t.Fatalf("expected 0xD408 (err=0x34D0, PupID=1), got %+v", setAcks)
 	}
 	nameCmdsB := connB.findByOpcode(protocol.PROTO_NC_PET_SET_NAME_CMD)
 	if len(nameCmdsB) != 1 || len(nameCmdsB[0].Payload) != 18 {

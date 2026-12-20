@@ -1110,11 +1110,17 @@ func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Pack
 	}
 
 	cleanName := strings.TrimSpace(petName)
-	var errCode uint16
+	// Fiesta.bin.asm 0x004b3e1c / 0x004b3eac: el cliente compara AX == 0x34D0 como código de éxito
+	// para PROTO_NC_PET_SET_NAME_ACK (0xD408) y PROTO_NC_PET_SET_NAME_CANCEL_ACK (0xD40A).
+	const (
+		petErrBadName uint16 = 0x34C0
+		petErrSuccess uint16 = 0x34D0
+	)
+	errCode := petErrSuccess
 	if pet != nil && pet.Handle != petHnd {
-		errCode = 0x34c0
+		errCode = petErrBadName
 	} else if len(cleanName) < 4 || len(cleanName) > 16 || strings.ContainsAny(cleanName, " \t\r\n") {
-		errCode = 0x34c0 // Zone.exe sp_NC_PET_SET_NAME_REQ (0x4d1d59): len 4..16 / GetIsBadName
+		errCode = petErrBadName // Zone.exe sp_NC_PET_SET_NAME_REQ (0x4d1d59): len 4..16 / GetIsBadName
 	} else if h.charRepo != nil {
 		if petRegNum == 0 {
 			newNo, _ := h.charRepo.CreatePet(player.Char.ID, cleanName, 50, 5)
@@ -1134,7 +1140,7 @@ func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Pack
 	ack.WriteUint32(pupID)
 	_ = client.SendPacket(ack)
 
-	if errCode == 0 {
+	if errCode == petErrSuccess {
 		if pet != nil {
 			pet.mu.Lock()
 			pet.Name = cleanName
@@ -1203,7 +1209,7 @@ func (h *Handler) handlePetSetNameCancelReq(client *network.Client, pkt *protoco
 		pupID = uint32(player.ActivePet.PetType)
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_PET_SET_NAME_CANCEL_ACK)
-	ack.WriteUint16(0)
+	ack.WriteUint16(0x34D0) // Fiesta.bin.asm 0x004b3eac: CMP AX, 0x34D0 = éxito
 	ack.WriteUint32(pupID)
 	_ = client.SendPacket(ack)
 }

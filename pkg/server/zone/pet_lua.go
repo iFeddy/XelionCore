@@ -376,8 +376,8 @@ func (m *ZoneMap) ApplyPetFactorCondition(pet *ZonePet, condType uint32) {
 	pet.mu.Unlock()
 }
 
-// broadcastPetStop emite PROTO_NC_ACT_SOMEONESTOP_CMD (0x2012) al AOI de la mascota.
-func (m *ZoneMap) broadcastPetStop(petHandle uint16, x, y int32, dir uint8) {
+// broadcastPetStop emite PROTO_NC_ACT_SOMEONESTOP_CMD (0x2012, 10B exactos: handle + X + Y) al AOI de la mascota.
+func (m *ZoneMap) broadcastPetStop(petHandle uint16, x, y int32, _ uint8) {
 	if m == nil || petHandle == 0 {
 		return
 	}
@@ -385,7 +385,6 @@ func (m *ZoneMap) broadcastPetStop(petHandle uint16, x, y int32, dir uint8) {
 	pw.WriteUint16(petHandle)
 	pw.WriteInt32(x)
 	pw.WriteInt32(y)
-	pw.WriteByte(dir)
 	if m.grid != nil {
 		m.grid.BroadcastAOI(pw, int(x), int(y), 0)
 	} else {

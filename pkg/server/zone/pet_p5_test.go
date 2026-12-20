@@ -48,8 +48,8 @@ func TestP5_MovementAnimationsOwnerCallAndPupFactors(t *testing.T) {
 	if px != 1200 || py != 1025 || pet.IsMoving {
 		t.Fatalf("expected pet arrived at (1200, 1025) stopped, got (%d,%d) moving=%v", px, py, pet.IsMoving)
 	}
-	if stops := connA.findByOpcode(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD); len(stops) == 0 {
-		t.Fatalf("expected PROTO_NC_ACT_SOMEONESTOP_CMD on arrival")
+	if stops := connA.findByOpcode(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD); len(stops) == 0 || len(stops[0].Payload) != 10 {
+		t.Fatalf("expected PROTO_NC_ACT_SOMEONESTOP_CMD (10B) on arrival, got %+v", stops)
 	}
 
 	// 2. Animación (0x207C, 6B), Efecto (0x207B, 6B), Sonido (0x207A, 34B) y Burbuja de Chat (0x2079, 39B)
