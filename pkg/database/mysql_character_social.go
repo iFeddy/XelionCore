@@ -212,22 +212,23 @@ func (r *MySQLCharacterRepository) DelAllMasterPupils(charNo int) error {
 	return nil
 }
 
-// GetPetInfo consulta los datos de la mascota invocando usp_Pet_getInfo.
-func (r *MySQLCharacterRepository) GetPetInfo(ownerNo int) (*PetData, error) {
-	rows, err := r.db.Query("CALL usp_Pet_getInfo(?, @out_nRet)", ownerNo)
+// GetPetInfo consulta los datos de la mascota invocando usp_Pet_getInfo por nPetNo.
+func (r *MySQLCharacterRepository) GetPetInfo(petNo int) (*PetData, error) {
+	rows, err := r.db.Query("CALL usp_Pet_getInfo(?, @out_nRet)", petNo)
 	if err != nil {
-		return nil, fmt.Errorf("error calling usp_Pet_getInfo(%d): %w", ownerNo, err)
+		return nil, fmt.Errorf("error calling usp_Pet_getInfo(%d): %w", petNo, err)
 	}
 	defer rows.Close()
 
 	if rows.Next() {
-		p := &PetData{OwnerNo: ownerNo}
+		p := &PetData{PetNo: petNo}
 		var sName string
 		var mind, stress byte
 		if err := rows.Scan(&p.OwnerNo, &sName, &mind, &stress); err == nil {
 			p.PetName = sName
 			p.Mind = mind
 			p.Stress = stress
+			p.Tendency = mind
 			return p, nil
 		}
 	}
@@ -244,10 +245,10 @@ func (r *MySQLCharacterRepository) SetPetName(petNo int, ownerNo int, name strin
 	return nil
 }
 
-// SetPetTendency actualiza el temperamento de la mascota invocando usp_Pet_setTendency.
-func (r *MySQLCharacterRepository) SetPetTendency(petNo int, tendency byte) error {
+// SetPetTendency actualiza el temperamento (nPetMind, nPetStress) de la mascota invocando usp_Pet_setTendency.
+func (r *MySQLCharacterRepository) SetPetTendency(petNo int, mind, stress byte) error {
 	var ret int
-	err := r.db.QueryRow("CALL usp_Pet_setTendency(?, ?, 0, @out_nRet)", petNo, tendency).Scan(&ret)
+	err := r.db.QueryRow("CALL usp_Pet_setTendency(?, ?, ?, @out_nRet)", petNo, mind, stress).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling usp_Pet_setTendency: %w", err)
 	}

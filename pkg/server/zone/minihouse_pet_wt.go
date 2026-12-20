@@ -1175,7 +1175,7 @@ func (h *Handler) FeedActivePet(player *ZonePlayer, mindDelta, stressDelta int) 
 		player.ActivePet.Tendency++
 	}
 	if h.charRepo != nil && player.ActivePet.PetID > 0 {
-		_ = h.charRepo.SetPetTendency(player.ActivePet.PetID, byte(player.ActivePet.Tendency))
+		_ = h.charRepo.SetPetTendency(player.ActivePet.PetID, byte(player.ActivePet.Mind), byte(player.ActivePet.Stress))
 	}
 	if h.gameLogDispatcher != nil && player.Char != nil {
 		h.gameLogDispatcher.EnqueueTypeG(3, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, player.ActivePet.PetID, int64(player.ActivePet.Handle), newMind, newStress, 0)
@@ -1278,7 +1278,7 @@ func (m *ZoneMap) bridgePetSaveTendency(petHandle uint32) bool {
 		return false
 	}
 	if m.handler != nil && m.handler.charRepo != nil && p.ActivePet.PetID > 0 {
-		_ = m.handler.charRepo.SetPetTendency(p.ActivePet.PetID, byte(p.ActivePet.Tendency))
+		_ = m.handler.charRepo.SetPetTendency(p.ActivePet.PetID, byte(p.ActivePet.Mind), byte(p.ActivePet.Stress))
 	}
 	return true
 }

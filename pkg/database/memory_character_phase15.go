@@ -103,14 +103,18 @@ func (r *MemoryCharacterRepository) DelMiniHouseGate(charNo, itemID int) error {
 func (r *MemoryCharacterRepository) CreatePet(ownerNo int, name string, mind, stress byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.nextPetNo <= 0 {
+		r.nextPetNo = 1
+	}
 	petNo := r.nextPetNo
 	r.nextPetNo++
 	r.pets[petNo] = &PetData{
-		PetNo:   petNo,
-		OwnerNo: ownerNo,
-		PetName: name,
-		Mind:    mind,
-		Stress:  stress,
+		PetNo:    petNo,
+		OwnerNo:  ownerNo,
+		PetName:  name,
+		Mind:     mind,
+		Stress:   stress,
+		Tendency: mind,
 	}
 	return petNo, nil
 }
@@ -118,7 +122,11 @@ func (r *MemoryCharacterRepository) CreatePet(ownerNo int, name string, mind, st
 func (r *MemoryCharacterRepository) DeletePet(ownerNo, petNo int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.pets, petNo)
+	if p, ok := r.pets[petNo]; ok {
+		if ownerNo == 0 || p.OwnerNo == ownerNo {
+			delete(r.pets, petNo)
+		}
+	}
 	return nil
 }
 

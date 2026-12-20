@@ -65,6 +65,7 @@ type DataStore struct {
 	GTCatalog          *GTCatalog
 	MiniHouseCatalog   *MiniHouseCatalog
 	PetCatalog         *PetCatalog
+	PupCatalog         *PupCatalog
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog

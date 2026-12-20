@@ -795,9 +795,9 @@ type WorldSocialRepository interface {
 	DelMaster(charNo int) error
 	DelPupils(charNo int) error
 	DelAllMasterPupils(charNo int) error
-	GetPetInfo(ownerNo int) (*PetData, error)
+	GetPetInfo(petNo int) (*PetData, error)
 	SetPetName(petNo int, ownerNo int, name string) error
-	SetPetTendency(petNo int, tendency byte) error
+	SetPetTendency(petNo int, mind, stress byte) error
 	GetMiniHouseURL(charNo int) (string, error)
 	SetMiniHouseURL(charNo int, url string) error
 	GetMiniHouseVisitors(charNo int) (int, error)
@@ -3236,14 +3236,12 @@ func (r *MemoryCharacterRepository) DelAllMasterPupils(charNo int) error {
 	return nil
 }
 
-func (r *MemoryCharacterRepository) GetPetInfo(ownerNo int) (*PetData, error) {
+func (r *MemoryCharacterRepository) GetPetInfo(petNo int) (*PetData, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	for _, p := range r.pets {
-		if p.OwnerNo == ownerNo {
-			cp := *p
-			return &cp, nil
-		}
+	if p, ok := r.pets[petNo]; ok {
+		cp := *p
+		return &cp, nil
 	}
 	return nil, nil
 }
@@ -3252,11 +3250,7 @@ func (r *MemoryCharacterRepository) SetPetName(petNo int, ownerNo int, name stri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if p, ok := r.pets[petNo]; ok {
-		p.PetName = name
-		return nil
-	}
-	for _, p := range r.pets {
-		if p.OwnerNo == ownerNo {
+		if ownerNo == 0 || p.OwnerNo == ownerNo {
 			p.PetName = name
 			return nil
 		}
@@ -3264,11 +3258,13 @@ func (r *MemoryCharacterRepository) SetPetName(petNo int, ownerNo int, name stri
 	return nil
 }
 
-func (r *MemoryCharacterRepository) SetPetTendency(petNo int, tendency byte) error {
+func (r *MemoryCharacterRepository) SetPetTendency(petNo int, mind, stress byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if p, ok := r.pets[petNo]; ok {
-		p.Tendency = tendency
+		p.Mind = mind
+		p.Stress = stress
+		p.Tendency = mind
 	}
 	return nil
 }

@@ -837,9 +837,10 @@ func (ds *DataStore) BuildPhase15Catalogs(dataDir string) {
 	ds.GTCatalog = BuildGTCatalog(ds, dataDir)
 	ds.MiniHouseCatalog = BuildMiniHouseCatalog(ds, dataDir)
 	ds.PetCatalog = BuildPetCatalog(ds, dataDir)
+	ds.PupCatalog = BuildPupCatalog(ds, dataDir)
 	ds.WeaponTitleCatalog = BuildWeaponTitleCatalog(ds, dataDir)
 	ds.CasinoCatalog = BuildCasinoCatalog(ds, dataDir)
-	log.Printf("[Zone][Data] Phase 15 Catalogs loaded: %d quests, %d dialogs, %d scripts, %d KQs, %d MiniHouses, %d WeaponTitles.",
+	log.Printf("[Zone][Data] Phase 15 Catalogs loaded: %d quests, %d dialogs, %d scripts, %d KQs, %d MiniHouses, %d Pups, %d WeaponTitles.",
 		len(ds.QuestCatalog.ByID), len(ds.QuestCatalog.Dialogs), len(ds.QuestCatalog.Scripts),
-		len(ds.KQCatalog.ByID), len(ds.MiniHouseCatalog.ByItemID), len(ds.WeaponTitleCatalog.Rows))
+		len(ds.KQCatalog.ByID), len(ds.MiniHouseCatalog.ByItemID), len(ds.PupCatalog.MainByID), len(ds.WeaponTitleCatalog.Rows))
 }
