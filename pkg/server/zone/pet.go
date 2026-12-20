@@ -603,3 +603,40 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 			player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(pet.Handle), int(mind), int(stress), 0)
 	}
 }
+
+// NotifyPetMasterCalled activa MasterCalling cuando el dueño pronuncia el nombre de su mascota en el chat normal.
+func (h *Handler) NotifyPetMasterCalled(player *ZonePlayer, chatText string) {
+	if player == nil || player.Pet == nil || chatText == "" {
+		return
+	}
+	pet := player.Pet
+	pet.mu.RLock()
+	petName := strings.TrimSpace(pet.Name)
+	pet.mu.RUnlock()
+	if petName == "" {
+		return
+	}
+	if strings.Contains(strings.ToLower(chatText), strings.ToLower(petName)) {
+		pet.mu.Lock()
+		pet.MasterCalling = true
+		pet.mu.Unlock()
+		if player.CurrentMap != nil {
+			player.CurrentMap.ApplyPetFactorCondition(pet, PupFactorCondMasterCall)
+			player.CurrentMap.ApplyPetFactorCondition(pet, PupFactorCondStressDecCall)
+		}
+	}
+}
+
+// NotifyPetMasterEmoticon responde a un gesto/emoción del dueño llamando la atención de su mascota.
+func (h *Handler) NotifyPetMasterEmoticon(player *ZonePlayer) {
+	if player == nil || player.Pet == nil {
+		return
+	}
+	pet := player.Pet
+	pet.mu.Lock()
+	pet.MasterCalling = true
+	pet.mu.Unlock()
+	if player.CurrentMap != nil {
+		player.CurrentMap.ApplyPetFactorCondition(pet, PupFactorCondStressDecRest)
+	}
+}

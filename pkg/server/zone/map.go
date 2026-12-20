@@ -428,6 +428,7 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 		KQHandle:     kqInvalidHandle,
 		KQID:         kqInvalidID,
 	}
+	zm.worldBridge = &ZoneWorldBridge{zMap: zm}
 	zm.gameLoop = NewMapGameLoop(zm)
 	zm.gameLoop.Start()
 	return zm

@@ -1437,6 +1437,7 @@ func (h *Handler) handleEmoticon(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	player.CurrentMap.EmoticonPlayer(player, emoticonID)
+	h.NotifyPetMasterEmoticon(player)
 }
 
 // handleEmoticonStop maneja 0x2022 (PROTO_NC_ACT_EMOTICONSTOP_CMD -> sp_NC_ACT_EMOTICONSTOP_CMD en Zone.pdb).
@@ -1503,6 +1504,9 @@ func (h *Handler) handleChatNormal(client *network.Client, pkt *protocol.Packet)
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" && itemLinkCount == 0 {
 		return
+	}
+	if trimmed != "" {
+		h.NotifyPetMasterCalled(player, trimmed)
 	}
 
 	//Arreglo de Chat & cuando no sos GM
