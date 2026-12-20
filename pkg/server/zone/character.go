@@ -455,6 +455,8 @@ type ZonePlayer struct {
 	PendingMenuCallbacks     []string
 	PendingGateWarpArg       string
 	ActivePet                *ActivePetState
+	Pet                      *ZonePet
+	PetLinkTransfer          bool // true durante portal/LINK_RESUMMON para conservar DuringPetSummon=1 en RemovePlayer
 	InsideMiniHouseOwner     int
 	MiniHouseOpen            bool
 	MiniHouseTitle           string

@@ -28,6 +28,7 @@ const (
 	GridEntityTent   GridEntityType = 4
 	GridEntityMover  GridEntityType = 5
 	GridEntityMob    GridEntityType = 6
+	GridEntityPet    GridEntityType = 7
 )
 
 // GridEntity es la interfaz de abstracción para todas las entidades físicas en el mapa.

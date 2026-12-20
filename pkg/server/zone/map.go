@@ -354,9 +354,11 @@ type ZoneMap struct {
 	nextObjID          uint16
 	nextDropHandle     uint16
 	nextMoverHandle    uint16
+	nextPetHandle      uint16
 	players            map[uint16]*ZonePlayer
 	npcs               map[uint16]*ZoneNPC
 	mobs               map[uint16]*ZoneMonster
+	pets               map[uint16]*ZonePet
 	activeMovers       map[uint16]*ZoneMoverBrief
 	monstersSnapshot   []*ZoneMonster
 	monstersDirty      bool
@@ -414,10 +416,12 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 		ShortName:      mapID,
 		nextObjID:      1,
 		nextDropHandle: DropItemHandleMin,
+		nextPetHandle:  PetHandleMin,
 		players:        make(map[uint16]*ZonePlayer),
-		npcs:         make(map[uint16]*ZoneNPC),
-		mobs:         make(map[uint16]*ZoneMonster),
-		droppedItems: make(map[uint16]*ZoneDroppedItem),
+		npcs:           make(map[uint16]*ZoneNPC),
+		mobs:           make(map[uint16]*ZoneMonster),
+		pets:           make(map[uint16]*ZonePet),
+		droppedItems:   make(map[uint16]*ZoneDroppedItem),
 		tents:        make(map[uint16]uint16),
 		grid:         NewSpatialGrid(DefaultCellSize),
 		KQHandle:     kqInvalidHandle,
@@ -863,11 +867,12 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 3. Enviar NPCs, Gates y Monstruos vivos del mapa en AOI
+	// 3. Enviar NPCs, Gates, Monstruos vivos y Mascotas activas del mapa en AOI
 	m.SendNPCs(p)
 	if len(mobsInAOI) > 0 {
 		m.SendMobs(p, mobsInAOI)
 	}
+	m.SendPets(p)
 
 	// 4. Enviar ítems en AOI al jugador (lotes de máx 28 según bixi_Exchange 0x004401A0)
 	for i := 0; i < len(itemsInAOI); i += BriefInfoMaxBatch {
@@ -1279,6 +1284,9 @@ func (m *ZoneMap) FindGateNear(x, y int, maxDist float64) (*ZoneNPC, bool) {
 
 // RemovePlayer removes a player from the map and informs surrounding AOI.
 func (m *ZoneMap) RemovePlayer(p *ZonePlayer) {
+	// Limpiar mascota activa del jugador antes de abandonar el mapa (preservar DuringPetSummon si es LINK_RESUMMON).
+	m.CleanupPlayerPetOnLeave(p, p != nil && p.PetLinkTransfer)
+
 	m.mu.Lock()
 	delete(m.players, p.MapObjectID)
 	delete(m.tents, p.MapObjectID)
@@ -1357,6 +1365,7 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 		// y no se borra por movimiento AOI (evitando que desaparezcan íconos del minimapa).
 		enteredEnts := m.grid.GetEntitiesInCells(entered)
 		var enteredMobs []*ZoneMonster
+		var enteredPets []*ZonePet
 		for _, e := range enteredEnts {
 			if e.GetHandle() == p.MapObjectID {
 				continue
@@ -1376,6 +1385,8 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				}
 			} else if mob, ok := e.(*ZoneMonster); ok && !mob.IsDead {
 				enteredMobs = append(enteredMobs, mob)
+			} else if pet, ok := e.(*ZonePet); ok && p.Client != nil {
+				enteredPets = append(enteredPets, pet)
 			} else if di, ok := e.(*ZoneDroppedItem); ok && p.Client != nil {
 				pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
 				di.WriteDropEntryForViewer(pw, p, time.Now())
@@ -1384,6 +1395,9 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 		}
 		if len(enteredMobs) > 0 {
 			m.SendMobs(p, enteredMobs)
+		}
+		if len(enteredPets) > 0 {
+			m.SendPetList(p, enteredPets)
 		}
 
 		// B. Entidades que salieron del rango de visión (excluir *ZoneNPC para mantenerlos en minimapa)
