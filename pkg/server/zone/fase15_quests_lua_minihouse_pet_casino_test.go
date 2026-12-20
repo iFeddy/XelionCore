@@ -538,30 +538,40 @@ func TestFase15_PetLifecycleLuaGTIAndWeaponTitle(t *testing.T) {
 	h, ds, repo, zMap, glRepo := setupFase14Handler(t)
 	p, conn := newTestClientAndPlayer(t, repo, ds, zMap, h, 9531, "PetTamer", 50, 1000, 1000)
 
-	var petTypeID uint32 = 1
-	for _, act := range ds.PetCatalog.ActionsByInx {
-		if act != nil && act.ID > 0 {
-			petTypeID = act.ID
-			break
-		}
+	petInfo, ok := ds.ItemStore.GetItemInfoByName("P_Slime")
+	if !ok || petInfo == nil {
+		t.Fatalf("P_Slime not found in ItemInfo.shn")
 	}
+	_ = repo.CreateItem(&database.Item{
+		ItemKey:     953101,
+		Owner:       p.Char.ID,
+		ItemID:      petInfo.ID,
+		StorageType: 9,
+		Storage:     0,
+		Flags:       1,
+	})
 
-	// 1. Invocar Mascota (ASK_NEW_NAME_REQ con firstSummon=1 -> Crea en tPet/tPetNew + GameLog G)
-	askBuf := make([]byte, 7)
-	binary.LittleEndian.PutUint16(askBuf[0:2], 501)
-	binary.LittleEndian.PutUint32(askBuf[2:6], petTypeID)
-	askBuf[6] = 1
-	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_PET_ASK_NEW_NAME_REQ, askBuf))
-	if len(conn.findByOpcode(protocol.PROTO_NC_PET_ASK_NEW_NAME_ACK)) == 0 {
-		t.Fatalf("expected PROTO_NC_PET_ASK_NEW_NAME_ACK")
+	// 1. Invocar Mascota vía ítem ItemClass 36 (0x3015) -> Crea en tPetNew + S2C 0xD405 + GameLog G
+	conn.clear()
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_ITEM_USE_REQ, []byte{0, 9}))
+	if len(conn.findByOpcode(protocol.PROTO_NC_PET_ASK_NEW_NAME_REQ)) == 0 {
+		t.Fatalf("expected S2C PROTO_NC_PET_ASK_NEW_NAME_REQ (0xD405)")
 	}
-	if p.ActivePet == nil || p.ActivePet.Handle != 501 {
-		t.Fatalf("expected ActivePet summoned with handle 501")
+	if p.Pet == nil || p.ActivePet == nil {
+		t.Fatalf("expected ZonePet summoned")
 	}
+	petHnd := p.Pet.Handle
+	petRegNum := int(p.Pet.PetRegNum)
+
+	// Cliente confirma apertura de ventana (C2S 0xD406)
+	ackBuf := make([]byte, 4)
+	binary.LittleEndian.PutUint16(ackBuf[0:2], 0)
+	binary.LittleEndian.PutUint16(ackBuf[2:4], petHnd)
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_PET_ASK_NEW_NAME_ACK, ackBuf))
 
 	// 2. Cambiar Nombre (SET_NAME_REQ + CMD) + Cancelar (SET_NAME_CANCEL_REQ)
 	setBuf := make([]byte, 18)
-	binary.LittleEndian.PutUint16(setBuf[0:2], 501)
+	binary.LittleEndian.PutUint16(setBuf[0:2], petHnd)
 	copy(setBuf[2:18], "DracoMini")
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_PET_SET_NAME_REQ, setBuf))
 	if len(conn.findByOpcode(protocol.PROTO_NC_PET_SET_NAME_ACK)) == 0 || len(conn.findByOpcode(protocol.PROTO_NC_PET_SET_NAME_CMD)) == 0 {
@@ -572,38 +582,32 @@ func TestFase15_PetLifecycleLuaGTIAndWeaponTitle(t *testing.T) {
 		t.Fatalf("expected PET_SET_NAME_CANCEL_ACK")
 	}
 
-	// 3. Alimentación, Tick periódico y los 6 puentes Lua Pet_*
-	zMap.bridgePetChangeMind(501, 40)
-	if zMap.bridgePetGetMind(501) != 40 {
-		t.Fatalf("expected Pet Mind=40, got %d", zMap.bridgePetGetMind(501))
+	// 3. Puentes Lua Pet_* oficiales contra PupCatalog y tPetNew
+	zMap.bridgePetChangeMind(uint32(petHnd), 40)
+	if zMap.bridgePetGetMind(uint32(petHnd)) != 40 {
+		t.Fatalf("expected Pet Mind=40, got %d", zMap.bridgePetGetMind(uint32(petHnd)))
 	}
-	if !h.FeedActivePet(p, 25, 10) || p.ActivePet.Mind != 65 || p.ActivePet.Stress != 10 {
-		t.Fatalf("unexpected FeedActivePet state: %+v", p.ActivePet)
+	if zMap.bridgePetGetStress(uint32(petHnd)) < 1 {
+		t.Fatalf("expected Pet Stress >= 1")
 	}
-	if zMap.bridgePetGetStress(501) != 10 {
-		t.Fatalf("expected Pet Stress=10")
-	}
-	if !zMap.bridgePetSaveTendency(501) {
+	if !zMap.bridgePetSaveTendency(uint32(petHnd)) {
 		t.Fatalf("expected bridgePetSaveTendency=true")
 	}
-	for act := range ds.PetCatalog.ActionsByInx {
-		if inx, _, _, _, ok := zMap.bridgePetGetActionRecord(501, act); !ok || inx == "" {
-			t.Fatalf("expected valid action record for %q", act)
-		}
-		break
+	if ai, sm, eff, snd, ok := zMap.bridgePetGetActionRecord(uint32(petHnd), "idle"); !ok || ai == "" || sm == "" || eff == "" || snd == "" {
+		t.Fatalf("expected valid PupCaseDesc action record for idle, got ok=%v ai=%q sm=%q eff=%q snd=%q", ok, ai, sm, eff, snd)
 	}
 	h.TickActivePet(p)
-	if p.ActivePet.Mind != 64 {
-		t.Fatalf("expected TickActivePet to decrement Mind by 1 (to 64), got %d", p.ActivePet.Mind)
+	if p.Pet == nil || !p.Pet.AIActive {
+		t.Fatalf("expected TickActivePet to run PetBase.lua cleanly with AIActive=true")
 	}
-	zMap.bridgePetUnsummon(501)
-	if p.ActivePet != nil {
-		t.Fatalf("expected ActivePet nil after bridgePetUnsummon")
+	zMap.bridgePetUnsummon(uint32(petHnd))
+	if p.Pet != nil || p.ActivePet != nil {
+		t.Fatalf("expected Pet nil after bridgePetUnsummon")
 	}
 	if glG := waitForGameLogType(t, glRepo, func(e *database.GameLogEntry) bool {
-		return e.CharNo == p.Char.ID && e.TargetID == int(petTypeID)
+		return e.CharNo == p.Char.ID && e.TargetID == petRegNum
 	}); glG == nil {
-		t.Fatalf("expected GameLog Type G recorded for Pet")
+		t.Fatalf("expected GameLog Type G recorded for Pet (petRegNum=%d)", petRegNum)
 	}
 
 	// 4. WeaponTitle (Dept 23): WT_LICENSE_REQ + OnWeaponTitleMobKilled

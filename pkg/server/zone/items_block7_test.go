@@ -150,8 +150,8 @@ func TestBlock7_AmountPoolSubclassesCooldownsAndMinimon(t *testing.T) {
 		req.WriteByte(9)
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 
-		if player.ActivePet == nil || player.ActivePet.PetID != int(petInfo.ID) {
-			t.Fatalf("UseItemPet expected ActivePet.PetID=%d, got %+v", petInfo.ID, player.ActivePet)
+		if player.Pet == nil || player.Pet.ItemID != petInfo.ID || player.Pet.PupID != 1 || player.ActivePet == nil || player.ActivePet.PetID == 0 {
+			t.Fatalf("UseItemPet expected summoned P_Slime (ItemID=%d, PupID=1), got Pet=%+v ActivePet=%+v", petInfo.ID, player.Pet, player.ActivePet)
 		}
 		if h.findItemAt(player.Char.ID, 9, 5) == nil {
 			t.Errorf("UseItemPet should NOT delete the pet item")
