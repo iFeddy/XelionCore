@@ -42,9 +42,11 @@ type Handler struct {
 	gameLogDispatcher *database.GameLogDispatcher
 	s2s               *S2SCoordinator
 	kqRuntime         *ZoneKQRuntime
-	repurchaseMu      sync.RWMutex
-	repurchaseCache   map[int][]*RepurchaseEntry
-	guildStorageMu    sync.Mutex // serializa retiros concurrentes de GuildStorage / AcademyStorage
+	repurchaseMu       sync.RWMutex
+	repurchaseCache    map[int][]*RepurchaseEntry
+	guildStorageMu     sync.Mutex // serializa retiros concurrentes de GuildStorage / AcademyStorage
+	petResummonMu      sync.Mutex
+	pendingPetResummon map[uint32]*PetLinkResummonState
 }
 
 // SetGameLogDispatcher configura el despachador de logs de auditoría para ZoneService.
@@ -1248,6 +1250,9 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 
 	// Add player to map and broadcast spawn
 	player.CurrentMap.AddPlayer(player)
+
+	// Re-invocar mascota automáticamente si venía de un portal/LINK_RESUMMON (0x4033 / 0xD412)
+	h.TryPetLinkResummonOnMapLogin(player)
 
 	// Fiesta.bin.asm 0x004a4420: enviar PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0849, 37B)
 	// para inicializar dat_a80918 (struct tm del servidor, usado por tooltips de ítems temporales).
@@ -2604,6 +2609,7 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 			_ = player.Client.SendPacket(linkOther)
 
 			oldMap := player.CurrentMap
+			h.PreparePetLinkResummon(player)
 			if oldMap != nil {
 				oldMap.RemovePlayer(player)
 			}
@@ -2615,6 +2621,7 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 	// Mismo nodo de zona: so_LinkTo envía PROTO_NC_MAP_LINKSAME_CMD (0x1809, sizeof=10, wire=12) + actualización local
 	oldMap := player.CurrentMap
 	prevX, prevY := player.Char.XPos, player.Char.YPos
+	h.PreparePetLinkResummon(player)
 	if oldMap != nil {
 		oldMap.RemovePlayer(player)
 	}

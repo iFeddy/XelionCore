@@ -38,8 +38,10 @@ type Handler struct {
 	mu                sync.Mutex
 	prisonMu          sync.Mutex
 	activePrisons     map[string]*PrisonSentence
-	attendOnce        sync.Once
-	attendMgr         *attendanceManager
+	attendOnce         sync.Once
+	attendMgr          *attendanceManager
+	petResummonMu      sync.Mutex
+	pendingPetResummon map[uint32]*PetLinkResummonState
 }
 
 // PrisonSentence modela una condena activa en CPrisonServer (WorldManager.exe 0x00458360).
