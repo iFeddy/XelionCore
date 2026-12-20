@@ -731,8 +731,12 @@ func (h *Handler) completeQuestWithRewards(player *ZonePlayer, qDef *QuestDef, s
 		}
 	}
 	// Entregar EXP, Dinero e Ítems
-	if qDef.ExpEnabled && qDef.RewardExp > 0 {
-		player.Char.TCharacterState.Exp += int64(qDef.RewardExp)
+	if qDef.ExpEnabled && qDef.RewardExp > 0 && !player.ChargedBonuses.ExpHold {
+		expGain := int64(qDef.RewardExp)
+		if player.ChargedBonuses.QuestExpRatePct > 0 {
+			expGain = (expGain * int64(100+player.ChargedBonuses.QuestExpRatePct)) / 100
+		}
+		player.Char.TCharacterState.Exp += expGain
 	}
 	if qDef.MoneyEnabled && qDef.RewardMoney > 0 {
 		player.Char.TCharacterState.Money += int64(qDef.RewardMoney)

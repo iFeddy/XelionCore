@@ -291,6 +291,9 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 		if err := ValidateActiveSkillParity(ds); err != nil {
 			return nil, err
 		}
+		if err := ValidateItemInfoParity(ds); err != nil {
+			return nil, err
+		}
 		log.Printf("[Zone][Data] Loaded ActiveSkill.shn (%d skills).", ds.ActiveSkillSHN.RecordCount)
 		ds.ActiveSkillMap = make(map[uint16]bool, len(ds.ActiveSkillSHN.Rows))
 		for i := range ds.ActiveSkillSHN.Rows {
@@ -390,6 +393,27 @@ func ValidateActiveSkillParity(ds *DataStore) error {
 	if len(ds.ActiveSkillSHN.Rows) != len(srvSHN.Rows) {
 		return fmt.Errorf("desfase de filas entre ActiveSkill.shn (%d) y ActiveSkillInfoServer.shn (%d): abortando arranque de zona",
 			len(ds.ActiveSkillSHN.Rows), len(srvSHN.Rows))
+	}
+	return nil
+}
+
+// ValidateItemInfoParity exige paridad exacta de filas entre ItemInfo.shn e ItemInfoServer.shn.
+// Si difieren en cantidad de filas, retorna error para abortar el arranque de ZoneService.
+func ValidateItemInfoParity(ds *DataStore) error {
+	if ds == nil {
+		return nil
+	}
+	itemSHN := ds.GetSHN("ItemInfo")
+	if itemSHN == nil {
+		return nil
+	}
+	srvSHN := ds.GetSHN("ItemInfoServer")
+	if srvSHN == nil {
+		return fmt.Errorf("ItemInfoServer.shn no cargado (ItemInfo.shn tiene %d filas)", len(itemSHN.Rows))
+	}
+	if len(itemSHN.Rows) != len(srvSHN.Rows) {
+		return fmt.Errorf("desfase de filas entre ItemInfo.shn (%d) e ItemInfoServer.shn (%d): abortando arranque de zona",
+			len(itemSHN.Rows), len(srvSHN.Rows))
 	}
 	return nil
 }

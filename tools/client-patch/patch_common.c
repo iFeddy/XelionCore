@@ -3,7 +3,33 @@
 #include <stdarg.h>
 #include <string.h>
 
+static int g_logChecked = 0;
+static int g_logEnabled = 0;
+
+static int IsLoggingEnabled(void) {
+    if (!g_logChecked) {
+        g_logChecked = 1;
+        char path[MAX_PATH];
+        DWORD len = GetModuleFileNameA(NULL, path, MAX_PATH);
+        if (len > 0 && len < MAX_PATH) {
+            char* slash = strrchr(path, '\\');
+            if (!slash) slash = strrchr(path, '/');
+            if (slash) slash[1] = '\0';
+            else path[0] = '\0';
+            if (strlen(path) + 20 < MAX_PATH) {
+                strcat(path, "rescore\\debug.flag");
+                DWORD attrs = GetFileAttributesA(path);
+                if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+                    g_logEnabled = 1;
+                }
+            }
+        }
+    }
+    return g_logEnabled;
+}
+
 void XelionLog(const char* fmt, ...) {
+    if (!IsLoggingEnabled()) return;
     FILE* f = fopen("xelion_patch.log", "a");
     if (!f) return;
     va_list ap;

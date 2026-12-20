@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/field"
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -581,54 +582,72 @@ func (h *Handler) handleCharRebirthRejectCmd(client *network.Client, pkt *protoc
 	// Rechazo silencioso de resurrección de clérigo
 }
 
-// handleItemReviveItemUseCmd implementa PROTO_NC_ITEM_REVIVEITEMUSE_CMD (0x3039).
+// handleItemReviveItemUseCmd implementa sp_NC_ITEM_REVIVEITEMUSE_CMD (0x3039, VA 0x00417580) y sp_ReviveNow (VA 0x0057D290).
 func (h *Handler) handleItemReviveItemUseCmd(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
 		return
 	}
 
-	sendFail := func(errCode uint16) {
-		failCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD)
+	sendReviveFail := func(op uint16, errCode uint16) {
+		failCmd := protocol.NewPacketWriter(op)
 		failCmd.WriteUint16(errCode)
 		_ = client.SendPacket(failCmd)
 	}
 
-	// Verificado en Zone.exe sp_NC_ITEM_REVIVEITEMUSE_CMD (0x00417580):
-	// debe estar muerto (State == 3 -> 0x0701 si vivo); si existe itemStore/charRepo requiere ítem de resurrección en Box 9 (0x071E).
 	if player.State != 3 {
-		sendFail(0x0701)
+		sendReviveFail(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD, 0x0701)
 		return
 	}
 
 	if h.itemStore != nil && h.charRepo != nil {
+		// 0x00417619..0x00417669: buscar ítem especial LifeDust (o fallback si no está en SHN) -> 0x482B con 0x071F / 0x071E
+		reviveID, hasRevID := h.getSpecialItemID("LifeDust")
+		if !hasRevID {
+			sendReviveFail(protocol.PROTO_NC_SKILL_REPLYREVIVEFAIL_CMD, 0x071F)
+			return
+		}
 		items, _ := h.charRepo.GetCharacterItems(player.Char.ID)
 		var reviveItem *database.Item
 		for _, it := range items {
-			if it == nil || it.StorageType != 9 {
-				continue
-			}
-			if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
-				low := strings.ToLower(info.InxName)
-				if strings.Contains(low, "revive") || strings.Contains(low, "resurrect") || strings.Contains(low, "rebirth") {
-					reviveItem = it
-					break
-				}
+			if it != nil && it.StorageType == 9 && it.ItemID == reviveID && it.Flags > 0 {
+				reviveItem = it
+				break
 			}
 		}
 		if reviveItem == nil || !h.consumeItemUnits(player, reviveItem, 1) {
-			sendFail(0x071E)
+			sendReviveFail(protocol.PROTO_NC_SKILL_REPLYREVIVEFAIL_CMD, 0x071E)
 			return
 		}
 	}
 
+	// sp_ReviveNow(1000) (0x0057D335..0x0057D4A4):
+	// restaura 100% HP/SP, emite 0x481E (unicast), 0x481F (broadcast) y aplica AbState 0x123.
 	player.State = 1
 	player.Char.CurHP = player.MaxHP
 	if player.Char.CurHP <= 0 {
 		player.Char.CurHP = 100
 	}
-	hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
-	hpCmd.WriteUint32(uint32(player.Char.CurHP))
-	hpCmd.WriteUint16(player.NextHPChangeOrder()) // hpchangeorder
-	_ = client.SendPacket(hpCmd)
+	player.Char.CurSP = player.MaxSP
+
+	revCmd := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_REVIVE_CMD)
+	revCmd.WriteUint32(uint32(player.Char.CurHP))
+	revCmd.WriteUint32(uint32(player.Char.CurSP))
+	revCmd.WriteUint32(0) // LP
+	_ = client.SendPacket(revCmd)
+
+	if player.CurrentMap != nil {
+		someRev := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SOMEONEREVIVE_CMD)
+		someRev.WriteUint16(player.MapObjectID)
+		someRev.WriteUint32(uint32(player.Char.CurHP))
+		someRev.WriteUint32(uint32(player.Char.CurSP))
+		someRev.WriteUint32(0) // LP
+		player.CurrentMap.Broadcast(someRev, 0)
+	}
+	player.AddAbState(&ActiveAbState{
+		ID:        0x123,
+		Level:     1,
+		Duration:  5 * time.Second,
+		ExpiresAt: time.Now().Add(5 * time.Second),
+	})
 }

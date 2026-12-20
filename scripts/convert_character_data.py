@@ -35,7 +35,7 @@ def parse_default_character_data(filepath):
         classes[str(cid)] = {
             "class_id": cid,
             "class_name": cname,
-            "start_map": "RouN",
+            "start_map": "Rou",
             "start_x": 0,
             "start_y": 0,
             "hp": 0,

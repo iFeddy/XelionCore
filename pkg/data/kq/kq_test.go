@@ -131,7 +131,7 @@ func TestLoadAll7SHNs_RowByRowBinaryParity(t *testing.T) {
 		err := v.UnmarshalBinary(b)
 		return v, err
 	})
-	assertSHNBinaryParity(t, filepath.Join(dir, "KingdomQuestRew.shn"), 64, SizeOfKingdomQuestRew, store.Rewards, func(b []byte) (KINGDOM_QUEST_REW, error) {
+	assertSHNBinaryParity(t, filepath.Join(dir, "KingdomQuestRew.shn"), 93, SizeOfKingdomQuestRew, store.Rewards, func(b []byte) (KINGDOM_QUEST_REW, error) {
 		var v KINGDOM_QUEST_REW
 		err := v.UnmarshalBinary(b)
 		return v, err
@@ -320,8 +320,8 @@ func TestLoadShineReward_BinaryParityAndLookups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadDir(%s) failed: %v", dir, err)
 	}
-	if len(store.ShineRewards) != 435 {
-		t.Fatalf("ShineReward.shn row count = %d, want 435", len(store.ShineRewards))
+	if len(store.ShineRewards) != 437 {
+		t.Fatalf("ShineReward.shn row count = %d, want 437", len(store.ShineRewards))
 	}
 
 	// Verify 66-byte binary round-trip on every row of ShineReward.shn (Zone.exe @ 0x0064C830)

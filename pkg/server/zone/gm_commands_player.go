@@ -246,16 +246,16 @@ func init() {
 		},
 	})
 
-	registerGMCommand([]string{"money"}, gmCommandSpec{
+	registerGMCommand([]string{"setmoney"}, gmCommandSpec{
 		MinArgs: 1,
-		Usage:   "&money <amount[G|g|s|c]...> | set <amount[G|g|s|c]...>",
+		Usage:   "&setmoney <amount[G|g|s|c]...> | set <amount[G|g|s|c]...>",
 		LogType: 5,
 		Exec: func(ctx *gmContext) error {
 			setExact := false
 			rawArgs := ctx.Args
 			if strings.EqualFold(ctx.Args[0], "set") {
 				if len(ctx.Args) < 2 {
-					return errors.New("Usage: &money set <amount[G|g|s|c]...>")
+					return errors.New("Usage: &setmoney set <amount[G|g|s|c]...>")
 				}
 				setExact = true
 				rawArgs = ctx.Args[1:]
@@ -447,6 +447,52 @@ func init() {
 		},
 	})
 
+	registerGMCommand([]string{"orderinventory"}, gmCommandSpec{
+		MinArgs: 0,
+		Usage:   "&orderinventory",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Player == nil || ctx.Player.Client == nil {
+				return errors.New("Player session is not available.")
+			}
+			ctx.Player.LastArrangeAt = time.Time{}
+			ctx.Handler.handleAutoArrangeInven(ctx.Player.Client, nil)
+			ctx.Reply = "[GM] Main inventory ordered."
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"cleaninventory"}, gmCommandSpec{
+		MinArgs: 0,
+		Usage:   "&cleaninventory",
+		LogType: 2,
+		Exec: func(ctx *gmContext) error {
+			if ctx.Handler.charRepo == nil {
+				return errors.New("Character repository is not available.")
+			}
+			items, err := ctx.Handler.charRepo.GetCharacterItems(ctx.Player.Char.ID)
+			if err != nil {
+				return fmt.Errorf("failed to load inventory: %w", err)
+			}
+			removed := 0
+			for _, it := range items {
+				if it == nil || it.StorageType != 9 {
+					continue
+				}
+				if err := ctx.Handler.charRepo.DeleteItem(it.ItemKey); err != nil {
+					continue
+				}
+				if ctx.Player.Client != nil {
+					ctx.Handler.sendCellChange(ctx.Player.Client, 9, it.Storage, nil, 0xFFFF)
+				}
+				removed++
+			}
+			ctx.Int1 = removed
+			ctx.Reply = fmt.Sprintf("[GM] Main inventory cleaned (%d items removed).", removed)
+			return nil
+		},
+	})
+
 	registerGMCommand([]string{"adminlevel"}, gmCommandSpec{
 		Usage:   "&adminlevel [<charName> <level>]",
 		LogType: 3,
@@ -609,11 +655,9 @@ func init() {
 				if py, err := strconv.Atoi(ctx.Args[2]); err == nil {
 					y = py
 				}
-			} else if ctx.Handler.fieldStore != nil {
-				if entry, ok := ctx.Handler.fieldStore.GetField(destMap); ok && entry != nil && len(entry.Respawn.Spots) > 0 {
-					x = entry.Respawn.Spots[0].X
-					y = entry.Respawn.Spots[0].Y
-				}
+			} else if sx, sy, ok := ctx.Handler.resolveDefaultMapSpawn(destMap); ok {
+				x = sx
+				y = sy
 			}
 			ctx.Int1 = x
 			ctx.Int2 = y
@@ -1147,4 +1191,52 @@ func init() {
 			return nil
 		},
 	})
+}
+
+// resolveDefaultMapSpawn resuelve coordenadas válidas DENTRO de destMap para &linkto sin [x] [y]:
+// 1) FieldList.Respawn.Spots[0] solo si Respawn.City == destMap (ciudades como Rou/Eld/Urg; nunca usar el respawn de otra ciudad).
+// 2) LinkTable.json (portal de entrada oficial a destMap, ej. QField01 -> 1521, 2067).
+// 3) MapInfo.shn (RegenX, RegenY del mapa).
+// 4) Primer NPC habilitado del mapa.
+func (h *Handler) resolveDefaultMapSpawn(destMap string) (int, int, bool) {
+	if h == nil || destMap == "" {
+		return 0, 0, false
+	}
+	if h.fieldStore != nil {
+		if entry, ok := h.fieldStore.GetField(destMap); ok && entry != nil &&
+			strings.EqualFold(entry.Respawn.City, destMap) && len(entry.Respawn.Spots) > 0 {
+			return entry.Respawn.Spots[0].X, entry.Respawn.Spots[0].Y, true
+		}
+	}
+	if h.npcStore != nil {
+		for _, link := range h.npcStore.GetLinks(true) {
+			if strings.EqualFold(link.MapServer, destMap) || strings.EqualFold(link.MapClient, destMap) {
+				if link.X > 0 || link.Y > 0 {
+					return int(link.X), int(link.Y), true
+				}
+			}
+		}
+	}
+	if h.dataStore != nil && h.dataStore.SHNTables != nil {
+		if mapInfo := h.dataStore.SHNTables["MapInfo"]; mapInfo != nil {
+			for i := range mapInfo.Rows {
+				r := &mapInfo.Rows[i]
+				if strings.EqualFold(r.GetString("MapName"), destMap) {
+					rx := r.GetInt("RegenX")
+					ry := r.GetInt("RegenY")
+					if rx > 0 || ry > 0 {
+						return rx, ry, true
+					}
+				}
+			}
+		}
+	}
+	if h.npcStore != nil {
+		for _, n := range h.npcStore.GetNPCs(destMap, true) {
+			if n.X > 0 || n.Y > 0 {
+				return int(n.X), int(n.Y), true
+			}
+		}
+	}
+	return 0, 0, false
 }

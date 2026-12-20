@@ -3,7 +3,6 @@ package world
 import (
 	"log"
 	"strings"
-	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -452,31 +451,21 @@ func (h *Handler) handleTutorialPopup(client *network.Client, pkt *protocol.Pack
 	client.TutorialSkip = (bIsSkip != 0)
 }
 
-// handleAttendanceReward reclama la recompensa de asistencia diaria (PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_REQ - 0x10F1).
+// handleAttendanceReward cobra un premio de asistencia (PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_REQ - 0x10F1)
+// y responde PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK (0x10F2). Ver attendance.go.
 func (h *Handler) handleAttendanceReward(client *network.Client, pkt *protocol.Packet) {
 	if !client.IsAuthenticated || client.CharacterID <= 0 {
 		return
 	}
-
 	index, _ := pkt.Reader.ReadByte()
 	rewardID, _ := pkt.Reader.ReadByte()
+	errCode := h.attendance().Claim(client, index, rewardID)
+	_ = client.SendPacket(protocol.New_PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK(index, rewardID, errCode))
+}
 
-	progRepo := h.getProgRepo()
-	if progRepo == nil {
-		resp := protocol.New_PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK(index, rewardID, 1)
-		_ = client.SendPacket(resp)
-		return
-	}
-
-	if _, err := progRepo.SetAttendanceRewardAt(client.CharacterID, time.Now(), int(rewardID)); err != nil {
-		log.Printf("[World][%s] SetAttendanceRewardAt failed for char %d: %v", client.RemoteAddr(), client.CharacterID, err)
-		resp := protocol.New_PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK(index, rewardID, 1)
-		_ = client.SendPacket(resp)
-		return
-	}
-
-	resp := protocol.New_PROTO_NC_CHAR_EVENT_ATTENDANCE_REWARD_ACK(index, rewardID, 0)
-	_ = client.SendPacket(resp)
+// sendAttendanceList reenvía el calendario de asistencia (PROTO_NC_CHAR_EVENT_ATTENDANCE_LIST_CLIENT_CMD - 0x10ED).
+func (h *Handler) sendAttendanceList(client *network.Client) {
+	h.attendance().sendList(client)
 }
 
 // handleNewbieGuideViewSet marca una guía de novato como vista (PROTO_NC_CHAR_NEWBIE_GUIDE_VIEW_SET_CMD - 0x10DA).

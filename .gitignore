@@ -40,3 +40,12 @@ logs/
 
 # Reverse engineering
 re/
+
+# Ultralight SDK & Client UI build artifacts
+tools/ultralight-host/sdk/
+tools/ultralight-host/*.7z
+tools/ultralight-host/*.pdb
+tools/client-ui/node_modules/
+tools/client-ui/dist/
+tools/client-ui/.vite/
+bin/Client/rescore/

@@ -181,6 +181,66 @@ func (mv *ZoneMoverBrief) WriteRegenMover(pw *protocol.PacketWriter) {
 	}
 }
 
+// AllocMoverHandle asigna un handle único en el mapa para una entidad Mover (rango 45000..59999).
+func (m *ZoneMap) AllocMoverHandle() uint16 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.nextMoverHandle < 45000 || m.nextMoverHandle >= 59999 {
+		m.nextMoverHandle = 45000
+	}
+	h := m.nextMoverHandle
+	m.nextMoverHandle++
+	return h
+}
+
+// RegisterMover registra una entidad Mover activa en el mapa.
+func (m *ZoneMap) RegisterMover(mv *ZoneMoverBrief) {
+	if mv == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activeMovers == nil {
+		m.activeMovers = make(map[uint16]*ZoneMoverBrief)
+	}
+	m.activeMovers[mv.Handle] = mv
+}
+
+// GetMover recupera una entidad Mover activa por su handle.
+func (m *ZoneMap) GetMover(handle uint16) *ZoneMoverBrief {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.activeMovers == nil {
+		return nil
+	}
+	return m.activeMovers[handle]
+}
+
+// GetActiveMovers devuelve una copia de las entidades Mover activas en el mapa.
+func (m *ZoneMap) GetActiveMovers() []*ZoneMoverBrief {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if len(m.activeMovers) == 0 {
+		return nil
+	}
+	out := make([]*ZoneMoverBrief, 0, len(m.activeMovers))
+	for _, mv := range m.activeMovers {
+		if mv != nil {
+			out = append(out, mv)
+		}
+	}
+	return out
+}
+
+// UnregisterMover elimina una entidad Mover activa del mapa.
+func (m *ZoneMap) UnregisterMover(handle uint16) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activeMovers != nil {
+		delete(m.activeMovers, handle)
+	}
+}
+
 // ZoneMagicFieldBrief modela una entrada PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD (16B) para MAGICFIELDINFO_CMD (0x1C0D).
 type ZoneMagicFieldBrief struct {
 	Handle  uint16
@@ -293,9 +353,11 @@ type ZoneMap struct {
 	Height             int
 	nextObjID          uint16
 	nextDropHandle     uint16
+	nextMoverHandle    uint16
 	players            map[uint16]*ZonePlayer
 	npcs               map[uint16]*ZoneNPC
 	mobs               map[uint16]*ZoneMonster
+	activeMovers       map[uint16]*ZoneMoverBrief
 	monstersSnapshot   []*ZoneMonster
 	monstersDirty      bool
 	gates              []*ZoneNPC
@@ -823,6 +885,25 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		_ = p.Client.SendPacket(pw)
 	}
 
+	// 5. Enviar Movers activos en el mapa al jugador entrante (PROTO_NC_BRIEFINFO_MOVER_CMD 0x1C1B)
+	if p.Client != nil {
+		if movers := m.GetActiveMovers(); len(movers) > 0 {
+			for i := 0; i < len(movers); i += BriefInfoMaxBatch {
+				end := i + BriefInfoMaxBatch
+				if end > len(movers) {
+					end = len(movers)
+				}
+				chunk := movers[i:end]
+				mvPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MOVER_CMD)
+				mvPkt.WriteByte(byte(len(chunk)))
+				for _, mv := range chunk {
+					mv.WriteRegenMover(mvPkt)
+				}
+				_ = p.Client.SendPacket(mvPkt)
+			}
+		}
+	}
+
 	// 5. Enviar sincronización de HP
 	if p.Client != nil {
 		hpUpdate := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
@@ -1079,6 +1160,25 @@ func (m *ZoneMap) SendDroppedItems(p *ZonePlayer) {
 		}
 		_ = p.Client.SendPacket(pw)
 	}
+
+	// 5. Enviar Movers activos en el mapa al jugador entrante (PROTO_NC_BRIEFINFO_MOVER_CMD 0x1C1B)
+	if p.Client != nil {
+		if movers := m.GetActiveMovers(); len(movers) > 0 {
+			for i := 0; i < len(movers); i += BriefInfoMaxBatch {
+				end := i + BriefInfoMaxBatch
+				if end > len(movers) {
+					end = len(movers)
+				}
+				chunk := movers[i:end]
+				mvPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MOVER_CMD)
+				mvPkt.WriteByte(byte(len(chunk)))
+				for _, mv := range chunk {
+					mv.WriteRegenMover(mvPkt)
+				}
+				_ = p.Client.SendPacket(mvPkt)
+			}
+		}
+	}
 }
 
 // SendNPCs transmits all map NPCs and Gates to a player using official PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 por paquete.
@@ -1111,6 +1211,25 @@ func (m *ZoneMap) SendNPCList(p *ZonePlayer, npcList []*ZoneNPC) {
 			npc.WriteRegenMob(pw)
 		}
 		_ = p.Client.SendPacket(pw)
+	}
+
+	// 5. Enviar Movers activos en el mapa al jugador entrante (PROTO_NC_BRIEFINFO_MOVER_CMD 0x1C1B)
+	if p.Client != nil {
+		if movers := m.GetActiveMovers(); len(movers) > 0 {
+			for i := 0; i < len(movers); i += BriefInfoMaxBatch {
+				end := i + BriefInfoMaxBatch
+				if end > len(movers) {
+					end = len(movers)
+				}
+				chunk := movers[i:end]
+				mvPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MOVER_CMD)
+				mvPkt.WriteByte(byte(len(chunk)))
+				for _, mv := range chunk {
+					mv.WriteRegenMover(mvPkt)
+				}
+				_ = p.Client.SendPacket(mvPkt)
+			}
+		}
 	}
 }
 

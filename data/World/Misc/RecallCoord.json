@@ -2,9 +2,9 @@
   {
     "itemIndex": "StageRouRecallScroll",
     "itemIdent": 0,
-    "mapName": "RouN",
-    "x": 6445,
-    "y": 8630
+    "mapName": "Rou",
+    "x": 7597,
+    "y": 4492
   },
   {
     "itemIndex": "StageEldRecallScroll",
@@ -383,5 +383,75 @@
     "mapName": "Bera",
     "x": 6532,
     "y": 1529
+  },
+  {
+    "itemIndex": "StageTevaRecallScroll",
+    "itemIdent": 0,
+    "mapName": "Teva",
+    "x": 2972,
+    "y": 17078
+  },
+  {
+    "itemIndex": "StageCypianRecallScroll",
+    "itemIdent": 0,
+    "mapName": "Cypian",
+    "x": 10960,
+    "y": 16277
+  },
+  {
+    "itemIndex": "StageApolineRecallScroll",
+    "itemIdent": 0,
+    "mapName": "Apoline",
+    "x": 6453,
+    "y": 20954
+  },
+  {
+    "itemIndex": "StageCypVal01RecallScroll",
+    "itemIdent": 0,
+    "mapName": "CypVal01",
+    "x": 5681,
+    "y": 6427
+  },
+  {
+    "itemIndex": "StageTevaVal01RecallScroll",
+    "itemIdent": 0,
+    "mapName": "TevaVal01",
+    "x": 11191,
+    "y": 11211
+  },
+  {
+    "itemIndex": "StageEgmaRecallScroll",
+    "itemIdent": 0,
+    "mapName": "Egma",
+    "x": 3481,
+    "y": 1023
+  },
+  {
+    "itemIndex": "StageValtaraRecallScroll",
+    "itemIdent": 0,
+    "mapName": "Valtara",
+    "x": 2343,
+    "y": 2416
+  },
+  {
+    "itemIndex": "StageFroTundraRecallScroll",
+    "itemIdent": 0,
+    "mapName": "FroTundra",
+    "x": 1644,
+    "y": 1365
+  },
+  {
+    "itemIndex": "StageFroTreeRecallScroll",
+    "itemIdent": 0,
+    "mapName": "BorIce",
+    "x": 10799,
+    "y": 11172
+  },
+  {
+    "itemIndex": "StageLegelheimRecallScroll",
+    "itemIdent": 0,
+    "mapName": "R_Darkness",
+    "x": 12486,
+    "y": 22377
   }
 ]

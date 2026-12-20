@@ -73,7 +73,7 @@ func TestLoadWorldDataStore_AllFiles(t *testing.T) {
 		if !ok {
 			t.Errorf("expected tutorial class data for class ID %d", c)
 		}
-		if td.StartMap != "RouN" || td.StartX != 7178 || td.StartY != 7011 || td.Money != 300 || len(td.StarterItems) == 0 {
+		if td.StartMap != "Rou" || td.StartX != 7597 || td.StartY != 4492 || td.Money != 300 || len(td.StarterItems) == 0 {
 			t.Errorf("invalid tutorial class data for class %d: %+v", c, td)
 		}
 	}
@@ -96,9 +96,9 @@ func TestLoadWorldDataStore_AllFiles(t *testing.T) {
 		t.Errorf("expected Premium color=3 (Grade 4) to be rejected at character creation")
 	}
 
-	// Verify Loaded SHN files count (74+ unique files)
-	if len(store.LoadedFiles) < 74 {
-		t.Errorf("expected at least 74 SHN files loaded in WorldDataStore, got %d", len(store.LoadedFiles))
+	// Verify Loaded SHN files count (73 unique files; AttendReward/AttendSchedule migrated to AttendanceReward.json)
+	if len(store.LoadedFiles) < 73 {
+		t.Errorf("expected at least 73 SHN files loaded in WorldDataStore, got %d", len(store.LoadedFiles))
 	}
 
 	// Verify ClassParam loaded with all 27 official classes
@@ -136,8 +136,14 @@ func TestLoadWorldDataStore_AllFiles(t *testing.T) {
 		t.Errorf("expected class 26 name 'Sentinel', got '%s'", className)
 	}
 
-	// Verify AttendReward loaded from AttendReward.shn
-	if rew, ok := store.GetAttendReward(0); !ok || rew.ItemID == 0 {
-		t.Errorf("expected valid attend reward at index 0: %+v", rew)
+	// Verify Attendance config loaded from data/World/Attendance/AttendanceReward.json
+	cfgPath := filepath.Join(dataDir, "World", "Attendance", "AttendanceReward.json")
+	attCfg, err := LoadAttendanceRewardConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadAttendanceRewardConfig failed: %v", err)
+	}
+	if attCfg.JoinKeepMinutes <= 0 || len(attCfg.Daily) != 28 || len(attCfg.Milestones) == 0 {
+		t.Errorf("invalid AttendanceReward.json: keep=%d daily=%d milestones=%d",
+			attCfg.JoinKeepMinutes, len(attCfg.Daily), len(attCfg.Milestones))
 	}
 }

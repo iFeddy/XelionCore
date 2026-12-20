@@ -580,8 +580,8 @@ func TestFase13_TitlesDept24AndCardCollectionDept49(t *testing.T) {
 	gotStar, _ := ackR.ReadByte()
 	gotSerial, _ := ackR.ReadUint32()
 	gotErr, _ := ackR.ReadUint16()
-	if gotErr != 0 || gotCardID != testCard.CardID || gotStar == 0 || gotSerial == 0 {
-		t.Errorf("CardRegist ACK inválido: card=%d star=%d serial=%d err=%d", gotCardID, gotStar, gotSerial, gotErr)
+	if gotErr != 0x2B90 || gotCardID != testCard.CardID || gotStar == 0 || gotSerial == 0 {
+		t.Errorf("CardRegist ACK inválido: card=%d star=%d serial=%d err=0x%04X (want 0x2B90)", gotCardID, gotStar, gotSerial, gotErr)
 	}
 
 	// Verificar si desbloqueó título asociado (0x6004)
@@ -668,8 +668,8 @@ func TestFase13_TitlesDept24AndCardCollectionDept49(t *testing.T) {
 		rr := protocol.NewPacketReader(rwAcks[0].Payload)
 		_, _ = rr.ReadUint16()
 		rwErr, _ := rr.ReadUint16()
-		if rwErr != 0 {
-			t.Errorf("Claim reward %d falló con err=%d", targetReward.RewardID, rwErr)
+		if rwErr != 0x2BA8 {
+			t.Errorf("Claim reward %d falló con err=0x%04X (want 0x2BA8)", targetReward.RewardID, rwErr)
 		}
 		claimed, _ := repo.GetCollectionRewards(p1.Char.ID)
 		if len(claimed) == 0 {

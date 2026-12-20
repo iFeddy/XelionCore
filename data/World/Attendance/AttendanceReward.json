@@ -1,0 +1,41 @@
+{
+  "title": "Asistencia Diaria",
+  "subtitle": "Jugá {minutes} minutos diarios para recibir premios todos los días",
+  "joinKeepMinutes": 30,
+  "milestones": [
+    { "rewardId": 101, "type": "week", "count": 1,  "itemInx": "Attend_Week_1", "quantity": 1 },
+    { "rewardId": 102, "type": "week", "count": 2,  "itemInx": "Attend_Week_2", "quantity": 1 },
+    { "rewardId": 103, "type": "week", "count": 3,  "itemInx": "Attend_Week_3", "quantity": 1 },
+    { "rewardId": 128, "type": "days", "count": 28, "itemInx": "Attend_Day_28", "quantity": 1 }
+  ],
+  "daily": [
+    { "day": 1,  "itemInx": "BestLowHpPotion",  "quantity": 10 },
+    { "day": 2,  "itemInx": "BestLowSpPotion",  "quantity": 10 },
+    { "day": 3,  "itemInx": "LowHpPotion",      "quantity": 10 },
+    { "day": 4,  "itemInx": "NorHpPotion",      "quantity": 10 },
+    { "day": 5,  "itemInx": "HighHpPotion",     "quantity": 10 },
+    { "day": 6,  "itemInx": "BestHighHpPotion", "quantity": 10 },
+    { "day": 7,  "itemInx": "FlyStone",         "quantity": 1  },
+    { "day": 8,  "itemInx": "BestLowHpPotion",  "quantity": 10 },
+    { "day": 9,  "itemInx": "BestLowSpPotion",  "quantity": 10 },
+    { "day": 10, "itemInx": "LowHpPotion",      "quantity": 10 },
+    { "day": 11, "itemInx": "NorHpPotion",      "quantity": 10 },
+    { "day": 12, "itemInx": "HighHpPotion",     "quantity": 10 },
+    { "day": 13, "itemInx": "BestHighHpPotion", "quantity": 10 },
+    { "day": 14, "itemInx": "FlyStone",         "quantity": 1  },
+    { "day": 15, "itemInx": "BestLowHpPotion",  "quantity": 10 },
+    { "day": 16, "itemInx": "BestLowSpPotion",  "quantity": 10 },
+    { "day": 17, "itemInx": "LowHpPotion",      "quantity": 10 },
+    { "day": 18, "itemInx": "NorHpPotion",      "quantity": 10 },
+    { "day": 19, "itemInx": "HighHpPotion",     "quantity": 10 },
+    { "day": 20, "itemInx": "BestHighHpPotion", "quantity": 10 },
+    { "day": 21, "itemInx": "FlyStone",         "quantity": 1  },
+    { "day": 22, "itemInx": "BestLowHpPotion",  "quantity": 10 },
+    { "day": 23, "itemInx": "BestLowSpPotion",  "quantity": 10 },
+    { "day": 24, "itemInx": "LowHpPotion",      "quantity": 10 },
+    { "day": 25, "itemInx": "NorHpPotion",      "quantity": 10 },
+    { "day": 26, "itemInx": "HighHpPotion",     "quantity": 10 },
+    { "day": 27, "itemInx": "BestHighHpPotion", "quantity": 10 },
+    { "day": 28, "itemInx": "FlyStone",         "quantity": 1  }
+  ]
+}

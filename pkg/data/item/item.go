@@ -37,7 +37,7 @@ func CalcAttrSizeForClass(itemClass uint8, numOpts int) int {
 		return 1 + (10 * numOpts)
 	case 10: // Decoration: 8 bytes fixed
 		return 8
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34: // Simple 1-byte classes (ByteLot, Scrolls, Gems, etc.)
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39: // Simple 1-byte classes (ByteLot, Scrolls, Gems, Capsule(28, Fiesta.bin.asm 0x0066959d), IDTickets(39), etc.)
 		return 1
 	case 1, 3, 21, 35: // 2-byte classes (WordLot, QuestLot, KQStep, ActiveSkill)
 		return 2
@@ -49,7 +49,7 @@ func CalcAttrSizeForClass(itemClass uint8, numOpts int) int {
 		return 0
 	case 23: // Riding
 		return 19
-	case 29: // Capsule
+	case 29: // GBCoin (12 bytes, Fiesta.bin.asm 0x006695d8: MOV EBX, 0xc)
 		return 12
 	case 30: // CardCollect_Close
 		return 9
@@ -85,6 +85,12 @@ func BuildItemAttrBuffer(itemClass uint8, amount uint32, opts []ItemStatOption, 
 		buf[12] = byte((numOpts << 1) | 1)
 		writeStatOptions(buf[13:], opts)
 	case 5: // Weapon: offset 64 holds (numOpts << 1) | 1
+		// Fiesta.bin.asm 0x00520ca8 / 0x00522cd8: los 3 slots de WeaponTitle/License (6B c/u en
+		// buf[7..12], buf[13..18], buf[19..24]) usan 0xFFFF como centinela de slot vacío;
+		// dejar 0x0000 hace que el cliente muestre 3 títulos falsos y "Creador <>" en el tooltip.
+		binary.LittleEndian.PutUint16(buf[7:9], 0xFFFF)
+		binary.LittleEndian.PutUint16(buf[13:15], 0xFFFF)
+		binary.LittleEndian.PutUint16(buf[19:21], 0xFFFF)
 		buf[64] = byte((numOpts << 1) | 1)
 		writeStatOptions(buf[65:], opts)
 	case 4: // Amulet / Ring: offset 37 holds (numOpts << 1) | 1
@@ -96,7 +102,7 @@ func BuildItemAttrBuffer(itemClass uint8, amount uint32, opts []ItemStatOption, 
 		buf[0] = byte(numOpts)
 	case 10: // Decoration: 8 bytes fixed
 		// Initialized to 8 clean bytes
-	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34: // 1 byte fixed
+	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39: // 1 byte fixed
 		if amount == 0 {
 			amount = 1
 		}
@@ -184,9 +190,10 @@ type ItemInfo struct {
 	Type      uint32
 	Class     uint8
 	MaxLot    uint32
-	Equip     uint8
-	TwoHand   bool
-	AtkSpeed  uint32
+	Equip      uint8
+	TwoHand    bool
+	WeaponType uint8
+	AtkSpeed   uint32
 	DemandLv  uint32
 	Grade     uint32
 	MinWC     uint32
@@ -233,23 +240,25 @@ type Store struct {
 	itemClasses   map[uint16]uint8
 	itemsByID     map[uint16]*ItemInfo
 	itemsByName   map[string]*ItemInfo
-	useEffects    map[string]*ItemUseEffect
-	useClasses    map[uint32]map[string]bool
-	classPrefixes map[byte]string
+	useEffects     map[string]*ItemUseEffect
+	useClasses     map[uint32]map[string]bool
+	useClassesByID map[uint32]map[byte]bool
+	classPrefixes  map[byte]string
 }
 
 // NewStore initializes a new empty Item store.
 func NewStore() *Store {
 	return &Store{
-		useFunctions:  make(map[string]ItemUseFunction),
-		randomOptions: make(map[string]RandomOptionEntry),
-		containers:    make(map[string]TreasureContainer),
-		itemClasses:   make(map[uint16]uint8),
-		itemsByID:     make(map[uint16]*ItemInfo),
-		itemsByName:   make(map[string]*ItemInfo),
-		useEffects:    make(map[string]*ItemUseEffect),
-		useClasses:    make(map[uint32]map[string]bool),
-		classPrefixes: make(map[byte]string),
+		useFunctions:   make(map[string]ItemUseFunction),
+		randomOptions:  make(map[string]RandomOptionEntry),
+		containers:     make(map[string]TreasureContainer),
+		itemClasses:    make(map[uint16]uint8),
+		itemsByID:      make(map[uint16]*ItemInfo),
+		itemsByName:    make(map[string]*ItemInfo),
+		useEffects:     make(map[string]*ItemUseEffect),
+		useClasses:     make(map[uint32]map[string]bool),
+		useClassesByID: make(map[uint32]map[byte]bool),
+		classPrefixes:  make(map[byte]string),
 	}
 }
 
@@ -395,9 +404,10 @@ func (s *Store) LoadItemInfoFromSHN(file *shn.File) error {
 			Type:      uint32(row.GetInt("Type")),
 			Class:     cls,
 			MaxLot:    uint32(row.GetInt("MaxLot")),
-			Equip:     uint8(row.GetInt("Equip")),
-			TwoHand:   row.GetByte("TwoHand") != 0,
-			AtkSpeed:  uint32(row.GetInt("AtkSpeed")),
+			Equip:      uint8(row.GetInt("Equip")),
+			TwoHand:    row.GetByte("TwoHand") != 0,
+			WeaponType: row.GetByte("WeaponType"),
+			AtkSpeed:   uint32(row.GetInt("AtkSpeed")),
 			DemandLv:  uint32(row.GetInt("DemandLv")),
 			Grade:     uint32(row.GetInt("Grade")),
 			MinWC:     uint32(row.GetInt("MinWC")),
@@ -501,14 +511,21 @@ func (s *Store) LoadInventoryDataFromSHN(itemInfoServer, itemSort, useClassInfo,
 		}
 	}
 	useClasses := make(map[uint32]map[string]bool, useClassInfo.RecordCount)
+	useClassesByID := make(map[uint32]map[byte]bool, useClassInfo.RecordCount)
 	for i := range useClassInfo.Rows {
 		row := &useClassInfo.Rows[i]
 		useClass := uint32(row.GetInt("UseClass"))
 		allowed := make(map[string]bool, len(classColumns))
-		for _, class := range classColumns {
-			allowed[strings.ToLower(class)] = row.GetByte(class) != 0
+		allowedByID := make(map[byte]bool, len(classColumns))
+		for idx, class := range classColumns {
+			canUse := row.GetByte(class) != 0
+			allowed[strings.ToLower(class)] = canUse
+			// En UseClassTypeInfo.shn las columnas son posicionales por ClassID (1=Fig, 2=Cfig, ..., 19=Warl, ..., 27=Sav).
+			// ClassName.shn trunca acPrefix a 3 caracteres ("Cfi", "Hcl", "Har", "Wma", "War"), por lo que el índice posicional es la única fuente exacta.
+			allowedByID[byte(idx+1)] = canUse
 		}
 		useClasses[useClass] = allowed
+		useClassesByID[useClass] = allowedByID
 	}
 
 	classPrefixes := make(map[byte]string, classNameInfo.RecordCount)
@@ -533,6 +550,7 @@ func (s *Store) LoadInventoryDataFromSHN(itemInfoServer, itemSort, useClassInfo,
 		}
 	}
 	s.useClasses = useClasses
+	s.useClassesByID = useClassesByID
 	s.classPrefixes = classPrefixes
 	return nil
 }
@@ -547,6 +565,11 @@ func (s *Store) CanUseItemByClassID(itemID uint16, classID byte) (bool, bool) {
 	info, ok := s.itemsByID[itemID]
 	if !ok {
 		return false, false
+	}
+	if byID, ok := s.useClassesByID[info.UseClass]; ok {
+		if allowed, ok := byID[classID]; ok {
+			return allowed, true
+		}
 	}
 	prefix, ok := s.classPrefixes[classID]
 	if !ok {

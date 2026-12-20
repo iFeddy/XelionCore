@@ -138,16 +138,34 @@ func TestFase14_NPCShopBuySellRepurchaseAndStorage(t *testing.T) {
 	p, conn := newTestClientAndPlayer(t, repo, ds, zMap, h, 9101, "MerchantTester", 50, 1000, 1000)
 	p.Char.TCharacterState.Money = 100000
 
-	// Elegir ítem real de ItemInfo.shn con BuyPrice > 0 y SellPrice > 0
+	// Elegir ítem real de un mercader del mapa con BuyPrice > 0, SellPrice > 0 y MaxLot >= 10
 	var shopItem *item.ItemInfo
-	for id := uint16(1); id < 60000; id++ {
-		if info, ok := ds.ItemStore.GetItemInfo(id); ok && info != nil && info.BuyPrice > 0 && info.SellPrice > 0 && info.MaxLot >= 10 {
-			shopItem = info
+	for _, n := range zMap.GetAllNPCs() {
+		if n == nil || ds.NPCItem == nil {
+			continue
+		}
+		m, ok := ds.NPCItem.GetMerchant(n.Name)
+		if !ok || m == nil {
+			m, ok = ds.NPCItem.GetMerchant(n.RoleArg)
+		}
+		if !ok || m == nil {
+			continue
+		}
+		for id := uint16(1); id < 60000; id++ {
+			if info, ok := ds.ItemStore.GetItemInfo(id); ok && info != nil && info.BuyPrice > 0 && info.BuyPrice <= 10000 && info.SellPrice > 0 && info.DemandLv <= 50 && info.MaxLot >= 10 && m.HasItem(info.InxName) {
+				shopItem = info
+				p.OpenNPCMobID = n.MobID
+				p.Char.XPos = int(n.X)
+				p.Char.YPos = int(n.Y)
+				break
+			}
+		}
+		if shopItem != nil {
 			break
 		}
 	}
 	if shopItem == nil {
-		t.Fatalf("no stackable shop item found in ItemInfo.shn")
+		t.Fatalf("no stackable shop item found in merchant catalogs")
 	}
 
 	// 1. Buy 2 units
@@ -433,6 +451,11 @@ func TestFase14_ForgeGemsRandomOptDismantleMixProduceAndUtilities(t *testing.T) 
 		prodBuf := make([]byte, 2)
 		binary.LittleEndian.PutUint16(prodBuf, prodID)
 		h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_ACT_PRODUCE_CAST_REQ, prodBuf))
+		if p.ActiveProduce == nil {
+			t.Fatalf("expected ActiveProduce session started")
+		}
+		p.ActiveProduce.CompleteAt = time.Now().Add(-time.Second)
+		h.tickActiveProduce(p, time.Now())
 		if len(conn.findByOpcode(protocol.PROTO_NC_ACT_PRODUCE_MAKE_CMD)) == 0 {
 			t.Fatalf("expected PROTO_NC_ACT_PRODUCE_MAKE_CMD")
 		}

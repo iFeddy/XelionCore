@@ -182,6 +182,7 @@ func (r *MySQLCharacterRepository) GetCharacterByID(id int) (*Character, error) 
 		Exp:      exp,
 		Money:    money,
 		Fame:     fame,
+		PKCount:  pkCount,
 	}
 
 	// 2. Cargar tCharacterShape canónico
@@ -822,9 +823,7 @@ func (r *MySQLCharacterRepository) GetChargedBuffs(charNo int) ([]*ChargedBuffDa
 
 // SetChargedBuff registra o actualiza un buff pago invocando p_Char_SetChargedBuffer.
 func (r *MySQLCharacterRepository) SetChargedBuff(charNo int, key int, id int16, useDate, endDate time.Time) error {
-	var ret int
-	err := r.db.QueryRow("CALL p_Char_SetChargedBuffer(?, ?, ?, ?, ?, @out_nRet)", charNo, key, id, useDate, endDate).Scan(&ret)
-	if err != nil {
+	if _, err := r.db.Exec("CALL p_Char_SetChargedBuffer(?, ?, ?, ?, ?, @out_nRet)", charNo, key, id, useDate, endDate); err != nil {
 		return fmt.Errorf("error calling p_Char_SetChargedBuffer: %w", err)
 	}
 	return nil
@@ -832,9 +831,7 @@ func (r *MySQLCharacterRepository) SetChargedBuff(charNo int, key int, id int16,
 
 // DelChargedBuff elimina un buff pago invocando p_Char_DelChargedBuff.
 func (r *MySQLCharacterRepository) DelChargedBuff(charNo int, key int) error {
-	var ret int
-	err := r.db.QueryRow("CALL p_Char_DelChargedBuff(?, ?, @out_nRet)", charNo, key).Scan(&ret)
-	if err != nil {
+	if _, err := r.db.Exec("CALL p_Char_DelChargedBuff(?, ?, @out_nRet)", charNo, key); err != nil {
 		return fmt.Errorf("error calling p_Char_DelChargedBuff: %w", err)
 	}
 	return nil

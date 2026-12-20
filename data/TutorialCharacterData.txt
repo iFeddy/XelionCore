@@ -41,39 +41,39 @@
 
 ;-----------------------------------------------------------------------------------
 ;			Class		Map		PX		PY		HP		SP		HPSoul		SPSoul		Money
-TUTORIAL_CHARACTER	1,		"RouN",		7178,		7011,		52,		10,		14,		7,		300
+TUTORIAL_CHARACTER	1,		"Rou",		7597,		4492,		52,		10,		14,		7,		300
 
-TUTORIAL_CHARACTER	6,		"RouN",		7178,		7011,		46,		32,		13,		10,		300
+TUTORIAL_CHARACTER	6,		"Rou",		7597,		4492,		46,		32,		13,		10,		300
 
-TUTORIAL_CHARACTER	11,		"RouN",		7178,		7011,		46,		24,		12,		10,		300
+TUTORIAL_CHARACTER	11,		"Rou",		7597,		4492,		46,		24,		12,		10,		300
 
-TUTORIAL_CHARACTER	16,		"RouN",		7178,		7011,		42,		46,		10,		15,		300
+TUTORIAL_CHARACTER	16,		"Rou",		7597,		4492,		42,		46,		10,		15,		300
 
-TUTORIAL_CHARACTER	21,		"RouN",		7178,		7011,		48,		46,		14,		11,		300
-
-;-----------------------------------------------------------------------------------
-; 		    Class		ItemID,		Lot	; ª˝º∫µ«∏È ¿ÃπÃ ¿Œ∫•¿Ã ¿÷¥¬ æ∆¿Ã≈€¿”
-DEFAULT_ITEM		1,		250,		1	; ºÙº“µÂ
-
-DEFAULT_ITEM		6,		750,		1	; ºÙ∏ﬁ¿ÃΩ∫
-
-DEFAULT_ITEM		11,		1250,		1	; ºÙ∫∏øÏ
-
-DEFAULT_ITEM		16,		1750,		1	; ºÙΩ∫≈¬«¡
-
-DEFAULT_ITEM		21,		57363,		1	; æ∆∫ß ≈©∑ŒøÏ
+TUTORIAL_CHARACTER	21,		"Rou",		7597,		4492,		48,		46,		14,		11,		300
 
 ;-----------------------------------------------------------------------------------
-; 		    Class		ItemID,		Lot	; ª˝º∫µ«∏È ¿ÃπÃ ¿Œ∫•¿Ã ¿÷¥¬ æ∆¿Ã≈€¿”
+; 		    Class		ItemID,		Lot	; «∏ Ãπ Œ∫ ÷¥ 
+DEFAULT_ITEM		1,		250,		1	; “µ
 
-;TUTORIAL_ITEM		1,		250,		1	; ºÙº“µÂ
+DEFAULT_ITEM		6,		750,		1	; ÃΩ
 
-;TUTORIAL_ITEM		6,		750,		1	; ºÙ∏ﬁ¿ÃΩ∫
+DEFAULT_ITEM		11,		1250,		1	; 
 
-;TUTORIAL_ITEM		11,		1250,		1	; ºÙ∫∏øÏ
+DEFAULT_ITEM		16,		1750,		1	; 
 
-;TUTORIAL_ITEM		16,		1750,		1	; ºÙΩ∫≈¬«¡
+DEFAULT_ITEM		21,		57363,		1	; ∆∫ ≈©Œø
 
-;TUTORIAL_ITEM		21,		57363,		1	; æ∆∫ß ≈©∑ŒøÏ
+;-----------------------------------------------------------------------------------
+; 		    Class		ItemID,		Lot	; «∏ Ãπ Œ∫ ÷¥ 
+
+;TUTORIAL_ITEM		1,		250,		1	; “µ
+
+;TUTORIAL_ITEM		6,		750,		1	; ÃΩ
+
+;TUTORIAL_ITEM		11,		1250,		1	; 
+
+;TUTORIAL_ITEM		16,		1750,		1	; 
+
+;TUTORIAL_ITEM		21,		57363,		1	; ∆∫ ≈©Œø
 
 #END

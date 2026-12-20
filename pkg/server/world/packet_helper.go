@@ -98,11 +98,22 @@ func WriteBasicCharInfo(ch *database.Character, pw *protocol.PacketWriter) {
 	pw.WriteByte(ch.Face)
 
 	// 0x030 (43 bytes): PROTO_EQUIPMENT equip (20 slots * 2 bytes + 3 bytes upgrade)
+	// Traduce los slots Overlay/Style (31..44) a sus equivalentes visuales clásicos con prioridad visual,
+	// idéntico a ZoneService.WriteEquipment, para que CharSelect muestre el aspecto real del personaje.
+	visualEquip := func(classicSlot byte) uint16 {
+		if ovrSlot := classicToOverlaySlot(classicSlot); ovrSlot != 0 {
+			if id := ch.GetEquip(ovrSlot); id != 0 && id != 0xFFFF {
+				return id
+			}
+		}
+		return ch.GetEquip(classicSlot)
+	}
+
 	// Orden oficial Fiesta PDB:
 	// 1. Equ_Head (Slot 1)
 	pw.WriteUint16(ch.GetEquip(EquipHead))
-	// 2. Equ_Mouth (Slot 24)
-	pw.WriteUint16(ch.GetEquip(EquipMouth))
+	// 2. Equ_Mouth (Slot 24 / Overlay 33)
+	pw.WriteUint16(visualEquip(EquipMouth))
 	// 3. Equ_RightHand (Slot 12)
 	pw.WriteUint16(ch.GetEquip(EquipRightHand))
 	// 4. Equ_Body (Slot 7)
@@ -113,36 +124,36 @@ func WriteBasicCharInfo(ch *database.Character, pw *protocol.PacketWriter) {
 	pw.WriteUint16(ch.GetEquip(EquipPant))
 	// 7. Equ_Boot (Slot 21)
 	pw.WriteUint16(ch.GetEquip(EquipBoot))
-	// 8. Equ_AccBoot (Slot 22)
-	pw.WriteUint16(ch.GetEquip(EquipAccBoot))
-	// 9. Equ_AccPant (Slot 20)
-	pw.WriteUint16(ch.GetEquip(EquipAccPant))
-	// 10. Equ_AccBody (Slot 8)
-	pw.WriteUint16(ch.GetEquip(EquipAccBody))
-	// 11. Equ_AccHeadA (Slot 27 / Slot 2)
-	accHead := ch.GetEquip(EquipAccHeadA)
-	if accHead == 0 {
+	// 8. Equ_AccBoot (Slot 22 / Overlay 37)
+	pw.WriteUint16(visualEquip(EquipAccBoot))
+	// 9. Equ_AccPant (Slot 20 / Overlay 36)
+	pw.WriteUint16(visualEquip(EquipAccPant))
+	// 10. Equ_AccBody (Slot 8 / Overlay 35)
+	pw.WriteUint16(visualEquip(EquipAccBody))
+	// 11. Equ_AccHeadA (Overlay 31 / Slot 27 / Slot 2)
+	accHead := visualEquip(EquipAccHeadA)
+	if accHead == 0 || accHead == 0xFFFF {
 		accHead = ch.GetEquip(EquipAccHeadB)
 	}
 	pw.WriteUint16(accHead)
-	// 12. Equ_MiniMon_R (Slot 28)
-	pw.WriteUint16(ch.GetEquip(EquipMiniMonR))
-	// 13. Equ_Eye (Slot 26)
-	pw.WriteUint16(ch.GetEquip(EquipEye))
-	// 14. Equ_AccLeftHand (Slot 11)
-	pw.WriteUint16(ch.GetEquip(EquipAccLeftHand))
-	// 15. Equ_AccRightHand (Slot 13)
-	pw.WriteUint16(ch.GetEquip(EquipAccRightHand))
-	// 16. Equ_AccBack (Slot 9)
-	pw.WriteUint16(ch.GetEquip(EquipAccBack))
-	// 17. Equ_CosEff (Slot 17)
-	pw.WriteUint16(ch.GetEquip(EquipCosEff))
-	// 18. Equ_AccHip (Slot 18)
-	pw.WriteUint16(ch.GetEquip(EquipAccHip))
-	// 19. Equ_Minimon (Slot 25)
-	pw.WriteUint16(ch.GetEquip(EquipMinimon))
-	// 20. Equ_AccShield (Slot 29)
-	pw.WriteUint16(ch.GetEquip(EquipAccShield))
+	// 12. Equ_MiniMon_R (Slot 28 / Overlay 40)
+	pw.WriteUint16(visualEquip(EquipMiniMonR))
+	// 13. Equ_Eye (Slot 26 / Overlay 32)
+	pw.WriteUint16(visualEquip(EquipEye))
+	// 14. Equ_AccLeftHand (Slot 11 / Overlay 42)
+	pw.WriteUint16(visualEquip(EquipAccLeftHand))
+	// 15. Equ_AccRightHand (Slot 13 / Overlay 43)
+	pw.WriteUint16(visualEquip(EquipAccRightHand))
+	// 16. Equ_AccBack (Slot 9 / Overlay 34)
+	pw.WriteUint16(visualEquip(EquipAccBack))
+	// 17. Equ_CosEff (Slot 17 / Overlay 41)
+	pw.WriteUint16(visualEquip(EquipCosEff))
+	// 18. Equ_AccHip (Slot 18 / Overlay 39)
+	pw.WriteUint16(visualEquip(EquipAccHip))
+	// 19. Equ_Minimon (Slot 25 / Overlay 38)
+	pw.WriteUint16(visualEquip(EquipMinimon))
+	// 20. Equ_AccShield (Slot 29 / Overlay 44)
+	pw.WriteUint16(visualEquip(EquipAccShield))
 
 	// 3 bytes upgrade bitfield:
 	// b0: (u10 & 0x0F) | ((u12 & 0x0F) << 4) (LeftHand | RightHand)
@@ -191,4 +202,40 @@ func WriteBasicCharInfo(ch *database.Character, pw *protocol.PacketWriter) {
 	// 0x07d (5 bytes): PROTO_TUTORIAL_INFO TutorialInfo (nTutorialState, nTutorialStep)
 	pw.WriteUint32(uint32(ch.TutorialState))
 	pw.WriteByte(ch.TutorialStep)
+}
+
+// classicToOverlaySlot mapea cada slot cosmético clásico (0..29) a su slot Overlay/Style (31..44).
+func classicToOverlaySlot(classicSlot byte) byte {
+	switch classicSlot {
+	case EquipAccHeadA: // 27 -> 31 (Hat)
+		return 31
+	case EquipEye: // 26 -> 32 (Glasses)
+		return 32
+	case EquipMouth: // 24 -> 33 (Mask)
+		return 33
+	case EquipAccBack: // 9 -> 34 (Wing/Back)
+		return 34
+	case EquipAccBody: // 8 -> 35 (CostumeArmor)
+		return 35
+	case EquipAccPant: // 20 -> 36 (CostumePants)
+		return 36
+	case EquipAccBoot: // 22 -> 37 (CostumeBoots)
+		return 37
+	case EquipMinimon: // 25 -> 38 (Minimon1)
+		return 38
+	case EquipAccHip: // 18 -> 39 (Tail)
+		return 39
+	case EquipMiniMonR: // 28 -> 40 (Minimon2)
+		return 40
+	case EquipCosEff: // 17 -> 41 (CosEffect)
+		return 41
+	case EquipAccLeftHand: // 11 -> 42 (CosBow / AccLeftHand)
+		return 42
+	case EquipAccRightHand: // 13 -> 43 (CosWeapon / AccRightHand)
+		return 43
+	case EquipAccShield: // 29 -> 44 (AccShield)
+		return 44
+	default:
+		return 0
+	}
 }

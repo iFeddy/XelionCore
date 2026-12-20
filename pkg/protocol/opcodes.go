@@ -3278,4 +3278,33 @@ const (
 	PROTO_NC_DEPT49_CMD2                                              uint16 = ( 49 << 10) | 2   // 0xC402
 	PROTO_NC_DEPT49_CMD17                                             uint16 = ( 49 << 10) | 17  // 0xC411
 
+	// Departamento 54 (0x36): NC_MAIL (Mailbox 10.7.2 — verificado en 10.7.2/Fiesta.exe @ 0x58b400, 0x5c6e50..0x5c7130)
+	PROTO_NC_MAIL_READ_REQ                                            uint16 = ( 54 << 10) | 2   // 0xD802
+	PROTO_NC_MAIL_READ_ACK                                            uint16 = ( 54 << 10) | 3   // 0xD803
+	PROTO_NC_MAIL_SEND_REQ                                            uint16 = ( 54 << 10) | 4   // 0xD804
+	PROTO_NC_MAIL_SEND_ACK                                            uint16 = ( 54 << 10) | 5   // 0xD805
+	PROTO_NC_MAIL_LIST_REQ                                            uint16 = ( 54 << 10) | 7   // 0xD807
+	PROTO_NC_MAIL_LIST_ACK                                            uint16 = ( 54 << 10) | 8   // 0xD808
+	PROTO_NC_MAIL_ATTACH_REQ                                          uint16 = ( 54 << 10) | 9   // 0xD809
+	PROTO_NC_MAIL_TAB_REQ                                             uint16 = ( 54 << 10) | 12  // 0xD80C
+	PROTO_NC_MAIL_CLAIM_REQ                                           uint16 = ( 54 << 10) | 15  // 0xD80F
+	PROTO_NC_MAIL_CLAIM_ACK                                           uint16 = ( 54 << 10) | 16  // 0xD810
+	PROTO_NC_MAIL_DELETE_REQ                                          uint16 = ( 54 << 10) | 18  // 0xD812
+	PROTO_NC_MAIL_DELETE_ACK                                          uint16 = ( 54 << 10) | 19  // 0xD813
+	PROTO_NC_MAIL_OPEN_REQ                                            uint16 = ( 54 << 10) | 21  // 0xD815
+	PROTO_NC_MAIL_OPEN_ACK                                            uint16 = ( 54 << 10) | 22  // 0xD816
+	PROTO_NC_MAIL_UNREAD_CMD                                          uint16 = ( 54 << 10) | 27  // 0xD81B
+
+	// XelionCore Item Mall (Store UI Ultralight <-> WorldService)
+	PROTO_NC_XELION_SHOP_CATALOG_REQ                                  uint16 = (  4 << 10) | 900 // 0x1384
+	PROTO_NC_XELION_SHOP_CATALOG_ACK                                  uint16 = (  4 << 10) | 901 // 0x1385
+	PROTO_NC_XELION_SHOP_BUY_REQ                                      uint16 = (  4 << 10) | 902 // 0x1386
+	PROTO_NC_XELION_SHOP_BUY_ACK                                      uint16 = (  4 << 10) | 903 // 0x1387
+	PROTO_NC_XELION_SHOP_CHAR_LOOKUP_REQ                              uint16 = (  4 << 10) | 904 // 0x1388
+	PROTO_NC_XELION_SHOP_CHAR_LOOKUP_ACK                              uint16 = (  4 << 10) | 905 // 0x1389
+	PROTO_NC_XELION_SHOP_HISTORY_REQ                                  uint16 = (  4 << 10) | 906 // 0x138A
+	PROTO_NC_XELION_SHOP_HISTORY_ACK                                  uint16 = (  4 << 10) | 907 // 0x138B
+	PROTO_NC_XELION_SHOP_LIMITED_REQ                                  uint16 = (  4 << 10) | 908 // 0x138C
+	PROTO_NC_XELION_SHOP_LIMITED_ACK                                  uint16 = (  4 << 10) | 909 // 0x138D
+
 )

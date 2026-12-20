@@ -3,33 +3,33 @@
 --------------------------------------------------------------------------------
 
 INVALID_HANDEL				= -1
-ROULETTEGAME_PLAY_NUM 		= 5					-- À¯Àú°¡ ÀÌ È½¼öº¸´Ù ¸¹ÀÌ ·ê·¿ µ¹·È´Ù¸é, 100% ´çÃ·µÉ ¼ö ÀÖµµ·Ï ÇÑ´Ù
+ROULETTEGAME_PLAY_NUM 		= 5					-- ìœ ì €ê°€ ì´ íšŸìˆ˜ë³´ë‹¤ ë§ì´ ë£°ë › ëŒë ¸ë‹¤ë©´, 100% ë‹¹ì²¨ë  ìˆ˜ ìˆë„ë¡ í•œë‹¤
 
 
--- ¸µÅ© À§Ä¡ Á¤º¸( ·ç¸à °³¼±¾È ½Ã±â¿¡ ¸Â°Ô µ¥ÀÌÅÍ °ª ¼öÁ¤¿¹Á¤ )
+-- ë§í¬ ìœ„ì¹˜ ì •ë³´( ë£¨ë©˜ ê°œì„ ì•ˆ ì‹œê¸°ì— ë§ê²Œ ë°ì´í„° ê°’ ìˆ˜ì •ì˜ˆì • )
 LinkInfo =
 {
-	ReturnMap = { MapIndex = "RouN", X = 7310, Y = 7102 },
+	ReturnMap = { MapIndex = "Rou", X = 7597, Y = 4492 },
 }
 
 
--- Áö¿¬ ½Ã°£ Á¤º¸
+-- ì§€ì—° ì‹œê°„ ì •ë³´
 DelayTime =
 {
-	LimitTime				= 1200,		-- ÇÃ·¹ÀÌ Á¦ÇÑ½Ã°£( 20ºĞ )
+	LimitTime				= 1200,		-- í”Œë ˆì´ ì œí•œì‹œê°„( 20ë¶„ )
 
-	GapDialog				= 2.5,		-- ÆäÀÌ½ºÄÆ Ãâ·Â½Ã°£°£°İ
-	GapReturnNotice			= 5,		-- ReturnToHome()ÀÇ °øÁö¸Ş½ÃÁö Ãâ·Â½Ã°£°£°İ
+	GapDialog				= 2.5,		-- í˜ì´ìŠ¤ì»· ì¶œë ¥ì‹œê°„ê°„ê²©
+	GapReturnNotice			= 5,		-- ReturnToHome()ì˜ ê³µì§€ë©”ì‹œì§€ ì¶œë ¥ì‹œê°„ê°„ê²©
 
-	WaitMobRegen			= 1,		-- ¸÷ ¼ÒÈ¯ÇÑ µÚ, WaitMobRegen¸¸Å­ ±â´Ù·È´Ù°¡ ¸÷ Ä«¿îÆÃ
-	WaitSeconds				= 1.5,		-- ´ë»ç ¿Ï·áÈÄ ÀÌ ½Ã°£¸¸Å­ ÀÖ´Ù°¡ ´ÙÀ½´Ü°è ÁøÇà
+	WaitMobRegen			= 1,		-- ëª¹ ì†Œí™˜í•œ ë’¤, WaitMobRegenë§Œí¼ ê¸°ë‹¤ë ¸ë‹¤ê°€ ëª¹ ì¹´ìš´íŒ…
+	WaitSeconds				= 1.5,		-- ëŒ€ì‚¬ ì™„ë£Œí›„ ì´ ì‹œê°„ë§Œí¼ ìˆë‹¤ê°€ ë‹¤ìŒë‹¨ê³„ ì§„í–‰
 
-	WaitBeforeWinOrLose		= 12,		-- ResultRouletteGame() -> WinRouletteGame Or LoseRouletteGame ½ÃÀÛ ´ë±â½Ã°£
-	WaitReturnToHome		= 3,		-- ReturnToHome() ´ë±â½Ã°£
+	WaitBeforeWinOrLose		= 12,		-- ResultRouletteGame() -> WinRouletteGame Or LoseRouletteGame ì‹œì‘ ëŒ€ê¸°ì‹œê°„
+	WaitReturnToHome		= 3,		-- ReturnToHome() ëŒ€ê¸°ì‹œê°„
 }
 
 
--- ´ë»ç Á¤º¸
+-- ëŒ€ì‚¬ ì •ë³´
 ChatInfo =
 {
 	ScriptFileName 		= MsgScriptFileDefault,
@@ -79,24 +79,24 @@ ChatInfo =
 }
 
 
--- ReturnToHome °øÁö
+-- ReturnToHome ê³µì§€
 NoticeInfo =
 {
 	ScriptFileName = MsgScriptFileDefault,
 
 	IDReturn =
 	{
-		{ Index = "RouReturn30", },		-- 30ÃÊ ³²À½
-		{ Index = nil,          },		-- 25ÃÊ ³²À½ : ¸Ş¼¼Áö ¾øÀ½
-		{ Index = "RouReturn20", },		-- 20ÃÊ ³²À½
-		{ Index = nil,          },		-- 15ÃÊ ³²À½ : ¸Ş¼¼Áö ¾øÀ½
-		{ Index = "RouReturn10", },		-- 10ÃÊ ³²À½
-		{ Index = "RouReturn5" , },		-- 05ÃÊ ³²À½
+		{ Index = "RouReturn30", },		-- 30ì´ˆ ë‚¨ìŒ
+		{ Index = nil,          },		-- 25ì´ˆ ë‚¨ìŒ : ë©”ì„¸ì§€ ì—†ìŒ
+		{ Index = "RouReturn20", },		-- 20ì´ˆ ë‚¨ìŒ
+		{ Index = nil,          },		-- 15ì´ˆ ë‚¨ìŒ : ë©”ì„¸ì§€ ì—†ìŒ
+		{ Index = "RouReturn10", },		-- 10ì´ˆ ë‚¨ìŒ
+		{ Index = "RouReturn5" , },		-- 05ì´ˆ ë‚¨ìŒ
 	},
 }
 
 
--- ÀÌÆåÆ® Á¤º¸
+-- ì´í™íŠ¸ ì •ë³´
 EffectInfo =
 {
 	Roullete_start 			= { FileName = "Job2_Gamble", 	PlayTime = 10000 },
@@ -105,7 +105,7 @@ EffectInfo =
 }
 
 
--- ·ê·¿, ÁÖ»çÀ§ ¾Ö´Ï¸ŞÀÌ¼Ç Á¤º¸
+-- ë£°ë ›, ì£¼ì‚¬ìœ„ ì• ë‹ˆë©”ì´ì…˜ ì •ë³´
 AnimationInfo =
 {
 	Roulette =
@@ -127,13 +127,13 @@ AnimationInfo =
 }
 
 
--- ¿µ¿ª Á¤º¸
+-- ì˜ì—­ ì •ë³´
 AreaInfo =
 {
 	ToBossRoom = "Job2_Zone00"
 }
 
--- Ä«¸Ş¶ó Á¤º¸
+-- ì¹´ë©”ë¼ ì •ë³´
 CameraMoveInfo =
 {
 	AngleY 			= 10,

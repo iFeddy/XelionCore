@@ -565,6 +565,10 @@ func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint6
 	if p == nil || p.Char == nil || baseExp == 0 {
 		return 0
 	}
+	// ChargedEffect enum 38 (ExpHold): bloquea ganancia de experiencia mientras esté activo
+	if p.ChargedBonuses.ExpHold {
+		return 0
+	}
 
 	// 1. Curva por diferencia de nivel (playerLevel - mobLevel)
 	exp := baseExp
@@ -580,10 +584,14 @@ func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint6
 		}
 	}
 
-	// 2. Multiplicadores de jugador: AbState (SAA_EXPRATE) + RestExp, acotados a Common.MaxExpBonus (3000 = 300%)
+	// 2. Multiplicadores de jugador: AbState (SAA_EXPRATE) + ChargedBuff (EXPCard/SoulEvolution) + RestExp,
+	// acotados a Common.MaxExpBonus (3000 = 300%, o más si el ChargedBuff supera 300%).
 	bonusRate := 1000
 	if p.AbExpRate > 0 {
 		bonusRate += p.AbExpRate
+	}
+	if p.ChargedBonuses.ExpRatePermille > 0 {
+		bonusRate += p.ChargedBonuses.ExpRatePermille
 	}
 	if restAdd := h.getRestExpAddRate(p); restAdd > 0 {
 		bonusRate += restAdd
@@ -770,6 +778,9 @@ func computeDropRateMultiplier(zMap *ZoneMap, killer *ZonePlayer, mobLevel uint8
 		if killer.AbDropRate != 0 {
 			mult += killer.AbDropRate
 		}
+		if killer.ChargedBonuses.DropRatePermille > 0 {
+			mult += killer.ChargedBonuses.DropRatePermille
+		}
 	}
 	if zMap != nil && zMap.FieldDropRateBonus != 0 {
 		mult += zMap.FieldDropRateBonus
@@ -939,7 +950,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 						if h.gameLogDispatcher != nil {
 							h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
 						}
-						if di != nil && killer != nil && killer.IsAutoPick && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+						if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 							h.autoPickDroppedItem(zMap, killer, di)
 						}
 					}
@@ -993,7 +1004,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 					if h.gameLogDispatcher != nil {
 						h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(info.ID), 1)
 					}
-					if di != nil && killer != nil && killer.IsAutoPick && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+					if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 						h.autoPickDroppedItem(zMap, killer, di)
 					}
 				}
@@ -1085,7 +1096,7 @@ func (h *Handler) rollAndSpawnDropEntry(
 		h.gameLogDispatcher.EnqueueType6(1, ownerCharID, zMap.MapID, int(dx), int(dy), 0, int(info.ID), int64(qty))
 	}
 
-	if di != nil && killer != nil && killer.IsAutoPick && (allCanLoot || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
+	if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (allCanLoot || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
 		h.autoPickDroppedItem(zMap, killer, di)
 	}
 }
