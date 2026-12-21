@@ -451,6 +451,7 @@ func (h *Handler) UnsummonPlayerPet(player *ZonePlayer, keepSummonAttr bool) boo
 
 	player.Pet = nil
 	player.ActivePet = nil
+	h.SendPetUISync(player)
 
 	if h.gameLogDispatcher != nil && player.Char != nil {
 		h.gameLogDispatcher.EnqueueTypeG(4, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(petHandle), int(mind), int(stress), 0)
@@ -584,6 +585,7 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 	syncLegacyActivePetState(player, pet)
 	player.CurrentMap.RegisterPet(pet)
 	player.CurrentMap.BroadcastPetSpawn(pet)
+	h.SendPetUISync(player)
 
 	// 6. En primera invocación, enviar S2C PROTO_NC_PET_ASK_NEW_NAME_REQ (0xD405, 7B)
 	if firstSummon && player.Client != nil {

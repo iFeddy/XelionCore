@@ -41,7 +41,7 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
   pet: {
     id: 'pet',
     title: 'Mascotas',
-    defaultWidth: 460,
+    defaultWidth: 500,
     showHelp: false,
     component: PetWindow,
   },

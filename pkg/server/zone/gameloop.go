@@ -268,6 +268,11 @@ func (gl *MapGameLoop) tick1s() {
 			p.PKYellowTime--
 		}
 
+		// Refrescar estado vivo de mascota invocada en PetWindow.vue (Ultralight)
+		if p.Pet != nil && gl.zMap.handler != nil {
+			gl.zMap.handler.SendPetUISync(p)
+		}
+
 		// Procesar ticks de DoT / HoT y expiración de estados anormales
 		for id, st := range p.ActiveStates {
 			if st.DotDamage > 0 && (st.LastDotTick.IsZero() || now.Sub(st.LastDotTick) >= st.DotInterval) {

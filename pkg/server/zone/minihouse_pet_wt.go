@@ -1187,6 +1187,7 @@ func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Pack
 			}
 			h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(petHnd), 0, 0, 0)
 		}
+		h.SendPetUISync(player)
 	}
 }
 
@@ -1212,6 +1213,7 @@ func (h *Handler) handlePetSetNameCancelReq(client *network.Client, pkt *protoco
 	ack.WriteUint16(0x34D0) // Fiesta.bin.asm 0x004b3eac: CMP AX, 0x34D0 = éxito
 	ack.WriteUint32(pupID)
 	_ = client.SendPacket(ack)
+	h.SendPetUISync(player)
 }
 
 // FeedActivePet incrementa hambre/humor de la mascota invocada y persiste tendencia.

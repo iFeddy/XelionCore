@@ -43,6 +43,8 @@ static char    g_CharSelectJson[8192];
 static BOOL    g_CharSelectHasData  = FALSE;
 static char    g_MonsterpediaJson[16384];
 static BOOL    g_MonsterpediaHasData = FALSE;
+static char    g_PetSyncJson[4096];
+static BOOL    g_PetSyncHasData      = FALSE;
 
 typedef int (__thiscall *PFN_FiestaSendPacket)(
     void* netClient, uint32_t dept, uint32_t cmd, const void* body, uint32_t bodyLen);
@@ -300,6 +302,21 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
             g_MonsterpediaHasData = TRUE;
             XelionLog("[Bridge] Recv 0xFC03 monsterpedia:sync (%u bytes)", (unsigned)copyLen);
             PatchUltralight_SendGameToJS("monsterpedia:sync", g_MonsterpediaJson);
+        }
+        return TRUE;
+    }
+
+    // XelionCore custom S2C: dept 63, cmd 5 (0xFC05) -> Estado en vivo de la mascota invocada (JSON)
+    if (dept == 63u && cmd == 5u) {
+        if (body != NULL && bodyLen > 0u) {
+            uint32_t copyLen = bodyLen;
+            if (copyLen >= sizeof(g_PetSyncJson)) {
+                copyLen = (uint32_t)(sizeof(g_PetSyncJson) - 1u);
+            }
+            memcpy(g_PetSyncJson, body, copyLen);
+            g_PetSyncJson[copyLen] = '\0';
+            g_PetSyncHasData = TRUE;
+            PatchUltralight_SendGameToJS("pet:sync", g_PetSyncJson);
         }
         return TRUE;
     }
@@ -603,6 +620,16 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         }
         BOOL sent = SendToWorldSocket(63u, 4u, NULL, 0u); // 0xFC04: consultar tMonsterpedia por cuenta
         XelionLog("[Bridge] JS monsterpedia:requestSync -> sent 0xFC04=%d", (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "pet:requestSync") == 0) {
+        if (g_PetSyncHasData) {
+            PatchUltralight_SendGameToJS("pet:sync", g_PetSyncJson);
+        }
+        uint8_t dummy = 0;
+        BOOL sent = BridgePackets_SendRaw(63u, 6u, &dummy, 1u); // 0xFC06: solicitar estado de pet invocada
+        XelionLog("[Bridge] JS pet:requestSync -> sent 0xFC06=%d", (int)sent);
         return;
     }
 

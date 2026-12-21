@@ -37,6 +37,49 @@ function handleMockEvent(event: string, data: unknown): void {
       emitLocal('shop:buyResult', { ok: true, message: 'Compra simulada (modo navegador)', item: data })
     } else if (event === 'pet:summon') {
       emitLocal('pet:status', { ok: true, state: 'summoned', pet: data })
+    } else if (event === 'pet:requestSync') {
+      emitLocal('pet:sync', {
+        summoned: true,
+        pet: {
+          handle: 60000,
+          petRegNum: 1,
+          pupId: 1,
+          pupIdx: 'P_Slime',
+          speciesName: 'Limo domado',
+          name: 'KingSlime',
+          itemId: 63804,
+          itemSlot: 29,
+          hp: 100,
+          maxHp: 100,
+          sp: 50,
+          maxSp: 50,
+          mind: 72,
+          mindLabel: 'Alegre',
+          mindFrac: 250,
+          stress: 5,
+          stressFrac: -100,
+          mapId: 'Rou',
+          x: 7215,
+          y: 6820,
+          dir: 45,
+          dirDeg: 90,
+          targetX: 7240,
+          targetY: 6835,
+          isMoving: true,
+          isRunning: true,
+          moveSpeed: 130,
+          baseSpeed: 130,
+          distToMaster: 38,
+          aiActive: true,
+          pendingNewName: false,
+          masterCalling: false,
+          followTargetHandle: 10000,
+          followGap: 40,
+          followStop: 500,
+          animationIndex: 'idle',
+          summonedSeconds: 185,
+        },
+      })
     } else if (event === 'attendance:claim') {
       emitLocal('attendance:claimed', { ok: true, day: (data as { day?: number })?.day ?? 1 })
     }
