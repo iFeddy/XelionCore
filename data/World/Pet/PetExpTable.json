@@ -1,0 +1,602 @@
+[
+  {
+    "level": 1,
+    "nextExp": 10
+  },
+  {
+    "level": 2,
+    "nextExp": 20
+  },
+  {
+    "level": 3,
+    "nextExp": 50
+  },
+  {
+    "level": 4,
+    "nextExp": 100
+  },
+  {
+    "level": 5,
+    "nextExp": 175
+  },
+  {
+    "level": 6,
+    "nextExp": 280
+  },
+  {
+    "level": 7,
+    "nextExp": 420
+  },
+  {
+    "level": 8,
+    "nextExp": 600
+  },
+  {
+    "level": 9,
+    "nextExp": 825
+  },
+  {
+    "level": 10,
+    "nextExp": 1175
+  },
+  {
+    "level": 11,
+    "nextExp": 1670
+  },
+  {
+    "level": 12,
+    "nextExp": 2336
+  },
+  {
+    "level": 13,
+    "nextExp": 3200
+  },
+  {
+    "level": 14,
+    "nextExp": 4298
+  },
+  {
+    "level": 15,
+    "nextExp": 5708
+  },
+  {
+    "level": 16,
+    "nextExp": 7480
+  },
+  {
+    "level": 17,
+    "nextExp": 9994
+  },
+  {
+    "level": 18,
+    "nextExp": 13102
+  },
+  {
+    "level": 19,
+    "nextExp": 16922
+  },
+  {
+    "level": 20,
+    "nextExp": 21770
+  },
+  {
+    "level": 21,
+    "nextExp": 27476
+  },
+  {
+    "level": 22,
+    "nextExp": 34226
+  },
+  {
+    "level": 23,
+    "nextExp": 42210
+  },
+  {
+    "level": 24,
+    "nextExp": 51654
+  },
+  {
+    "level": 25,
+    "nextExp": 62824
+  },
+  {
+    "level": 26,
+    "nextExp": 76035
+  },
+  {
+    "level": 27,
+    "nextExp": 91661
+  },
+  {
+    "level": 28,
+    "nextExp": 110142
+  },
+  {
+    "level": 29,
+    "nextExp": 131999
+  },
+  {
+    "level": 30,
+    "nextExp": 157494
+  },
+  {
+    "level": 31,
+    "nextExp": 187372
+  },
+  {
+    "level": 32,
+    "nextExp": 222220
+  },
+  {
+    "level": 33,
+    "nextExp": 262860
+  },
+  {
+    "level": 34,
+    "nextExp": 310250
+  },
+  {
+    "level": 35,
+    "nextExp": 365506
+  },
+  {
+    "level": 36,
+    "nextExp": 429930
+  },
+  {
+    "level": 37,
+    "nextExp": 505035
+  },
+  {
+    "level": 38,
+    "nextExp": 592587
+  },
+  {
+    "level": 39,
+    "nextExp": 694640
+  },
+  {
+    "level": 40,
+    "nextExp": 814288
+  },
+  {
+    "level": 41,
+    "nextExp": 951868
+  },
+  {
+    "level": 42,
+    "nextExp": 1110037
+  },
+  {
+    "level": 43,
+    "nextExp": 1291850
+  },
+  {
+    "level": 44,
+    "nextExp": 1500806
+  },
+  {
+    "level": 45,
+    "nextExp": 1740922
+  },
+  {
+    "level": 46,
+    "nextExp": 2016804
+  },
+  {
+    "level": 47,
+    "nextExp": 2333732
+  },
+  {
+    "level": 48,
+    "nextExp": 2697759
+  },
+  {
+    "level": 49,
+    "nextExp": 3115829
+  },
+  {
+    "level": 50,
+    "nextExp": 3593287
+  },
+  {
+    "level": 51,
+    "nextExp": 4140027
+  },
+  {
+    "level": 52,
+    "nextExp": 4759919
+  },
+  {
+    "level": 53,
+    "nextExp": 5462509
+  },
+  {
+    "level": 54,
+    "nextExp": 6258566
+  },
+  {
+    "level": 55,
+    "nextExp": 7160238
+  },
+  {
+    "level": 56,
+    "nextExp": 8181221
+  },
+  {
+    "level": 57,
+    "nextExp": 9336960
+  },
+  {
+    "level": 58,
+    "nextExp": 10644864
+  },
+  {
+    "level": 59,
+    "nextExp": 12173072
+  },
+  {
+    "level": 60,
+    "nextExp": 13946478
+  },
+  {
+    "level": 61,
+    "nextExp": 15970692
+  },
+  {
+    "level": 62,
+    "nextExp": 18276816
+  },
+  {
+    "level": 63,
+    "nextExp": 20899552
+  },
+  {
+    "level": 64,
+    "nextExp": 23877596
+  },
+  {
+    "level": 65,
+    "nextExp": 27254080
+  },
+  {
+    "level": 66,
+    "nextExp": 31077058
+  },
+  {
+    "level": 67,
+    "nextExp": 35400056
+  },
+  {
+    "level": 68,
+    "nextExp": 40282658
+  },
+  {
+    "level": 69,
+    "nextExp": 45791177
+  },
+  {
+    "level": 70,
+    "nextExp": 51970526
+  },
+  {
+    "level": 71,
+    "nextExp": 58655894
+  },
+  {
+    "level": 72,
+    "nextExp": 65875046
+  },
+  {
+    "level": 73,
+    "nextExp": 73654496
+  },
+  {
+    "level": 74,
+    "nextExp": 82018721
+  },
+  {
+    "level": 75,
+    "nextExp": 90989194
+  },
+  {
+    "level": 76,
+    "nextExp": 100583208
+  },
+  {
+    "level": 77,
+    "nextExp": 110812434
+  },
+  {
+    "level": 78,
+    "nextExp": 121681192
+  },
+  {
+    "level": 79,
+    "nextExp": 133184356
+  },
+  {
+    "level": 80,
+    "nextExp": 145423092
+  },
+  {
+    "level": 81,
+    "nextExp": 159688042
+  },
+  {
+    "level": 82,
+    "nextExp": 177253727
+  },
+  {
+    "level": 83,
+    "nextExp": 198524174
+  },
+  {
+    "level": 84,
+    "nextExp": 224332317
+  },
+  {
+    "level": 85,
+    "nextExp": 255738841
+  },
+  {
+    "level": 86,
+    "nextExp": 294099668
+  },
+  {
+    "level": 87,
+    "nextExp": 341155614
+  },
+  {
+    "level": 88,
+    "nextExp": 399152068
+  },
+  {
+    "level": 89,
+    "nextExp": 470999441
+  },
+  {
+    "level": 90,
+    "nextExp": 554884442
+  },
+  {
+    "level": 91,
+    "nextExp": 659135458
+  },
+  {
+    "level": 92,
+    "nextExp": 789415598
+  },
+  {
+    "level": 93,
+    "nextExp": 953158298
+  },
+  {
+    "level": 94,
+    "nextExp": 1111323003
+  },
+  {
+    "level": 95,
+    "nextExp": 1287180709
+  },
+  {
+    "level": 96,
+    "nextExp": 1476471990
+  },
+  {
+    "level": 97,
+    "nextExp": 1688399798
+  },
+  {
+    "level": 98,
+    "nextExp": 1908294617
+  },
+  {
+    "level": 99,
+    "nextExp": 2128443508
+  },
+  {
+    "level": 100,
+    "nextExp": 2350728180
+  },
+  {
+    "level": 101,
+    "nextExp": 2615311689
+  },
+  {
+    "level": 102,
+    "nextExp": 2895997088
+  },
+  {
+    "level": 103,
+    "nextExp": 3260552015
+  },
+  {
+    "level": 104,
+    "nextExp": 3738391534
+  },
+  {
+    "level": 105,
+    "nextExp": 4308122404
+  },
+  {
+    "level": 106,
+    "nextExp": 5004435212
+  },
+  {
+    "level": 107,
+    "nextExp": 5775929764
+  },
+  {
+    "level": 108,
+    "nextExp": 6652988144
+  },
+  {
+    "level": 109,
+    "nextExp": 7650936365
+  },
+  {
+    "level": 110,
+    "nextExp": 8797881280
+  },
+  {
+    "level": 111,
+    "nextExp": 10151401477
+  },
+  {
+    "level": 112,
+    "nextExp": 11832473562
+  },
+  {
+    "level": 113,
+    "nextExp": 13821092505
+  },
+  {
+    "level": 114,
+    "nextExp": 16276368938
+  },
+  {
+    "level": 115,
+    "nextExp": 19531642726
+  },
+  {
+    "level": 116,
+    "nextExp": 23313493368
+  },
+  {
+    "level": 117,
+    "nextExp": 27363415214
+  },
+  {
+    "level": 118,
+    "nextExp": 31775316578
+  },
+  {
+    "level": 119,
+    "nextExp": 36493836146
+  },
+  {
+    "level": 120,
+    "nextExp": 41518973917
+  },
+  {
+    "level": 121,
+    "nextExp": 46808592623
+  },
+  {
+    "level": 122,
+    "nextExp": 52376612314
+  },
+  {
+    "level": 123,
+    "nextExp": 58237685672
+  },
+  {
+    "level": 124,
+    "nextExp": 64407236576
+  },
+  {
+    "level": 125,
+    "nextExp": 70901500684
+  },
+  {
+    "level": 126,
+    "nextExp": 77908469855
+  },
+  {
+    "level": 127,
+    "nextExp": 85491811321
+  },
+  {
+    "level": 128,
+    "nextExp": 93651525082
+  },
+  {
+    "level": 129,
+    "nextExp": 102627210220
+  },
+  {
+    "level": 130,
+    "nextExp": 112500463871
+  },
+  {
+    "level": 131,
+    "nextExp": 123361042888
+  },
+  {
+    "level": 132,
+    "nextExp": 135307679806
+  },
+  {
+    "level": 133,
+    "nextExp": 148448980415
+  },
+  {
+    "level": 134,
+    "nextExp": 162904411086
+  },
+  {
+    "level": 135,
+    "nextExp": 178805384824
+  },
+  {
+    "level": 136,
+    "nextExp": 196296455936
+  },
+  {
+    "level": 137,
+    "nextExp": 215536634158
+  },
+  {
+    "level": 138,
+    "nextExp": 236700830204
+  },
+  {
+    "level": 139,
+    "nextExp": 259981445853
+  },
+  {
+    "level": 140,
+    "nextExp": 285590123068
+  },
+  {
+    "level": 141,
+    "nextExp": 313759668004
+  },
+  {
+    "level": 142,
+    "nextExp": 344746167434
+  },
+  {
+    "level": 143,
+    "nextExp": 378831316806
+  },
+  {
+    "level": 144,
+    "nextExp": 416324981116
+  },
+  {
+    "level": 145,
+    "nextExp": 457568011857
+  },
+  {
+    "level": 146,
+    "nextExp": 502935345672
+  },
+  {
+    "level": 147,
+    "nextExp": 552839412868
+  },
+  {
+    "level": 148,
+    "nextExp": 607733886784
+  },
+  {
+    "level": 149,
+    "nextExp": 668117808092
+  },
+  {
+    "level": 150,
+    "nextExp": 734540121531
+  }
+]

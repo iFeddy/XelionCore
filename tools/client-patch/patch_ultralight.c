@@ -32,6 +32,7 @@ typedef HRESULT (WINAPI *PFN_D3D9_CreateDevice)(
     IDirect3DDevice9** ppReturnedDeviceInterface);
 typedef HRESULT (WINAPI *PFN_EndScene)(IDirect3DDevice9* dev);
 typedef HRESULT (WINAPI *PFN_Reset)(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pPresentationParameters);
+typedef HRESULT (WINAPI *PFN_SetTransform)(IDirect3DDevice9* dev, D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix);
 
 typedef struct OverlayVertex {
     float x, y, z, rhw;
@@ -64,6 +65,7 @@ static PFN_Direct3DCreate9 g_origDirect3DCreate9 = NULL;
 static PFN_D3D9_CreateDevice g_origCreateDevice = NULL;
 static PFN_NiDX9_EndFrame g_origNiDX9EndFrame = NULL;
 static PFN_Reset g_origReset = NULL;
+static PFN_SetTransform g_origSetTransform = NULL;
 
 static IDirect3DStateBlock9* g_stateBlock = NULL;
 static IDirect3DTexture9* g_overlayTex = NULL;
@@ -639,6 +641,7 @@ static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
     if (self != NULL && *((const uint8_t*)self + 0x4F8) == 0) {
         IDirect3DDevice9* dev = *(IDirect3DDevice9**)((const uint8_t*)self + 0x84);
         if (dev != NULL) {
+            PatchPetTag_Render((void*)dev);
             RenderOverlayOnDevice(dev);
         }
     }
@@ -647,13 +650,24 @@ static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
 
 static void* HookComVtableSlot(void** vtbl, size_t index, void* hookFn);
 
+static HRESULT WINAPI Hook_SetTransform(IDirect3DDevice9* dev, D3DTRANSFORMSTATETYPE State, const D3DMATRIX* pMatrix) {
+    if (pMatrix != NULL) {
+        PatchPetTag_OnSetTransform((DWORD)State, (const float*)pMatrix);
+    }
+    return g_origSetTransform(dev, State, pMatrix);
+}
+
 static HRESULT WINAPI Hook_Reset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pParams) {
     ReleaseDX9Resources();
+    PatchPetTag_OnLostDevice();
     HRESULT hr = g_origReset(dev, pParams);
     if (SUCCEEDED(hr)) {
+        PatchPetTag_OnResetDevice();
         void** vtbl = *(void***)dev;
         void* r = HookComVtableSlot(vtbl, 16, (void*)Hook_Reset);
         if (r && r != (void*)Hook_Reset) g_origReset = (PFN_Reset)r;
+        void* st = HookComVtableSlot(vtbl, 44, (void*)Hook_SetTransform);
+        if (st && st != (void*)Hook_SetTransform) g_origSetTransform = (PFN_SetTransform)st;
         XelionLog("[Ultralight] Reset() succeeded (vtbl=0x%08X)", (unsigned)(uintptr_t)vtbl);
     }
     if (SUCCEEDED(hr) && pParams != NULL && pParams->BackBufferWidth > 0 && pParams->BackBufferHeight > 0) {
@@ -955,6 +969,9 @@ static HRESULT WINAPI Hook_D3D9_CreateDevice(
 
         void* origReset = HookComVtableSlot(vtbl, 16, (void*)Hook_Reset);
         if (origReset != (void*)Hook_Reset) g_origReset = (PFN_Reset)origReset;
+
+        void* origSetT = HookComVtableSlot(vtbl, 44, (void*)Hook_SetTransform);
+        if (origSetT != (void*)Hook_SetTransform) g_origSetTransform = (PFN_SetTransform)origSetT;
 
         HWND targetHwnd = hFocusWindow;
         if (targetHwnd == NULL && pPresentationParameters != NULL) {

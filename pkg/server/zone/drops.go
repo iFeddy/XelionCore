@@ -309,6 +309,9 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 	// 1. Distribución de EXP multi-atacante / Solo / Party / Raid (Zone.exe el_ExpDistribute @ 0x004828B0)
 	if monEXP > 0 && (killer != nil || len(dmgSnap) > 0) {
 		h.distributeMonsterExp(zMap, mobID, mobHandle, mobX, mobY, mobLevel, monEXP, expRange, dmgSnap, killer)
+		if killer != nil {
+			h.AwardPetExpOnMobKill(killer, mob, uint64(monEXP), mobLevel)
+		}
 	}
 
 	// 2. Generación de Drops (Cen, Items, Cartas) + AutoPick + GameLog Tipo 6

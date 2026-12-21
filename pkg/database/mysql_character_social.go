@@ -212,27 +212,70 @@ func (r *MySQLCharacterRepository) DelAllMasterPupils(charNo int) error {
 	return nil
 }
 
-// GetPetInfo consulta los datos de la mascota invocando usp_Pet_getInfo por nPetNo.
+// GetPetInfo consulta los datos completos de la mascota por nPetNo.
 func (r *MySQLCharacterRepository) GetPetInfo(petNo int) (*PetData, error) {
-	rows, err := r.db.Query("CALL usp_Pet_getInfo(?, @out_nRet)", petNo)
+	p := &PetData{PetNo: petNo, PupID: 1, ItemID: 63804, Level: 1, CombatMode: 1}
+	err := r.db.QueryRow(
+		"SELECT nOwnerNo, sPetName, nPetMind, nPetStress, nPupID, nItemID, nPetLevel, nPetExp, nCurHP, nCurSP, nCombatMode FROM tPetNew WHERE nPetNo = ?",
+		petNo,
+	).Scan(&p.OwnerNo, &p.PetName, &p.Mind, &p.Stress, &p.PupID, &p.ItemID, &p.Level, &p.Exp, &p.CurHP, &p.CurSP, &p.CombatMode)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("error calling usp_Pet_getInfo(%d): %w", petNo, err)
+		return nil, fmt.Errorf("error querying tPetNew(%d): %w", petNo, err)
+	}
+	if p.Level < 1 {
+		p.Level = 1
+	}
+	p.Tendency = p.Mind
+	return p, nil
+}
+
+// GetPetsByOwner devuelve todas las mascotas registradas de un personaje.
+func (r *MySQLCharacterRepository) GetPetsByOwner(ownerNo int) ([]*PetData, error) {
+	rows, err := r.db.Query(
+		"SELECT nPetNo, nOwnerNo, sPetName, nPetMind, nPetStress, nPupID, nItemID, nPetLevel, nPetExp, nCurHP, nCurSP, nCombatMode FROM tPetNew WHERE nOwnerNo = ? ORDER BY nPetNo ASC",
+		ownerNo,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("error querying tPetNew by owner(%d): %w", ownerNo, err)
 	}
 	defer rows.Close()
 
-	if rows.Next() {
-		p := &PetData{PetNo: petNo}
-		var sName string
-		var mind, stress byte
-		if err := rows.Scan(&p.OwnerNo, &sName, &mind, &stress); err == nil {
-			p.PetName = sName
-			p.Mind = mind
-			p.Stress = stress
-			p.Tendency = mind
-			return p, nil
+	var out []*PetData
+	for rows.Next() {
+		p := &PetData{PupID: 1, ItemID: 63804, Level: 1, CombatMode: 1}
+		if err := rows.Scan(&p.PetNo, &p.OwnerNo, &p.PetName, &p.Mind, &p.Stress, &p.PupID, &p.ItemID, &p.Level, &p.Exp, &p.CurHP, &p.CurSP, &p.CombatMode); err == nil {
+			if p.Level < 1 {
+				p.Level = 1
+			}
+			p.Tendency = p.Mind
+			out = append(out, p)
 		}
 	}
-	return nil, nil
+	return out, nil
+}
+
+// UpdatePetMetadata actualiza PupID e ItemID asociados a una mascota en tPetNew.
+func (r *MySQLCharacterRepository) UpdatePetMetadata(petNo int, pupID uint32, itemID uint16) error {
+	_, err := r.db.Exec("UPDATE tPetNew SET nPupID = ?, nItemID = ? WHERE nPetNo = ?", pupID, itemID, petNo)
+	if err != nil {
+		return fmt.Errorf("error updating tPetNew metadata(%d): %w", petNo, err)
+	}
+	return nil
+}
+
+// SavePetCombatState persiste nivel, experiencia, HP/SP y modo de combate en tPetNew.
+func (r *MySQLCharacterRepository) SavePetCombatState(petNo int, level uint16, exp uint64, curHP, curSP int, combatMode uint8) error {
+	_, err := r.db.Exec(
+		"UPDATE tPetNew SET nPetLevel = ?, nPetExp = ?, nCurHP = ?, nCurSP = ?, nCombatMode = ? WHERE nPetNo = ?",
+		level, exp, curHP, curSP, combatMode, petNo,
+	)
+	if err != nil {
+		return fmt.Errorf("error saving tPetNew combat state(%d): %w", petNo, err)
+	}
+	return nil
 }
 
 // SetPetName renombra a una mascota invocando usp_Pet_setName.

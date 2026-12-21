@@ -1,7 +1,6 @@
 package zone
 
 import (
-	"bytes"
 	"encoding/binary"
 	"path/filepath"
 	"testing"
@@ -134,14 +133,9 @@ func TestP7_PetSystemParity100(t *testing.T) {
 			t.Fatalf("expected renamed pet %q, got %q", names[i], p.Pet.Name)
 		}
 
-		// Verificar que el atributo del ítem en inventario serializa el nombre actualizado
-		it := h.findItemAt(p.Char.ID, 9, int16(i))
-		rawAttr := h.buildItemAttrFromDB(it)
-		if len(rawAttr) != 26 {
-			t.Fatalf("expected 26B attr from DB for slot %d, got %dB", i, len(rawAttr))
-		}
-		if gotName := string(bytes.TrimRight(rawAttr[8:24], "\x00")); gotName != names[i] {
-			t.Fatalf("item attr PetName = %q, want %q", gotName, names[i])
+		// Verificar que la cápsula ItemClass 36 fue consumida al activarse (ya no ocupa espacio en inventario)
+		if it := h.findItemAt(p.Char.ID, 9, int16(i)); it != nil {
+			t.Fatalf("expected capsule item in slot %d to be consumed on activation, got %+v", i, it)
 		}
 	}
 

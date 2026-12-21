@@ -201,14 +201,33 @@ func buildTargetInfoPacket(order uint8, targetHandle uint16, entity GridEntity) 
 		info.WriteUint32(0) // targetmaxlp
 		info.WriteUint8(lv)
 	case *ZonePet:
-		hpOrder = 1
-		info.WriteUint32(100)
-		info.WriteUint32(100)
-		info.WriteUint32(50)
-		info.WriteUint32(50)
+		e.mu.RLock()
+		hp := uint32(e.CurHP)
+		maxHP := uint32(e.MaxHP)
+		sp := uint32(e.CurSP)
+		maxSP := uint32(e.MaxSP)
+		lv := uint8(e.Level)
+		hpOrder = e.HPChangeOrder
+		e.mu.RUnlock()
+		if maxHP == 0 {
+			hp, maxHP = 100, 100
+		}
+		if maxSP == 0 {
+			sp, maxSP = 50, 50
+		}
+		if lv == 0 {
+			lv = 1
+		}
+		if hpOrder == 0 {
+			hpOrder = 1
+		}
+		info.WriteUint32(hp)
+		info.WriteUint32(maxHP)
+		info.WriteUint32(sp)
+		info.WriteUint32(maxSP)
 		info.WriteUint32(0)
 		info.WriteUint32(0)
-		info.WriteUint8(1)
+		info.WriteUint8(lv)
 	default:
 		hpOrder = 1
 		info.WriteUint32(100)
@@ -534,8 +553,29 @@ func emitSwingDamage(zMap *ZoneMap, attacker, defender GridEntity, attackerHandl
 	}
 
 	var hpOrder uint16
-	if defP, ok := defender.(*ZonePlayer); ok && defP != nil {
-		hpOrder = defP.NextHPChangeOrder()
+	switch def := defender.(type) {
+	case *ZonePlayer:
+		if def != nil {
+			hpOrder = def.NextHPChangeOrder()
+		}
+	case *ZoneMonster:
+		if def != nil {
+			def.mu.RLock()
+			hpOrder = def.HPChangeOrder
+			def.mu.RUnlock()
+			if hpOrder == 0 {
+				hpOrder = 1
+			}
+		}
+	case *ZonePet:
+		if def != nil {
+			def.mu.RLock()
+			hpOrder = def.HPChangeOrder
+			def.mu.RUnlock()
+			if hpOrder == 0 {
+				hpOrder = 1
+			}
+		}
 	}
 
 	swingDmg := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_DAMAGE_CMD)
@@ -548,11 +588,24 @@ func emitSwingDamage(zMap *ZoneMap, attacker, defender GridEntity, attackerHandl
 	swingDmg.WriteUint8(1)        // damageindex
 	swingDmg.WriteUint8(atkSeq)   // attacksequence
 
+	var petOwnerHandle uint16
 	if atkP, ok := attacker.(*ZonePlayer); ok && atkP != nil && atkP.Client != nil {
 		_ = atkP.Client.SendPacket(swingDmg)
 	}
 	if defP, ok := defender.(*ZonePlayer); ok && defP != nil && defP.Client != nil && defP.MapObjectID != attackerHandle {
 		_ = defP.Client.SendPacket(swingDmg)
+	}
+	if atkPet, ok := attacker.(*ZonePet); ok && atkPet != nil {
+		if owner := zMap.GetPlayer(atkPet.MasterHandle); owner != nil && owner.Client != nil {
+			_ = owner.Client.SendPacket(swingDmg)
+			petOwnerHandle = owner.MapObjectID
+		}
+	}
+	if defPet, ok := defender.(*ZonePet); ok && defPet != nil {
+		if owner := zMap.GetPlayer(defPet.MasterHandle); owner != nil && owner.Client != nil && owner.MapObjectID != petOwnerHandle {
+			_ = owner.Client.SendPacket(swingDmg)
+			petOwnerHandle = owner.MapObjectID
+		}
 	}
 
 	var someoneFlag uint8
@@ -564,16 +617,16 @@ func emitSwingDamage(zMap *ZoneMap, attacker, defender GridEntity, attackerHandl
 	someoneDmg.WriteUint16(defenderHandle)
 	someoneDmg.WriteUint8(someoneFlag)
 	someoneDmg.WriteUint32(restHP)
-	someoneDmg.WriteUint16(0)     // hpchangeorder
-	someoneDmg.WriteUint8(1)      // damageindex
-	someoneDmg.WriteUint8(atkSeq) // attacksequence
+	someoneDmg.WriteUint16(hpOrder) // hpchangeorder
+	someoneDmg.WriteUint8(1)        // damageindex
+	someoneDmg.WriteUint8(atkSeq)   // attacksequence
 
 	zMap.mu.RLock()
 	for id, p := range zMap.players {
 		if p == nil || p.Client == nil || p.HideExceptMe {
 			continue
 		}
-		if id == attackerHandle || id == defenderHandle {
+		if id == attackerHandle || id == defenderHandle || (petOwnerHandle != 0 && id == petOwnerHandle) {
 			continue
 		}
 		_ = p.Client.SendPacket(someoneDmg)

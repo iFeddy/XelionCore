@@ -109,14 +109,54 @@ func (r *MemoryCharacterRepository) CreatePet(ownerNo int, name string, mind, st
 	petNo := r.nextPetNo
 	r.nextPetNo++
 	r.pets[petNo] = &PetData{
-		PetNo:    petNo,
-		OwnerNo:  ownerNo,
-		PetName:  name,
-		Mind:     mind,
-		Stress:   stress,
-		Tendency: mind,
+		PetNo:      petNo,
+		OwnerNo:    ownerNo,
+		PetName:    name,
+		Mind:       mind,
+		Stress:     stress,
+		Tendency:   mind,
+		PupID:      1,
+		ItemID:     63804,
+		Level:      1,
+		CombatMode: 1,
 	}
 	return petNo, nil
+}
+
+func (r *MemoryCharacterRepository) GetPetsByOwner(ownerNo int) ([]*PetData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*PetData
+	for _, p := range r.pets {
+		if p != nil && p.OwnerNo == ownerNo {
+			cp := *p
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
+}
+
+func (r *MemoryCharacterRepository) UpdatePetMetadata(petNo int, pupID uint32, itemID uint16) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.pets[petNo]; ok {
+		p.PupID = pupID
+		p.ItemID = itemID
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SavePetCombatState(petNo int, level uint16, exp uint64, curHP, curSP int, combatMode uint8) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if p, ok := r.pets[petNo]; ok {
+		p.Level = level
+		p.Exp = exp
+		p.CurHP = curHP
+		p.CurSP = curSP
+		p.CombatMode = combatMode
+	}
+	return nil
 }
 
 func (r *MemoryCharacterRepository) DeletePet(ownerNo, petNo int) error {

@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type ZonePet struct {
 	Handle       uint16
 	MasterHandle uint16
 	MasterCharID int
+	MasterName   string // Nombre del dueño (para tag <de Nombre> en dinput8.dll vía 0xFC08)
 	PetRegNum    uint32 // nPetNo en tPetNew
 	PupID        uint32 // PupID en PupMain.shn (1=P_Slime, 2=P_Honeying, 3=P_Kebing)
 	PupIDX       string // PupIDX en PupMain.shn ("P_Slime", etc.)
@@ -66,6 +68,36 @@ type ZonePet struct {
 	AIActive           bool
 	SummonedAt         time.Time
 	LastSaveAt         time.Time
+
+	// Estado de combate, nivel y progresión (data/World/Pet/)
+	Level                   uint16
+	Exp                     uint64
+	NextExp                 uint64
+	CurHP                   int
+	MaxHP                   int
+	CurSP                   int
+	MaxSP                   int
+	HPChangeOrder           uint16
+	MinDmg                  int
+	MaxDmg                  int
+	Def                     int
+	MDef                    int
+	HitRate                 int
+	Evasion                 int
+	CritRate                float64
+	AttackRange             int32
+	AttackSpeedMs           int
+	HPRegen                 int
+	SPRegen                 int
+	Role                    string
+	CombatMode              uint8 // 0=Pasivo, 1=Asistir, 2=Defensivo
+	CombatTargetHandle      uint16
+	LastAttackAt            time.Time
+	LastCombatAt            time.Time
+	LastOwnerAttackerHandle uint16
+	IsDead                  bool
+	CorpseDeleteAt          time.Time
+	UIDirty                 bool
 }
 
 // GetHandle implementa GridEntity para ZonePet.
@@ -233,22 +265,56 @@ func (m *ZoneMap) GetActivePets() []*ZonePet {
 	return out
 }
 
-// BroadcastPetSpawn emite PROTO_NC_BRIEFINFO_REGENPET_CMD (0x1C1C, 63B) a todos los jugadores en AOI (incluyendo al dueño).
+const xelionPetOwnerOpCode uint16 = (63 << 10) | 8 // 0xFC08 (S2C)
+
+func buildPetOwnerPacket(pets []*ZonePet) *protocol.PacketWriter {
+	if len(pets) == 0 {
+		return nil
+	}
+	count := len(pets)
+	if count > BriefInfoPetMaxBatch {
+		count = BriefInfoPetMaxBatch
+	}
+	pw := protocol.NewPacketWriter(xelionPetOwnerOpCode)
+	pw.WriteByte(byte(count))
+	for i := 0; i < count; i++ {
+		pet := pets[i]
+		if pet == nil {
+			continue
+		}
+		pet.mu.RLock()
+		h := pet.Handle
+		owner := pet.MasterName
+		pet.mu.RUnlock()
+		pw.WriteUint16(h)
+		writeFixedStr(pw, owner, 20)
+	}
+	return pw
+}
+
+// BroadcastPetSpawn emite PROTO_NC_BRIEFINFO_REGENPET_CMD (0x1C1C, 63B) y 0xFC08 (tag dueño) a todos los jugadores en AOI.
 func (m *ZoneMap) BroadcastPetSpawn(pet *ZonePet) {
 	if m == nil || pet == nil {
 		return
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENPET_CMD)
 	WriteRegenPet(pw, pet)
+	ownerPkt := buildPetOwnerPacket([]*ZonePet{pet})
 	x, y := pet.GetPosition()
 	if m.grid != nil {
 		m.grid.BroadcastAOI(pw, x, y, 0)
+		if ownerPkt != nil {
+			m.grid.BroadcastAOI(ownerPkt, x, y, 0)
+		}
 	} else {
 		m.Broadcast(pw, 0)
+		if ownerPkt != nil {
+			m.Broadcast(ownerPkt, 0)
+		}
 	}
 }
 
-// SendPetList envía un lote de ZonePet a target mediante PROTO_NC_BRIEFINFO_PET_CMD (0x1C1D, 1 + N*63 bytes).
+// SendPetList envía un lote de ZonePet a target mediante PROTO_NC_BRIEFINFO_PET_CMD (0x1C1D, 1 + N*63 bytes) y 0xFC08 (tag dueño).
 func (m *ZoneMap) SendPetList(target *ZonePlayer, pets []*ZonePet) {
 	if target == nil || target.Client == nil || len(pets) == 0 {
 		return
@@ -265,6 +331,9 @@ func (m *ZoneMap) SendPetList(target *ZonePlayer, pets []*ZonePet) {
 			WriteRegenPet(pw, pet)
 		}
 		_ = target.Client.SendPacket(pw)
+		if ownerPkt := buildPetOwnerPacket(chunk); ownerPkt != nil {
+			_ = target.Client.SendPacket(ownerPkt)
+		}
 	}
 }
 
@@ -427,11 +496,20 @@ func (h *Handler) UnsummonPlayerPet(player *ZonePlayer, keepSummonAttr bool) boo
 	itemSlot := pet.ItemSlot
 	mind := pet.Mind
 	stress := pet.Stress
+	level := pet.Level
+	exp := pet.Exp
+	curHP := pet.CurHP
+	curSP := pet.CurSP
+	combatMode := pet.CombatMode
 	x, y := pet.X, pet.Y
 	pet.mu.Unlock()
 
 	if h.charRepo != nil && petRegNum > 0 {
 		_ = h.charRepo.SetPetTendency(int(petRegNum), mind, stress)
+		if level < 1 {
+			level = 1
+		}
+		_ = h.charRepo.SavePetCombatState(int(petRegNum), level, exp, curHP, curSP, combatMode)
 	}
 	if !keepSummonAttr && h.charRepo != nil && itemKey > 0 {
 		_ = h.charRepo.SetItemOption(itemKey, iotDuringPetSummon, 0)
@@ -466,7 +544,7 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 		return
 	}
 	// 1. Validaciones previas
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil || player.InsideMiniHouseOwner != 0 || player.CurrentMap == nil {
+	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil || h.isPlayerInMiniHouse(player) || player.CurrentMap == nil {
 		h.sendPetUseItemFailAck(player.Client, 1)
 		return
 	}
@@ -551,35 +629,32 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 		}
 	}
 
-	if player.Client != nil {
-		h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
+	// Si se invocó desde cápsula ItemClass 36, eliminar el ítem del inventario para no ocupar espacio
+	if srcItem.ItemKey > 0 && h.charRepo != nil {
+		_ = h.charRepo.UpdatePetMetadata(int(petRegNum), pupMain.PupID, srcItem.ItemID)
+		_ = h.charRepo.DeleteItem(srcItem.ItemKey)
+		h.sendCellChangeFull(player.Client, srcItem.StorageType, srcItem.Storage, nil, 0xFFFF)
 	}
+	h.InvalidatePetCache(player)
 
-	// 5. Crear y registrar ZonePet en el mapa
-	pet := &ZonePet{
-		Handle:         player.CurrentMap.AllocPetHandle(),
-		MasterHandle:   player.MapObjectID,
-		MasterCharID:   player.Char.ID,
-		PetRegNum:      petRegNum,
-		PupID:          pupMain.PupID,
-		PupIDX:         pupMain.PupIDX,
-		Name:           petName,
-		ItemSlot:       uint16(srcItem.Storage),
-		ItemKey:        srcItem.ItemKey,
-		ItemID:         srcItem.ItemID,
-		X:              int32(player.Char.XPos + 25),
-		Y:              int32(player.Char.YPos + 25),
-		Dir:            0,
-		MoveSpeed:      pupMain.PupSpeed,
-		AnimationIndex: "",
-		Mind:           mind,
-		Stress:         stress,
-		PendingNewName: firstSummon,
-		FirstSummon:    firstSummon,
-		AIActive:       !firstSummon,
-		SummonedAt:     now,
-		LastSaveAt:     now,
+	// 5. Crear y registrar ZonePet en el mapa con stats calculados
+	level := uint16(1)
+	var exp uint64
+	curHP := 0
+	curSP := 0
+	combatMode := uint8(1)
+	if !firstSummon && h.charRepo != nil {
+		if pd, err := h.charRepo.GetPetInfo(int(petRegNum)); err == nil && pd != nil {
+			if pd.Level >= 1 {
+				level = pd.Level
+			}
+			exp = pd.Exp
+			curHP = pd.CurHP
+			curSP = pd.CurSP
+			combatMode = pd.CombatMode
+		}
 	}
+	pet := h.buildZonePetEntity(player, petRegNum, pupMain, petName, srcItem.ItemID, mind, stress, level, exp, curHP, curSP, combatMode, firstSummon, now)
 
 	player.Pet = pet
 	syncLegacyActivePetState(player, pet)
@@ -604,6 +679,157 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 		h.gameLogDispatcher.EnqueueTypeG(actionCode, player.Char.ID, player.CurrentMap.MapID,
 			player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(pet.Handle), int(mind), int(stress), 0)
 	}
+}
+
+func (h *Handler) petMaxLevel() int {
+	if h != nil && h.dataStore != nil && h.dataStore.CombatStore != nil {
+		if m := h.dataStore.CombatStore.MaxLevel(); m > 0 {
+			return m
+		}
+	}
+	return 150
+}
+
+func (h *Handler) buildZonePetEntity(
+	player *ZonePlayer,
+	petRegNum uint32,
+	pupMain *PupMainDef,
+	petName string,
+	itemID uint16,
+	mind, stress uint8,
+	level uint16,
+	exp uint64,
+	curHP, curSP int,
+	combatMode uint8,
+	firstSummon bool,
+	now time.Time,
+) *ZonePet {
+	if level < 1 {
+		level = 1
+	}
+	if combatMode > 2 {
+		combatMode = 1
+	}
+	stats := h.dataStore.PetStore.ComputeStats(pupMain.PupIDX, int(level))
+	if curHP <= 0 || curHP > stats.MaxHP {
+		curHP = stats.MaxHP
+	}
+	if curSP <= 0 || curSP > stats.MaxSP {
+		curSP = stats.MaxSP
+	}
+	nextExp := h.dataStore.PetStore.NextExpForLevel(int(level), h.petMaxLevel())
+
+	return &ZonePet{
+		Handle:         player.CurrentMap.AllocPetHandle(),
+		MasterHandle:   player.MapObjectID,
+		MasterCharID:   player.Char.ID,
+		MasterName:     player.Char.Name,
+		PetRegNum:      petRegNum,
+		PupID:          pupMain.PupID,
+		PupIDX:         pupMain.PupIDX,
+		Name:           petName,
+		ItemID:         itemID,
+		X:              int32(player.Char.XPos + 25),
+		Y:              int32(player.Char.YPos + 25),
+		Dir:            0,
+		MoveSpeed:      pupMain.PupSpeed,
+		AnimationIndex: "",
+		Mind:           mind,
+		Stress:         stress,
+		PendingNewName: firstSummon,
+		FirstSummon:    firstSummon,
+		AIActive:       !firstSummon,
+		SummonedAt:     now,
+		LastSaveAt:     now,
+		Level:          level,
+		Exp:            exp,
+		NextExp:        nextExp,
+		CurHP:          curHP,
+		MaxHP:          stats.MaxHP,
+		CurSP:          curSP,
+		MaxSP:          stats.MaxSP,
+		HPChangeOrder:  1,
+		MinDmg:         stats.MinDmg,
+		MaxDmg:         stats.MaxDmg,
+		Def:            stats.Def,
+		MDef:           stats.MDef,
+		HitRate:        stats.HitRate,
+		Evasion:        stats.Evasion,
+		CritRate:       stats.CritRate,
+		AttackRange:    stats.AttackRange,
+		AttackSpeedMs:  stats.AttackSpeedMs,
+		HPRegen:        stats.HPRegen,
+		SPRegen:        stats.SPRegen,
+		Role:           stats.Role,
+		CombatMode:     combatMode,
+	}
+}
+
+// SummonPetByRegNum invoca una mascota registrada en tPetNew directamente desde PetWindow.vue (0xFC07).
+func (h *Handler) SummonPetByRegNum(player *ZonePlayer, petRegNum uint32) (bool, string) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return false, "Estado del servidor no disponible."
+	}
+	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil || h.isPlayerInMiniHouse(player) || player.CurrentMap == nil {
+		return false, "No podés invocar mascotas en este estado."
+	}
+	now := time.Now()
+	if !player.PetSummonCooldownUntil.IsZero() && now.Before(player.PetSummonCooldownUntil) {
+		rem := int(time.Until(player.PetSummonCooldownUntil).Seconds()) + 1
+		return false, "En enfriamiento (" + strconv.Itoa(rem) + "s)."
+	}
+	pd, err := h.charRepo.GetPetInfo(int(petRegNum))
+	if err != nil || pd == nil || (pd.OwnerNo != 0 && pd.OwnerNo != player.Char.ID) {
+		return false, "Mascota no encontrada."
+	}
+	var pupMain *PupMainDef
+	if h.dataStore != nil && h.dataStore.PupCatalog != nil {
+		pupMain = h.dataStore.PupCatalog.MainByID[pd.PupID]
+		if pupMain == nil {
+			pupMain = h.dataStore.PupCatalog.MainByID[1]
+		}
+	}
+	if pupMain == nil {
+		return false, "Especie de mascota no disponible."
+	}
+
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
+
+	mind, stress := pd.Mind, pd.Stress
+	if mind < PupMindMin {
+		mind = PupMindMin
+	}
+	if stress < PupStressMin {
+		stress = PupStressMin
+	}
+	itemID := pd.ItemID
+	if itemID == 0 {
+		switch pupMain.PupID {
+		case 2:
+			itemID = 63805
+		case 3:
+			itemID = 63806
+		default:
+			itemID = 63804
+		}
+	}
+
+	// Si estaba muerta (CurHP==0), al reinvocar revive con HP/SP completos.
+	pet := h.buildZonePetEntity(player, petRegNum, pupMain, pd.PetName, itemID, mind, stress, pd.Level, pd.Exp, pd.CurHP, pd.CurSP, pd.CombatMode, false, now)
+	player.Pet = pet
+	player.PetSummonCooldownUntil = now.Add(30 * time.Second)
+	syncLegacyActivePetState(player, pet)
+	player.CurrentMap.RegisterPet(pet)
+	player.CurrentMap.BroadcastPetSpawn(pet)
+	h.SendPetUISync(player)
+
+	if h.gameLogDispatcher != nil {
+		h.gameLogDispatcher.EnqueueTypeG(5, player.Char.ID, player.CurrentMap.MapID,
+			player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(pet.Handle), int(mind), int(stress), 0)
+	}
+	return true, ""
 }
 
 // NotifyPetMasterCalled activa MasterCalling cuando el dueño pronuncia el nombre de su mascota en el chat normal.

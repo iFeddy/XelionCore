@@ -20,6 +20,7 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/data/mobsetting"
 	"github.com/iFeddy/XelionCore/pkg/data/npc"
 	"github.com/iFeddy/XelionCore/pkg/data/npcitem"
+	petdata "github.com/iFeddy/XelionCore/pkg/data/pet"
 	"github.com/iFeddy/XelionCore/pkg/data/questparser"
 	"github.com/iFeddy/XelionCore/pkg/data/script"
 	"github.com/iFeddy/XelionCore/pkg/data/shn"
@@ -66,6 +67,7 @@ type DataStore struct {
 	MiniHouseCatalog   *MiniHouseCatalog
 	PetCatalog         *PetCatalog
 	PupCatalog         *PupCatalog
+	PetStore           *petdata.Store
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog
@@ -375,6 +377,12 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	ds.TitleCatalog = BuildTitleCatalog(ds)
 	ds.CollectCatalog = BuildCollectCatalog(ds)
 	ds.BuildPhase15Catalogs(dataDir)
+	if ps, err := petdata.Load(filepath.Join(dataDir, "World", "Pet")); err != nil {
+		log.Printf("[Zone][Data] Warning: PetStore load error: %v", err)
+	} else {
+		ds.PetStore = ps
+		log.Printf("[Zone][Data] Loaded PetStore (%d species, %d exp levels).", len(ps.Species), ps.MaxExpLvl)
+	}
 	ds.AdminLvCatalog = BuildAdminLvCatalog(ds)
 	ds.LoadKQOfficialData(dataDir)
 

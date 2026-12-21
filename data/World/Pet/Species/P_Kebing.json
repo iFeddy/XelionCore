@@ -1,0 +1,30 @@
+{
+  "pupIdx": "P_Kebing",
+  "role": "Atacante",
+  "base": {
+    "maxHp": 155,
+    "maxSp": 50,
+    "minDmg": 14,
+    "maxDmg": 21,
+    "def": 9,
+    "mDef": 8,
+    "hitRate": 88,
+    "evasion": 12,
+    "critRate": 8.0,
+    "attackRange": 75,
+    "attackSpeedMs": 1850,
+    "hpRegen": 5,
+    "spRegen": 2
+  },
+  "perLevel": {
+    "maxHp": 24,
+    "maxSp": 5,
+    "minDmg": 4.0,
+    "maxDmg": 5.5,
+    "def": 2.2,
+    "mDef": 1.8,
+    "hitRate": 2.2,
+    "evasion": 1.2,
+    "critRate": 0.2
+  }
+}

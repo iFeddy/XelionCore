@@ -1763,6 +1763,7 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 
 	players := m.grid.GetSurroundingPlayers(int(mx), int(my))
 	var chosen *ZonePlayer
+	var chosenPet *ZonePet
 	bestDist := float64(detectRange + 1)
 
 	for _, p := range players {
@@ -1790,11 +1791,45 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 		if dist < bestDist {
 			bestDist = dist
 			chosen = p
+			chosenPet = nil
+		}
+	}
+
+	// Evaluar también mascotas activas con la misma lógica de detección y distancia
+	for _, pet := range m.GetActivePets() {
+		if pet == nil {
+			continue
+		}
+		pet.mu.RLock()
+		hp := pet.CurHP
+		dead := pet.IsDead
+		pending := pet.PendingNewName
+		px, py := pet.X, pet.Y
+		pet.mu.RUnlock()
+		if dead || hp <= 0 || pending {
+			continue
+		}
+		dist := math.Hypot(float64(px)-float64(mx), float64(py)-float64(my))
+		if dist > float64(detectRange) {
+			continue
+		}
+		if m.blockInfo != nil && m.blockInfo.IsWorldAttackBlocked(float64(mx), float64(my), float64(px), float64(py)) {
+			continue
+		}
+		if dist < bestDist {
+			bestDist = dist
+			chosen = nil
+			chosenPet = pet
 		}
 	}
 
 	if chosen != nil {
 		mob.AddAggro(chosen.MapObjectID, 10)
+		m.BroadcastMobChat(mob, "Attack")
+		return true
+	}
+	if chosenPet != nil {
+		mob.AddAggro(chosenPet.Handle, 10)
 		m.BroadcastMobChat(mob, "Attack")
 		return true
 	}
@@ -2020,6 +2055,12 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 	}
 
 	target := m.GetPlayer(targetH)
+	if target == nil {
+		if pet := m.GetPetByHandle(targetH); pet != nil {
+			m.tickMobCombatAgainstPet(mob, pet, now, mx, my, sx, sy, followRange, returnToRegen, atkRange, atkDelay, lastAtk, runSpeed)
+			return
+		}
+	}
 	if target == nil || target.Char == nil || target.Char.CurHP <= 0 || target.State == 3 {
 		nextH := mob.RemoveAggroTarget(targetH)
 		if nextH == 0 {
@@ -2077,6 +2118,110 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 		return
 	}
 	m.executeMonsterAttack(mob, target, now, ds, cat)
+}
+
+func (m *ZoneMap) tickMobCombatAgainstPet(
+	mob *ZoneMonster,
+	pet *ZonePet,
+	now time.Time,
+	mx, my, sx, sy int32,
+	followRange int,
+	returnToRegen bool,
+	atkRange int,
+	atkDelay time.Duration,
+	lastAtk time.Time,
+	runSpeed uint16,
+) {
+	pet.mu.RLock()
+	petHP := pet.CurHP
+	petDead := pet.IsDead
+	petH := pet.Handle
+	masterH := pet.MasterHandle
+	px, py := pet.X, pet.Y
+	pet.mu.RUnlock()
+
+	owner := m.GetPlayer(masterH)
+	if petDead || petHP <= 0 || owner == nil || owner.Pet != pet {
+		nextH := mob.RemoveAggroTarget(petH)
+		if nextH == 0 {
+			mob.mu.Lock()
+			if returnToRegen {
+				mob.AIState = MobAIReturn
+			} else {
+				mob.AIState = MobAIIdle
+			}
+			mob.mu.Unlock()
+		}
+		return
+	}
+
+	leashDist := math.Hypot(float64(mx-sx), float64(my-sy))
+	targetLeashDist := math.Hypot(float64(px-sx), float64(py-sy))
+	if returnToRegen && followRange > 0 && (leashDist > float64(followRange) || targetLeashDist > float64(followRange*2)) {
+		mob.ResetAggro()
+		mob.mu.Lock()
+		mob.AIState = MobAIReturn
+		mob.mu.Unlock()
+		return
+	}
+
+	distToTarget := math.Hypot(float64(px-mx), float64(py-my))
+	if distToTarget > float64(atkRange) {
+		mob.mu.Lock()
+		if !mob.LastMoveTick.IsZero() && now.Sub(mob.LastMoveTick) < 200*time.Millisecond {
+			mob.mu.Unlock()
+			return
+		}
+		mob.LastMoveTick = now
+		mob.AIState = MobAIChase
+		nx, ny := stepToward(mx, my, px, py, float64(runSpeed)*0.3)
+		mob.mu.Unlock()
+
+		if m.IsPositionWalkable(float64(nx), float64(ny)) {
+			m.moveMonsterStep(mob, nx, ny, runSpeed, true)
+		}
+		return
+	}
+
+	if !lastAtk.IsZero() && now.Sub(lastAtk) < atkDelay {
+		return
+	}
+
+	mob.mu.Lock()
+	mob.LastAttackAt = now
+	mob.AIState = MobAIAttack
+	minWC := int(mob.MinWC)
+	maxWC := int(mob.MaxWC)
+	mobLv := int(mob.Level)
+	mob.mu.Unlock()
+
+	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
+	swingStart.WriteUint16(mob.Handle)
+	swingStart.WriteUint16(petH)
+	swingStart.WriteUint8(1)
+	swingStart.WriteUint16(1000)
+	swingStart.WriteUint8(1)
+	swingStart.WriteUint8(1)
+	m.Broadcast(swingStart, 0)
+
+	if maxWC <= 0 {
+		minWC = 4 + mobLv*2
+		maxWC = 8 + mobLv*3
+	}
+	if maxWC < minWC {
+		maxWC = minWC
+	}
+	atkRoll := minWC
+	if maxWC > minWC {
+		atkRoll += rand.Intn(maxWC - minWC + 1)
+	}
+
+	if m.handler != nil {
+		m.handler.DamagePet(m, owner, mob.Handle, atkRoll)
+	}
+	if owner.Pet == nil {
+		mob.RemoveAggroTarget(petH)
+	}
 }
 
 func (m *ZoneMap) callFamilyHelp(caller *ZoneMonster, target *ZonePlayer, radius, maxAllies int) {
@@ -2461,6 +2606,20 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 	}
 
 	emitSwingDamage(m, mob, target, attackerH, target.MapObjectID, uint16(dmg), restHP, isCrit, false, isDead, 1)
+
+	if mob != nil && target.Pet != nil && m.handler != nil {
+		target.Pet.mu.Lock()
+		target.Pet.LastOwnerAttackerHandle = mob.Handle
+		px, py := target.Pet.X, target.Pet.Y
+		petReg := target.Pet.PetRegNum
+		target.Pet.mu.Unlock()
+		if target.Char != nil && mob.HasPetDamage(target.Char.ID, petReg) {
+			mx, my := mob.GetPosition()
+			if math.Hypot(float64(mx-int(px)), float64(my-int(py))) <= 140 && rand.Intn(100) < 35 {
+				m.handler.DamagePet(m, target, mob.Handle, dmg)
+			}
+		}
+	}
 
 	if target.Client != nil {
 		hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)

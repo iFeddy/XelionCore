@@ -89,6 +89,20 @@ func (h *Handler) findMiniHouseByHandle(mhHnd uint16) *miniHouseState {
 	return nil
 }
 
+// isPlayerInMiniHouse indica si el jugador está dentro de una MiniHouse (propia o ajena) o descansando con la suya abierta.
+func (h *Handler) isPlayerInMiniHouse(player *ZonePlayer) bool {
+	if h == nil || player == nil {
+		return false
+	}
+	if player.InsideMiniHouseOwner != 0 {
+		return true
+	}
+	if st := h.currentMiniHouseOf(player); st != nil && st.Active {
+		return true
+	}
+	return false
+}
+
 func (h *Handler) currentMiniHouseOf(player *ZonePlayer) *miniHouseState {
 	miniHousesMu.RLock()
 	defer miniHousesMu.RUnlock()
@@ -188,6 +202,9 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 	}
 	st.Active = true
 	st.HouseHandle = player.MapObjectID
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_ACTIV_ACK)
 	ack.WriteUint16(0)
@@ -236,6 +253,9 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	st.Notify = notify
 	st.Active = true
 	st.HouseHandle = player.MapObjectID
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_BUILDING_ACK)
 	ack.WriteUint16(0)
@@ -283,6 +303,9 @@ func (h *Handler) handleMiniHouseLoginCompleteReq(client *network.Client, pkt *p
 	}
 	st.Guests[player.MapObjectID] = true
 	player.InsideMiniHouseOwner = st.OwnerCharNo
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
 
 	if h.charRepo != nil && player.Char.ID != st.OwnerCharNo {
 		cnt, _ := h.charRepo.GetMiniHouseVisitors(st.OwnerCharNo)
@@ -429,6 +452,9 @@ func (h *Handler) handleMiniHouseVisitReq(client *network.Client, pkt *protocol.
 	}
 	st.Guests[player.MapObjectID] = true
 	player.InsideMiniHouseOwner = st.OwnerCharNo
+	if player.Pet != nil {
+		h.UnsummonPlayerPet(player, false)
+	}
 
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
@@ -505,6 +531,9 @@ func (h *Handler) handleMiniHouseExitReq(client *network.Client, pkt *protocol.P
 	st := h.currentMiniHouseOf(player)
 	if st != nil {
 		delete(st.Guests, player.MapObjectID)
+		if st.OwnerCharNo == player.Char.ID {
+			st.Active = false
+		}
 		outCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGOUTCOMPLETE_CMD)
 		outCmd.WriteUint16(player.MapObjectID)
 		h.broadcastMiniHouse(st, outCmd)
@@ -1187,6 +1216,7 @@ func (h *Handler) handlePetSetNameReq(client *network.Client, pkt *protocol.Pack
 			}
 			h.gameLogDispatcher.EnqueueTypeG(2, player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, 0, int(petRegNum), int64(petHnd), 0, 0, 0)
 		}
+		h.InvalidatePetCache(player)
 		h.SendPetUISync(player)
 	}
 }
@@ -1254,8 +1284,17 @@ func (h *Handler) TickActivePetWithDT(player *ZonePlayer, dtSeconds float64) {
 		return
 	}
 	if player.Pet != nil {
+		player.Pet.mu.RLock()
+		dead := player.Pet.IsDead
+		inCombat := player.Pet.CombatTargetHandle != 0
+		player.Pet.mu.RUnlock()
+		if dead {
+			return
+		}
 		player.CurrentMap.StepPetMovement(player.Pet, dtSeconds)
-		player.CurrentMap.TickPetAI(player.Pet)
+		if !inCombat {
+			player.CurrentMap.TickPetAI(player.Pet)
+		}
 		syncLegacyActivePetState(player, player.Pet)
 	}
 }

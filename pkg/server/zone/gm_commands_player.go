@@ -156,6 +156,86 @@ func init() {
 		},
 	})
 
+	registerGMCommand([]string{"setplevel"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&setplevel <level>",
+		LogType:           7,
+		DefaultAdminLevel: 50,
+		Exec: func(ctx *gmContext) error {
+			lvVal, err := strconv.Atoi(ctx.Args[0])
+			if err != nil || lvVal < 1 {
+				return errors.New("Invalid level.")
+			}
+
+			var cs *combat.Store
+			if ctx.Handler.dataStore != nil {
+				cs = ctx.Handler.dataStore.CombatStore
+			}
+			maxLv := ctx.Handler.petMaxLevel()
+			if cs != nil {
+				if c := cs.Common(); c.LevelLimit > 0 && c.LevelLimit < maxLv {
+					maxLv = c.LevelLimit
+				}
+			}
+			if lvVal > maxLv {
+				return fmt.Errorf("Level cannot exceed max level (%d).", maxLv)
+			}
+
+			pet := ctx.Player.Pet
+			if pet == nil {
+				return errors.New("No active pet summoned.")
+			}
+
+			pet.mu.Lock()
+			oldLv := int(pet.Level)
+			pet.Level = uint16(lvVal)
+			pet.Exp = 0
+			pet.NextExp = ctx.Handler.dataStore.PetStore.NextExpForLevel(lvVal, maxLv)
+			stats := ctx.Handler.dataStore.PetStore.ComputeStats(pet.PupIDX, lvVal)
+			pet.MaxHP = stats.MaxHP
+			pet.CurHP = stats.MaxHP
+			pet.MaxSP = stats.MaxSP
+			pet.CurSP = stats.MaxSP
+			pet.MinDmg = stats.MinDmg
+			pet.MaxDmg = stats.MaxDmg
+			pet.Def = stats.Def
+			pet.MDef = stats.MDef
+			pet.HitRate = stats.HitRate
+			pet.Evasion = stats.Evasion
+			pet.CritRate = stats.CritRate
+			pet.AttackRange = stats.AttackRange
+			pet.AttackSpeedMs = stats.AttackSpeedMs
+			pet.HPRegen = stats.HPRegen
+			pet.SPRegen = stats.SPRegen
+			pet.Role = stats.Role
+			pet.HPChangeOrder++
+			pet.UIDirty = true
+			petReg := pet.PetRegNum
+			petHandle := pet.Handle
+			petName := pet.Name
+			mode := pet.CombatMode
+			px, py := pet.X, pet.Y
+			pet.mu.Unlock()
+
+			if ctx.Handler.charRepo != nil && petReg > 0 {
+				_ = ctx.Handler.charRepo.SavePetCombatState(int(petReg), uint16(lvVal), 0, stats.MaxHP, stats.MaxSP, mode)
+			}
+			if lvVal > oldLv && ctx.Player.CurrentMap != nil {
+				someoneLv := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SUMEONELEVELUP_CMD)
+				someoneLv.WriteUint16(petHandle)
+				someoneLv.WriteUint16(0)
+				ctx.Player.CurrentMap.Broadcast(someoneLv, 0)
+				emitPetEventCode(ctx.Player.CurrentMap, petHandle, px, py, 800000)
+			}
+			ctx.Handler.broadcastPetTargetInfoRefresh(ctx.Player.CurrentMap, petHandle)
+			ctx.Handler.SendPetUISync(ctx.Player)
+			ctx.Int1 = oldLv
+			ctx.Int2 = lvVal
+			ctx.Reply = fmt.Sprintf("[GM] Pet '%s' set to Lv.%d (HP: %d, ATK: %d~%d).", petName, lvVal, stats.MaxHP, stats.MinDmg, stats.MaxDmg)
+			return nil
+		},
+	})
+
 	registerGMCommand([]string{"setjob"}, gmCommandSpec{
 		MinArgs: 1,
 		Usage:   "&setjob <classID|acPrefix>",
@@ -687,9 +767,10 @@ func init() {
 		},
 	})
 
-	registerGMCommand([]string{"psummon", "summonplayer"}, gmCommandSpec{
-		MinArgs: 1,
-		Usage:   "&psummon <charName>",
+	registerGMCommand([]string{"summon", "psummon", "summonplayer"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&summon <charName>",
+		DefaultAdminLevel: 50,
 		Exec: func(ctx *gmContext) error {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
@@ -700,7 +781,7 @@ func init() {
 			}
 			ctx.TargetCharID = tp.Char.ID
 			ctx.Handler.WarpPlayer(tp, ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, tp.Rotation)
-			ctx.Reply = fmt.Sprintf("[GM] Summoned '%s'", tp.Char.Name)
+			ctx.Reply = fmt.Sprintf("[GM] Summoned '%s' to %s (%d, %d)", tp.Char.Name, ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos)
 			return nil
 		},
 	})

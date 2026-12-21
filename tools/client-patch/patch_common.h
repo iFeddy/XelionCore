@@ -53,6 +53,15 @@ BOOL PatchUltralight_SendGameToJS(const char* eventName, const char* jsonPayload
 // Main-thread JS -> Game event bridge (implemented in bridge_packets.c)
 void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload);
 
+// Floating pet owner nameplate tag (<de Nombre>) rendered with D3D9 ID3DXFont (patch_pet_tag.c)
+void PatchPetTag_Set(uint16_t handle, const char* owner);
+void PatchPetTag_Remove(uint16_t handle);
+void PatchPetTag_Clear(void);
+void PatchPetTag_OnSetTransform(DWORD state, const float* mat);
+void PatchPetTag_Render(void* d3dDevice);
+void PatchPetTag_OnLostDevice(void);
+void PatchPetTag_OnResetDevice(void);
+
 // Shared InventoryWin / ItemMgr callbacks invoked by patch_vanity.c
 void PatchVoidStorage_OnInvCreate(void* invWin, void* chrInvNif, int frameBaseX, int frameBaseY);
 void PatchVoidStorage_OnRefreshEquipPanel(void* invWin);

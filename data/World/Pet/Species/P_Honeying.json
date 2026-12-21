@@ -1,0 +1,30 @@
+{
+  "pupIdx": "P_Honeying",
+  "role": "Ágil / Crítico",
+  "base": {
+    "maxHp": 135,
+    "maxSp": 80,
+    "minDmg": 9,
+    "maxDmg": 14,
+    "def": 8,
+    "mDef": 10,
+    "hitRate": 92,
+    "evasion": 18,
+    "critRate": 12.0,
+    "attackRange": 80,
+    "attackSpeedMs": 1250,
+    "hpRegen": 5,
+    "spRegen": 4
+  },
+  "perLevel": {
+    "maxHp": 20,
+    "maxSp": 8,
+    "minDmg": 2.8,
+    "maxDmg": 3.8,
+    "def": 2.0,
+    "mDef": 2.2,
+    "hitRate": 2.5,
+    "evasion": 1.8,
+    "critRate": 0.25
+  }
+}

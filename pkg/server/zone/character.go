@@ -457,6 +457,9 @@ type ZonePlayer struct {
 	ActivePet                *ActivePetState
 	Pet                      *ZonePet
 	PetLinkTransfer          bool // true durante portal/LINK_RESUMMON para conservar DuringPetSummon=1 en RemovePlayer
+	PetSummonCooldownUntil   time.Time
+	PetCollectionCache       []*database.PetData
+	PetCacheLoaded           bool
 	InsideMiniHouseOwner     int
 	MiniHouseOpen            bool
 	MiniHouseTitle           string

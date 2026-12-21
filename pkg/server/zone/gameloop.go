@@ -106,6 +106,7 @@ func (gl *MapGameLoop) tick100ms() {
 			gl.zMap.handler.FinishPendingSkillCast(p, now)
 		}
 		if p.Pet != nil && gl.zMap.handler != nil {
+			gl.zMap.handler.TickPetCombat(p, now)
 			gl.zMap.handler.TickActivePetWithDT(p, 0.1)
 		}
 		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() {
@@ -268,9 +269,25 @@ func (gl *MapGameLoop) tick1s() {
 			p.PKYellowTime--
 		}
 
-		// Refrescar estado vivo de mascota invocada en PetWindow.vue (Ultralight)
+		// Ciclo de cadáver (4s), regen pasiva y sync event-driven (0xFC05 solo si UIDirty)
 		if p.Pet != nil && gl.zMap.handler != nil {
-			gl.zMap.handler.SendPetUISync(p)
+			p.Pet.mu.RLock()
+			dead := p.Pet.IsDead
+			delAt := p.Pet.CorpseDeleteAt
+			p.Pet.mu.RUnlock()
+			if dead {
+				if !delAt.IsZero() && !now.Before(delAt) {
+					gl.zMap.handler.UnsummonPlayerPet(p, false)
+				}
+			} else {
+				gl.zMap.handler.TickPetRegen1s(p, now)
+				p.Pet.mu.RLock()
+				dirty := p.Pet.UIDirty
+				p.Pet.mu.RUnlock()
+				if dirty {
+					gl.zMap.handler.SendPetUISync(p)
+				}
+			}
 		}
 
 		// Procesar ticks de DoT / HoT y expiración de estados anormales

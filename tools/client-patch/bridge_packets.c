@@ -43,7 +43,7 @@ static char    g_CharSelectJson[8192];
 static BOOL    g_CharSelectHasData  = FALSE;
 static char    g_MonsterpediaJson[16384];
 static BOOL    g_MonsterpediaHasData = FALSE;
-static char    g_PetSyncJson[4096];
+static char    g_PetSyncJson[16384];
 static BOOL    g_PetSyncHasData      = FALSE;
 
 typedef int (__thiscall *PFN_FiestaSendPacket)(
@@ -319,6 +319,28 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
             PatchUltralight_SendGameToJS("pet:sync", g_PetSyncJson);
         }
         return TRUE;
+    }
+
+    // XelionCore custom S2C: dept 63, cmd 8 (0xFC08) -> Tag flotante <de NombreDueño> sobre mascotas
+    if (dept == 63u && cmd == 8u && body != NULL && bodyLen >= 1u) {
+        uint8_t count = body[0];
+        XelionLog("[Bridge] Recv 0xFC08 count=%u", (unsigned)count);
+        uint32_t off = 1u;
+        for (uint8_t i = 0; i < count && off + 22u <= bodyLen; ++i, off += 22u) {
+            uint16_t handle = (uint16_t)(body[off] | (body[off + 1u] << 8));
+            char owner[21];
+            memcpy(owner, body + off + 2u, 20u);
+            owner[20] = '\0';
+            PatchPetTag_Set(handle, owner);
+        }
+        return TRUE;
+    }
+
+    // PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD (0x1C0E -> dept 7, cmd 14): limpiar tag si era una mascota
+    if (dept == 7u && cmd == 14u && body != NULL && bodyLen >= 2u) {
+        uint16_t handle = (uint16_t)(body[0] | (body[1] << 8));
+        PatchPetTag_Remove(handle);
+        return FALSE; // dejar que Fiesta.bin procese el despawn normalmente
     }
 
     if (dept != 4u) return FALSE;
@@ -630,6 +652,16 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         uint8_t dummy = 0;
         BOOL sent = BridgePackets_SendRaw(63u, 6u, &dummy, 1u); // 0xFC06: solicitar estado de pet invocada
         XelionLog("[Bridge] JS pet:requestSync -> sent 0xFC06=%d", (int)sent);
+        return;
+    }
+
+    if (strcmp(eventName, "pet:summon") == 0 ||
+        strcmp(eventName, "pet:unsummon") == 0 ||
+        strcmp(eventName, "pet:setMode") == 0) {
+        size_t len = strlen(jsonPayload);
+        if (len > 512u) len = 512u;
+        BOOL sent = BridgePackets_SendRaw(63u, 7u, jsonPayload, (uint16_t)len); // 0xFC07: acciones de pet UI
+        XelionLog("[Bridge] JS %s (%u bytes) -> sent 0xFC07=%d", eventName, (unsigned)len, (int)sent);
         return;
     }
 

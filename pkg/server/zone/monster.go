@@ -137,6 +137,7 @@ type ZoneMonster struct {
 	FiredTriggers  map[int]bool
 	Aggro          map[uint16]int // TargetHandle -> threat score
 	DamageContrib  map[int]int    // CharNo -> total damage dealt
+	PetAttackers   map[int]uint32 // CharNo -> petRegNum que golpeó al mob
 	LastAttacker   uint16
 	LastKillerChar int
 	HelpCalled     bool
@@ -449,6 +450,41 @@ func (m *ZoneMonster) AddAggro(targetHandle uint16, amount int) {
 		m.AIState = MobAIChase
 	}
 	m.reselectTopTargetLocked()
+}
+
+// RecordPetDamage registra que la mascota petRegNum del jugador charID participó en el combate contra este mob.
+func (m *ZoneMonster) RecordPetDamage(charID int, petRegNum uint32) {
+	if m == nil || charID <= 0 || petRegNum == 0 {
+		return
+	}
+	m.mu.Lock()
+	if m.PetAttackers == nil {
+		m.PetAttackers = make(map[int]uint32)
+	}
+	m.PetAttackers[charID] = petRegNum
+	m.mu.Unlock()
+}
+
+// HasPetDamage indica si la mascota petRegNum del jugador charID le pegó al mob.
+func (m *ZoneMonster) HasPetDamage(charID int, petRegNum uint32) bool {
+	if m == nil || charID <= 0 || petRegNum == 0 {
+		return false
+	}
+	m.mu.RLock()
+	reg, ok := m.PetAttackers[charID]
+	m.mu.RUnlock()
+	return ok && reg == petRegNum
+}
+
+// HasDamageFrom indica si charID ya le hizo daño a este mob.
+func (m *ZoneMonster) HasDamageFrom(charID int) bool {
+	if m == nil || charID <= 0 {
+		return false
+	}
+	m.mu.RLock()
+	d := m.DamageContrib[charID]
+	m.mu.RUnlock()
+	return d > 0
 }
 
 // RecordDamage registra el daño infligido por un personaje y añade threat proporcional.

@@ -1,0 +1,30 @@
+{
+  "pupIdx": "P_Slime",
+  "role": "Equilibrado",
+  "base": {
+    "maxHp": 180,
+    "maxSp": 60,
+    "minDmg": 10,
+    "maxDmg": 15,
+    "def": 12,
+    "mDef": 10,
+    "hitRate": 85,
+    "evasion": 10,
+    "critRate": 5.0,
+    "attackRange": 75,
+    "attackSpeedMs": 1600,
+    "hpRegen": 6,
+    "spRegen": 3
+  },
+  "perLevel": {
+    "maxHp": 28,
+    "maxSp": 6,
+    "minDmg": 3.0,
+    "maxDmg": 4.0,
+    "def": 3.0,
+    "mDef": 2.0,
+    "hitRate": 2.0,
+    "evasion": 1.0,
+    "critRate": 0.15
+  }
+}

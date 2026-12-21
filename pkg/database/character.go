@@ -328,12 +328,19 @@ type PartyMemberData struct {
 
 // PetData modela mascotas en tPet / tPetNew.
 type PetData struct {
-	PetNo    int    `json:"pet_no"`
-	OwnerNo  int    `json:"owner_no"`
-	PetName  string `json:"pet_name"`
-	Mind     byte   `json:"mind"`
-	Stress   byte   `json:"stress"`
-	Tendency byte   `json:"tendency"`
+	PetNo      int    `json:"pet_no"`
+	OwnerNo    int    `json:"owner_no"`
+	PetName    string `json:"pet_name"`
+	Mind       byte   `json:"mind"`
+	Stress     byte   `json:"stress"`
+	Tendency   byte   `json:"tendency"`
+	PupID      uint32 `json:"pup_id"`
+	ItemID     uint16 `json:"item_id"`
+	Level      uint16 `json:"level"`
+	Exp        uint64 `json:"exp"`
+	CurHP      int    `json:"cur_hp"`
+	CurSP      int    `json:"cur_sp"`
+	CombatMode uint8  `json:"combat_mode"`
 }
 
 // GuildHistoryData modela historial de gremio en tGuildHistory.
@@ -796,8 +803,11 @@ type WorldSocialRepository interface {
 	DelPupils(charNo int) error
 	DelAllMasterPupils(charNo int) error
 	GetPetInfo(petNo int) (*PetData, error)
+	GetPetsByOwner(ownerNo int) ([]*PetData, error)
 	SetPetName(petNo int, ownerNo int, name string) error
 	SetPetTendency(petNo int, mind, stress byte) error
+	UpdatePetMetadata(petNo int, pupID uint32, itemID uint16) error
+	SavePetCombatState(petNo int, level uint16, exp uint64, curHP, curSP int, combatMode uint8) error
 	GetMiniHouseURL(charNo int) (string, error)
 	SetMiniHouseURL(charNo int, url string) error
 	GetMiniHouseVisitors(charNo int) (int, error)
