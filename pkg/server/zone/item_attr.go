@@ -417,10 +417,21 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			}
 			binary.LittleEndian.PutUint32(buf[8:12], dt)
 		}
-	case 36: // Pet / Minimon (26B, Zone.exe 0x004D06D0/0x004D0650/0x00517D00)
-		// buf[0..3]=PetRegistNumber, buf[4..19]=PetName(16B), buf[25]=DuringPetSummon
-		binary.LittleEndian.PutUint32(buf[0:4], c.PetRegistNumber)
-		copy(buf[4:20], c.PetName)
+	case 36: // Pet / Minimon (26B, Zone.exe 0x004D06D0/0x004D05F0/0x00517D00/0x0063F470)
+		// buf[0..3]=PetRegistNumber (0xFFFFFFFF si nuevo), buf[4..7]=0xFFFFFFFF/DeleteDateTime,
+		// buf[8..23]=PetName(16B), buf[24]=NUL, buf[25]=DuringPetSummon
+		if c.PetRegistNumber > 0 {
+			binary.LittleEndian.PutUint32(buf[0:4], c.PetRegistNumber)
+		} else {
+			binary.LittleEndian.PutUint32(buf[0:4], 0xFFFFFFFF)
+		}
+		if c.DeleteDateTime > 0 {
+			binary.LittleEndian.PutUint32(buf[4:8], c.DeleteDateTime)
+		} else {
+			binary.LittleEndian.PutUint32(buf[4:8], 0xFFFFFFFF)
+		}
+		copy(buf[8:24], c.PetName)
+		buf[24] = 0
 		if c.DuringPetSummon {
 			buf[25] = 1
 		}
@@ -566,8 +577,17 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		if len(buf) < 26 {
 			return false
 		}
-		c.PetRegistNumber = binary.LittleEndian.Uint32(buf[0:4])
-		c.PetName = strings.TrimRight(string(buf[4:20]), "\x00")
+		reg := binary.LittleEndian.Uint32(buf[0:4])
+		if reg != 0xFFFFFFFF {
+			c.PetRegistNumber = reg
+		} else {
+			c.PetRegistNumber = 0
+		}
+		dt := binary.LittleEndian.Uint32(buf[4:8])
+		if dt != 0xFFFFFFFF {
+			c.DeleteDateTime = dt
+		}
+		c.PetName = strings.TrimRight(string(buf[8:24]), "\x00")
 		c.DuringPetSummon = buf[25] != 0
 		return true
 	default:

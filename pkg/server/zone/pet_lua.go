@@ -483,8 +483,13 @@ func (m *ZoneMap) StepPetMovement(pet *ZonePet, dtSeconds float64) {
 				ratio := (dist - float64(followGap)) / dist
 				goalX := int32(float64(px) + dx*ratio)
 				goalY := int32(float64(py) + dy*ratio)
-				m.StartPetMoveTo(pet, goalX, goalY, 1000)
-				isMoving = true
+				pet.mu.RLock()
+				curTargetX, curTargetY := pet.TargetX, pet.TargetY
+				pet.mu.RUnlock()
+				if !isMoving || math.Hypot(float64(goalX-curTargetX), float64(goalY-curTargetY)) > 15 {
+					m.StartPetMoveTo(pet, goalX, goalY, 1000)
+					isMoving = true
+				}
 			}
 		} else {
 			pet.mu.Lock()

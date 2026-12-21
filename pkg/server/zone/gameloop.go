@@ -105,6 +105,9 @@ func (gl *MapGameLoop) tick100ms() {
 		if p.PendingCast != nil && !now.Before(p.PendingCast.ExecuteAt) && gl.zMap.handler != nil {
 			gl.zMap.handler.FinishPendingSkillCast(p, now)
 		}
+		if p.Pet != nil && gl.zMap.handler != nil {
+			gl.zMap.handler.TickActivePetWithDT(p, 0.1)
+		}
 		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() {
 			if now.Sub(p.LastAttackTime) >= 1000*time.Millisecond {
 				gl.executeAutoAttack(p, now)
@@ -609,9 +612,6 @@ func (gl *MapGameLoop) tick30s() {
 		for _, p := range gl.zMap.GetPlayers() {
 			if p == nil {
 				continue
-			}
-			if p.ActivePet != nil {
-				gl.zMap.handler.TickActivePet(p)
 			}
 			// Expiración automática en vivo de ítems temporales en Box 8 y Box 9
 			gl.zMap.handler.tickExpiredInventoryItems(p, now)

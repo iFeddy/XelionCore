@@ -200,7 +200,17 @@ func buildTargetInfoPacket(order uint8, targetHandle uint16, entity GridEntity) 
 		info.WriteUint32(0) // targetlp
 		info.WriteUint32(0) // targetmaxlp
 		info.WriteUint8(lv)
+	case *ZonePet:
+		hpOrder = 1
+		info.WriteUint32(100)
+		info.WriteUint32(100)
+		info.WriteUint32(50)
+		info.WriteUint32(50)
+		info.WriteUint32(0)
+		info.WriteUint32(0)
+		info.WriteUint8(1)
 	default:
+		hpOrder = 1
 		info.WriteUint32(100)
 		info.WriteUint32(100)
 		info.WriteUint32(50)

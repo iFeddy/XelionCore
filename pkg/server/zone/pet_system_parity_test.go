@@ -140,7 +140,7 @@ func TestP7_PetSystemParity100(t *testing.T) {
 		if len(rawAttr) != 26 {
 			t.Fatalf("expected 26B attr from DB for slot %d, got %dB", i, len(rawAttr))
 		}
-		if gotName := string(bytes.TrimRight(rawAttr[4:20], "\x00")); gotName != names[i] {
+		if gotName := string(bytes.TrimRight(rawAttr[8:24], "\x00")); gotName != names[i] {
 			t.Fatalf("item attr PetName = %q, want %q", gotName, names[i])
 		}
 	}

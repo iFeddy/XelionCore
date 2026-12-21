@@ -1246,16 +1246,21 @@ func (h *Handler) FeedActivePet(player *ZonePlayer, mindDelta, stressDelta int) 
 	return true
 }
 
-// TickActivePet ejecuta el paso de movimiento e IA Lua oficial (PetBase.lua) para la mascota activa.
-func (h *Handler) TickActivePet(player *ZonePlayer) {
+// TickActivePetWithDT ejecuta el paso de movimiento e IA Lua oficial (PetBase.lua) para la mascota activa con delta explícito.
+func (h *Handler) TickActivePetWithDT(player *ZonePlayer, dtSeconds float64) {
 	if player == nil || player.CurrentMap == nil {
 		return
 	}
 	if player.Pet != nil {
-		player.CurrentMap.StepPetMovement(player.Pet, 0.2)
+		player.CurrentMap.StepPetMovement(player.Pet, dtSeconds)
 		player.CurrentMap.TickPetAI(player.Pet)
 		syncLegacyActivePetState(player, player.Pet)
 	}
+}
+
+// TickActivePet ejecuta el paso de movimiento e IA Lua oficial (PetBase.lua) para la mascota activa.
+func (h *Handler) TickActivePet(player *ZonePlayer) {
+	h.TickActivePetWithDT(player, 0.2)
 }
 
 // Métodos ZoneMap bridgePet* requeridos por ZoneWorldBridge en mob_ai.go:
