@@ -33,6 +33,11 @@ type xelionPetEntry struct {
 	MaxHP         int     `json:"maxHp"`
 	SP            int     `json:"sp"`
 	MaxSP         int     `json:"maxSp"`
+	Str           int     `json:"str"`
+	End           int     `json:"end"`
+	Int           int     `json:"int"`
+	Dex           int     `json:"dex"`
+	Spr           int     `json:"spr"`
 	MinDmg        int     `json:"minDmg"`
 	MaxDmg        int     `json:"maxDmg"`
 	Def           int     `json:"def"`
@@ -249,6 +254,11 @@ func (h *Handler) sendPetUISyncWithError(player *ZonePlayer, errMsg string) {
 					MaxHP:         stats.MaxHP,
 					SP:            curSP,
 					MaxSP:         stats.MaxSP,
+					Str:           stats.Strength,
+					End:           stats.Constitution,
+					Int:           stats.Intelligence,
+					Dex:           stats.Dexterity,
+					Spr:           stats.MentalPower,
 					MinDmg:        stats.MinDmg,
 					MaxDmg:        stats.MaxDmg,
 					Def:           stats.Def,

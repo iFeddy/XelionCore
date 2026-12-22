@@ -1,30 +1,1510 @@
 {
   "pupIdx": "P_Honeying",
   "role": "Ágil / Crítico",
-  "base": {
-    "maxHp": 135,
-    "maxSp": 80,
-    "minDmg": 9,
-    "maxDmg": 14,
-    "def": 8,
-    "mDef": 10,
-    "hitRate": 92,
-    "evasion": 18,
-    "critRate": 12.0,
-    "attackRange": 80,
-    "attackSpeedMs": 1250,
-    "hpRegen": 5,
-    "spRegen": 4
-  },
-  "perLevel": {
-    "maxHp": 20,
-    "maxSp": 8,
-    "minDmg": 2.8,
-    "maxDmg": 3.8,
-    "def": 2.0,
-    "mDef": 2.2,
-    "hitRate": 2.5,
-    "evasion": 1.8,
-    "critRate": 0.25
-  }
+  "attackRange": 80,
+  "attackSpeedMs": 1250,
+  "hpRegen": 5,
+  "spRegen": 4,
+  "levels": [
+    {
+      "level": 1,
+      "strength": 4,
+      "constitution": 4,
+      "intelligence": 3,
+      "dexterity": 7,
+      "mentalPower": 4,
+      "maxHp": 65,
+      "maxSp": 40
+    },
+    {
+      "level": 2,
+      "strength": 5,
+      "constitution": 4,
+      "intelligence": 3,
+      "dexterity": 10,
+      "mentalPower": 4,
+      "maxHp": 65,
+      "maxSp": 40
+    },
+    {
+      "level": 3,
+      "strength": 6,
+      "constitution": 5,
+      "intelligence": 3,
+      "dexterity": 12,
+      "mentalPower": 5,
+      "maxHp": 65,
+      "maxSp": 55
+    },
+    {
+      "level": 4,
+      "strength": 8,
+      "constitution": 5,
+      "intelligence": 3,
+      "dexterity": 15,
+      "mentalPower": 6,
+      "maxHp": 65,
+      "maxSp": 69
+    },
+    {
+      "level": 5,
+      "strength": 10,
+      "constitution": 7,
+      "intelligence": 4,
+      "dexterity": 18,
+      "mentalPower": 7,
+      "maxHp": 78,
+      "maxSp": 83
+    },
+    {
+      "level": 6,
+      "strength": 11,
+      "constitution": 8,
+      "intelligence": 5,
+      "dexterity": 21,
+      "mentalPower": 9,
+      "maxHp": 90,
+      "maxSp": 102
+    },
+    {
+      "level": 7,
+      "strength": 13,
+      "constitution": 8,
+      "intelligence": 6,
+      "dexterity": 23,
+      "mentalPower": 10,
+      "maxHp": 102,
+      "maxSp": 115
+    },
+    {
+      "level": 8,
+      "strength": 14,
+      "constitution": 10,
+      "intelligence": 7,
+      "dexterity": 27,
+      "mentalPower": 11,
+      "maxHp": 118,
+      "maxSp": 129
+    },
+    {
+      "level": 9,
+      "strength": 16,
+      "constitution": 11,
+      "intelligence": 8,
+      "dexterity": 29,
+      "mentalPower": 13,
+      "maxHp": 130,
+      "maxSp": 147
+    },
+    {
+      "level": 10,
+      "strength": 18,
+      "constitution": 12,
+      "intelligence": 9,
+      "dexterity": 32,
+      "mentalPower": 14,
+      "maxHp": 147,
+      "maxSp": 162
+    },
+    {
+      "level": 11,
+      "strength": 19,
+      "constitution": 13,
+      "intelligence": 9,
+      "dexterity": 34,
+      "mentalPower": 14,
+      "maxHp": 159,
+      "maxSp": 175
+    },
+    {
+      "level": 12,
+      "strength": 21,
+      "constitution": 14,
+      "intelligence": 10,
+      "dexterity": 36,
+      "mentalPower": 16,
+      "maxHp": 172,
+      "maxSp": 194
+    },
+    {
+      "level": 13,
+      "strength": 22,
+      "constitution": 15,
+      "intelligence": 11,
+      "dexterity": 40,
+      "mentalPower": 17,
+      "maxHp": 188,
+      "maxSp": 207
+    },
+    {
+      "level": 14,
+      "strength": 24,
+      "constitution": 16,
+      "intelligence": 12,
+      "dexterity": 42,
+      "mentalPower": 18,
+      "maxHp": 200,
+      "maxSp": 221
+    },
+    {
+      "level": 15,
+      "strength": 25,
+      "constitution": 17,
+      "intelligence": 13,
+      "dexterity": 46,
+      "mentalPower": 20,
+      "maxHp": 217,
+      "maxSp": 239
+    },
+    {
+      "level": 16,
+      "strength": 26,
+      "constitution": 18,
+      "intelligence": 14,
+      "dexterity": 48,
+      "mentalPower": 21,
+      "maxHp": 229,
+      "maxSp": 254
+    },
+    {
+      "level": 17,
+      "strength": 28,
+      "constitution": 19,
+      "intelligence": 14,
+      "dexterity": 50,
+      "mentalPower": 22,
+      "maxHp": 241,
+      "maxSp": 267
+    },
+    {
+      "level": 18,
+      "strength": 30,
+      "constitution": 20,
+      "intelligence": 15,
+      "dexterity": 53,
+      "mentalPower": 23,
+      "maxHp": 258,
+      "maxSp": 286
+    },
+    {
+      "level": 19,
+      "strength": 31,
+      "constitution": 21,
+      "intelligence": 16,
+      "dexterity": 56,
+      "mentalPower": 24,
+      "maxHp": 270,
+      "maxSp": 299
+    },
+    {
+      "level": 20,
+      "strength": 34,
+      "constitution": 23,
+      "intelligence": 18,
+      "dexterity": 59,
+      "mentalPower": 27,
+      "maxHp": 290,
+      "maxSp": 323
+    },
+    {
+      "level": 21,
+      "strength": 37,
+      "constitution": 26,
+      "intelligence": 20,
+      "dexterity": 64,
+      "mentalPower": 30,
+      "maxHp": 310,
+      "maxSp": 346
+    },
+    {
+      "level": 22,
+      "strength": 40,
+      "constitution": 28,
+      "intelligence": 21,
+      "dexterity": 67,
+      "mentalPower": 32,
+      "maxHp": 330,
+      "maxSp": 365
+    },
+    {
+      "level": 23,
+      "strength": 42,
+      "constitution": 30,
+      "intelligence": 23,
+      "dexterity": 70,
+      "mentalPower": 34,
+      "maxHp": 351,
+      "maxSp": 388
+    },
+    {
+      "level": 24,
+      "strength": 46,
+      "constitution": 32,
+      "intelligence": 25,
+      "dexterity": 74,
+      "mentalPower": 37,
+      "maxHp": 367,
+      "maxSp": 411
+    },
+    {
+      "level": 25,
+      "strength": 48,
+      "constitution": 34,
+      "intelligence": 26,
+      "dexterity": 78,
+      "mentalPower": 39,
+      "maxHp": 387,
+      "maxSp": 429
+    },
+    {
+      "level": 26,
+      "strength": 51,
+      "constitution": 36,
+      "intelligence": 27,
+      "dexterity": 82,
+      "mentalPower": 41,
+      "maxHp": 408,
+      "maxSp": 453
+    },
+    {
+      "level": 27,
+      "strength": 54,
+      "constitution": 38,
+      "intelligence": 29,
+      "dexterity": 86,
+      "mentalPower": 44,
+      "maxHp": 428,
+      "maxSp": 476
+    },
+    {
+      "level": 28,
+      "strength": 57,
+      "constitution": 41,
+      "intelligence": 31,
+      "dexterity": 89,
+      "mentalPower": 46,
+      "maxHp": 449,
+      "maxSp": 495
+    },
+    {
+      "level": 29,
+      "strength": 59,
+      "constitution": 42,
+      "intelligence": 32,
+      "dexterity": 92,
+      "mentalPower": 49,
+      "maxHp": 465,
+      "maxSp": 518
+    },
+    {
+      "level": 30,
+      "strength": 62,
+      "constitution": 44,
+      "intelligence": 34,
+      "dexterity": 96,
+      "mentalPower": 51,
+      "maxHp": 485,
+      "maxSp": 542
+    },
+    {
+      "level": 31,
+      "strength": 65,
+      "constitution": 47,
+      "intelligence": 36,
+      "dexterity": 101,
+      "mentalPower": 54,
+      "maxHp": 506,
+      "maxSp": 564
+    },
+    {
+      "level": 32,
+      "strength": 68,
+      "constitution": 49,
+      "intelligence": 37,
+      "dexterity": 104,
+      "mentalPower": 56,
+      "maxHp": 526,
+      "maxSp": 583
+    },
+    {
+      "level": 33,
+      "strength": 70,
+      "constitution": 51,
+      "intelligence": 38,
+      "dexterity": 107,
+      "mentalPower": 59,
+      "maxHp": 546,
+      "maxSp": 606
+    },
+    {
+      "level": 34,
+      "strength": 74,
+      "constitution": 53,
+      "intelligence": 40,
+      "dexterity": 110,
+      "mentalPower": 61,
+      "maxHp": 562,
+      "maxSp": 630
+    },
+    {
+      "level": 35,
+      "strength": 76,
+      "constitution": 55,
+      "intelligence": 42,
+      "dexterity": 114,
+      "mentalPower": 63,
+      "maxHp": 582,
+      "maxSp": 648
+    },
+    {
+      "level": 36,
+      "strength": 79,
+      "constitution": 57,
+      "intelligence": 43,
+      "dexterity": 119,
+      "mentalPower": 66,
+      "maxHp": 603,
+      "maxSp": 672
+    },
+    {
+      "level": 37,
+      "strength": 82,
+      "constitution": 59,
+      "intelligence": 45,
+      "dexterity": 122,
+      "mentalPower": 68,
+      "maxHp": 623,
+      "maxSp": 694
+    },
+    {
+      "level": 38,
+      "strength": 85,
+      "constitution": 62,
+      "intelligence": 46,
+      "dexterity": 125,
+      "mentalPower": 70,
+      "maxHp": 643,
+      "maxSp": 713
+    },
+    {
+      "level": 39,
+      "strength": 87,
+      "constitution": 63,
+      "intelligence": 48,
+      "dexterity": 129,
+      "mentalPower": 73,
+      "maxHp": 660,
+      "maxSp": 736
+    },
+    {
+      "level": 40,
+      "strength": 90,
+      "constitution": 65,
+      "intelligence": 49,
+      "dexterity": 132,
+      "mentalPower": 76,
+      "maxHp": 680,
+      "maxSp": 760
+    },
+    {
+      "level": 41,
+      "strength": 94,
+      "constitution": 68,
+      "intelligence": 51,
+      "dexterity": 137,
+      "mentalPower": 78,
+      "maxHp": 700,
+      "maxSp": 783
+    },
+    {
+      "level": 42,
+      "strength": 96,
+      "constitution": 70,
+      "intelligence": 53,
+      "dexterity": 141,
+      "mentalPower": 80,
+      "maxHp": 721,
+      "maxSp": 802
+    },
+    {
+      "level": 43,
+      "strength": 99,
+      "constitution": 72,
+      "intelligence": 54,
+      "dexterity": 143,
+      "mentalPower": 83,
+      "maxHp": 741,
+      "maxSp": 825
+    },
+    {
+      "level": 44,
+      "strength": 102,
+      "constitution": 74,
+      "intelligence": 55,
+      "dexterity": 147,
+      "mentalPower": 86,
+      "maxHp": 758,
+      "maxSp": 848
+    },
+    {
+      "level": 45,
+      "strength": 105,
+      "constitution": 76,
+      "intelligence": 57,
+      "dexterity": 150,
+      "mentalPower": 87,
+      "maxHp": 778,
+      "maxSp": 866
+    },
+    {
+      "level": 46,
+      "strength": 107,
+      "constitution": 78,
+      "intelligence": 59,
+      "dexterity": 155,
+      "mentalPower": 90,
+      "maxHp": 798,
+      "maxSp": 890
+    },
+    {
+      "level": 47,
+      "strength": 110,
+      "constitution": 80,
+      "intelligence": 60,
+      "dexterity": 159,
+      "mentalPower": 93,
+      "maxHp": 818,
+      "maxSp": 913
+    },
+    {
+      "level": 48,
+      "strength": 113,
+      "constitution": 83,
+      "intelligence": 62,
+      "dexterity": 162,
+      "mentalPower": 95,
+      "maxHp": 838,
+      "maxSp": 932
+    },
+    {
+      "level": 49,
+      "strength": 116,
+      "constitution": 85,
+      "intelligence": 64,
+      "dexterity": 165,
+      "mentalPower": 97,
+      "maxHp": 859,
+      "maxSp": 955
+    },
+    {
+      "level": 50,
+      "strength": 118,
+      "constitution": 86,
+      "intelligence": 65,
+      "dexterity": 169,
+      "mentalPower": 100,
+      "maxHp": 875,
+      "maxSp": 979
+    },
+    {
+      "level": 51,
+      "strength": 122,
+      "constitution": 89,
+      "intelligence": 66,
+      "dexterity": 173,
+      "mentalPower": 103,
+      "maxHp": 895,
+      "maxSp": 1001
+    },
+    {
+      "level": 52,
+      "strength": 124,
+      "constitution": 91,
+      "intelligence": 68,
+      "dexterity": 177,
+      "mentalPower": 104,
+      "maxHp": 916,
+      "maxSp": 1020
+    },
+    {
+      "level": 53,
+      "strength": 127,
+      "constitution": 93,
+      "intelligence": 70,
+      "dexterity": 181,
+      "mentalPower": 107,
+      "maxHp": 936,
+      "maxSp": 1043
+    },
+    {
+      "level": 54,
+      "strength": 130,
+      "constitution": 95,
+      "intelligence": 71,
+      "dexterity": 183,
+      "mentalPower": 110,
+      "maxHp": 956,
+      "maxSp": 1067
+    },
+    {
+      "level": 55,
+      "strength": 133,
+      "constitution": 97,
+      "intelligence": 73,
+      "dexterity": 188,
+      "mentalPower": 112,
+      "maxHp": 973,
+      "maxSp": 1085
+    },
+    {
+      "level": 56,
+      "strength": 135,
+      "constitution": 99,
+      "intelligence": 74,
+      "dexterity": 192,
+      "mentalPower": 114,
+      "maxHp": 993,
+      "maxSp": 1109
+    },
+    {
+      "level": 57,
+      "strength": 138,
+      "constitution": 101,
+      "intelligence": 76,
+      "dexterity": 195,
+      "mentalPower": 117,
+      "maxHp": 1014,
+      "maxSp": 1131
+    },
+    {
+      "level": 58,
+      "strength": 141,
+      "constitution": 104,
+      "intelligence": 77,
+      "dexterity": 199,
+      "mentalPower": 119,
+      "maxHp": 1034,
+      "maxSp": 1150
+    },
+    {
+      "level": 59,
+      "strength": 144,
+      "constitution": 106,
+      "intelligence": 79,
+      "dexterity": 201,
+      "mentalPower": 122,
+      "maxHp": 1054,
+      "maxSp": 1173
+    },
+    {
+      "level": 60,
+      "strength": 147,
+      "constitution": 108,
+      "intelligence": 81,
+      "dexterity": 206,
+      "mentalPower": 125,
+      "maxHp": 1074,
+      "maxSp": 1202
+    },
+    {
+      "level": 61,
+      "strength": 151,
+      "constitution": 111,
+      "intelligence": 83,
+      "dexterity": 211,
+      "mentalPower": 128,
+      "maxHp": 1098,
+      "maxSp": 1225
+    },
+    {
+      "level": 62,
+      "strength": 155,
+      "constitution": 113,
+      "intelligence": 85,
+      "dexterity": 216,
+      "mentalPower": 131,
+      "maxHp": 1118,
+      "maxSp": 1248
+    },
+    {
+      "level": 63,
+      "strength": 158,
+      "constitution": 116,
+      "intelligence": 88,
+      "dexterity": 220,
+      "mentalPower": 134,
+      "maxHp": 1143,
+      "maxSp": 1276
+    },
+    {
+      "level": 64,
+      "strength": 162,
+      "constitution": 119,
+      "intelligence": 89,
+      "dexterity": 224,
+      "mentalPower": 137,
+      "maxHp": 1163,
+      "maxSp": 1300
+    },
+    {
+      "level": 65,
+      "strength": 166,
+      "constitution": 122,
+      "intelligence": 92,
+      "dexterity": 229,
+      "mentalPower": 140,
+      "maxHp": 1188,
+      "maxSp": 1322
+    },
+    {
+      "level": 66,
+      "strength": 170,
+      "constitution": 124,
+      "intelligence": 94,
+      "dexterity": 234,
+      "mentalPower": 143,
+      "maxHp": 1208,
+      "maxSp": 1351
+    },
+    {
+      "level": 67,
+      "strength": 174,
+      "constitution": 127,
+      "intelligence": 96,
+      "dexterity": 238,
+      "mentalPower": 146,
+      "maxHp": 1232,
+      "maxSp": 1374
+    },
+    {
+      "level": 68,
+      "strength": 178,
+      "constitution": 129,
+      "intelligence": 98,
+      "dexterity": 243,
+      "mentalPower": 149,
+      "maxHp": 1253,
+      "maxSp": 1402
+    },
+    {
+      "level": 69,
+      "strength": 181,
+      "constitution": 132,
+      "intelligence": 99,
+      "dexterity": 247,
+      "mentalPower": 152,
+      "maxHp": 1277,
+      "maxSp": 1425
+    },
+    {
+      "level": 70,
+      "strength": 185,
+      "constitution": 134,
+      "intelligence": 102,
+      "dexterity": 252,
+      "mentalPower": 155,
+      "maxHp": 1297,
+      "maxSp": 1449
+    },
+    {
+      "level": 71,
+      "strength": 189,
+      "constitution": 137,
+      "intelligence": 104,
+      "dexterity": 257,
+      "mentalPower": 158,
+      "maxHp": 1322,
+      "maxSp": 1476
+    },
+    {
+      "level": 72,
+      "strength": 193,
+      "constitution": 140,
+      "intelligence": 106,
+      "dexterity": 261,
+      "mentalPower": 161,
+      "maxHp": 1342,
+      "maxSp": 1500
+    },
+    {
+      "level": 73,
+      "strength": 196,
+      "constitution": 143,
+      "intelligence": 108,
+      "dexterity": 266,
+      "mentalPower": 164,
+      "maxHp": 1366,
+      "maxSp": 1523
+    },
+    {
+      "level": 74,
+      "strength": 200,
+      "constitution": 145,
+      "intelligence": 111,
+      "dexterity": 270,
+      "mentalPower": 167,
+      "maxHp": 1386,
+      "maxSp": 1551
+    },
+    {
+      "level": 75,
+      "strength": 204,
+      "constitution": 148,
+      "intelligence": 112,
+      "dexterity": 275,
+      "mentalPower": 170,
+      "maxHp": 1410,
+      "maxSp": 1574
+    },
+    {
+      "level": 76,
+      "strength": 207,
+      "constitution": 150,
+      "intelligence": 115,
+      "dexterity": 279,
+      "mentalPower": 174,
+      "maxHp": 1431,
+      "maxSp": 1603
+    },
+    {
+      "level": 77,
+      "strength": 211,
+      "constitution": 153,
+      "intelligence": 116,
+      "dexterity": 284,
+      "mentalPower": 176,
+      "maxHp": 1455,
+      "maxSp": 1625
+    },
+    {
+      "level": 78,
+      "strength": 215,
+      "constitution": 155,
+      "intelligence": 118,
+      "dexterity": 289,
+      "mentalPower": 179,
+      "maxHp": 1475,
+      "maxSp": 1649
+    },
+    {
+      "level": 79,
+      "strength": 218,
+      "constitution": 158,
+      "intelligence": 121,
+      "dexterity": 293,
+      "mentalPower": 183,
+      "maxHp": 1500,
+      "maxSp": 1677
+    },
+    {
+      "level": 80,
+      "strength": 222,
+      "constitution": 161,
+      "intelligence": 122,
+      "dexterity": 297,
+      "mentalPower": 185,
+      "maxHp": 1520,
+      "maxSp": 1701
+    },
+    {
+      "level": 81,
+      "strength": 226,
+      "constitution": 164,
+      "intelligence": 125,
+      "dexterity": 302,
+      "mentalPower": 188,
+      "maxHp": 1545,
+      "maxSp": 1723
+    },
+    {
+      "level": 82,
+      "strength": 230,
+      "constitution": 166,
+      "intelligence": 127,
+      "dexterity": 307,
+      "mentalPower": 192,
+      "maxHp": 1565,
+      "maxSp": 1752
+    },
+    {
+      "level": 83,
+      "strength": 234,
+      "constitution": 169,
+      "intelligence": 129,
+      "dexterity": 312,
+      "mentalPower": 194,
+      "maxHp": 1589,
+      "maxSp": 1775
+    },
+    {
+      "level": 84,
+      "strength": 238,
+      "constitution": 171,
+      "intelligence": 131,
+      "dexterity": 315,
+      "mentalPower": 198,
+      "maxHp": 1610,
+      "maxSp": 1803
+    },
+    {
+      "level": 85,
+      "strength": 241,
+      "constitution": 174,
+      "intelligence": 133,
+      "dexterity": 320,
+      "mentalPower": 201,
+      "maxHp": 1634,
+      "maxSp": 1826
+    },
+    {
+      "level": 86,
+      "strength": 245,
+      "constitution": 176,
+      "intelligence": 135,
+      "dexterity": 325,
+      "mentalPower": 203,
+      "maxHp": 1654,
+      "maxSp": 1850
+    },
+    {
+      "level": 87,
+      "strength": 249,
+      "constitution": 179,
+      "intelligence": 137,
+      "dexterity": 330,
+      "mentalPower": 207,
+      "maxHp": 1678,
+      "maxSp": 1877
+    },
+    {
+      "level": 88,
+      "strength": 252,
+      "constitution": 182,
+      "intelligence": 139,
+      "dexterity": 334,
+      "mentalPower": 210,
+      "maxHp": 1698,
+      "maxSp": 1901
+    },
+    {
+      "level": 89,
+      "strength": 256,
+      "constitution": 185,
+      "intelligence": 141,
+      "dexterity": 338,
+      "mentalPower": 212,
+      "maxHp": 1723,
+      "maxSp": 1924
+    },
+    {
+      "level": 90,
+      "strength": 260,
+      "constitution": 187,
+      "intelligence": 144,
+      "dexterity": 343,
+      "mentalPower": 216,
+      "maxHp": 1743,
+      "maxSp": 1952
+    },
+    {
+      "level": 91,
+      "strength": 263,
+      "constitution": 190,
+      "intelligence": 145,
+      "dexterity": 348,
+      "mentalPower": 219,
+      "maxHp": 1767,
+      "maxSp": 1975
+    },
+    {
+      "level": 92,
+      "strength": 267,
+      "constitution": 192,
+      "intelligence": 148,
+      "dexterity": 352,
+      "mentalPower": 222,
+      "maxHp": 1788,
+      "maxSp": 2004
+    },
+    {
+      "level": 93,
+      "strength": 271,
+      "constitution": 195,
+      "intelligence": 150,
+      "dexterity": 357,
+      "mentalPower": 225,
+      "maxHp": 1812,
+      "maxSp": 2026
+    },
+    {
+      "level": 94,
+      "strength": 274,
+      "constitution": 197,
+      "intelligence": 152,
+      "dexterity": 361,
+      "mentalPower": 228,
+      "maxHp": 1833,
+      "maxSp": 2050
+    },
+    {
+      "level": 95,
+      "strength": 278,
+      "constitution": 200,
+      "intelligence": 154,
+      "dexterity": 367,
+      "mentalPower": 231,
+      "maxHp": 1857,
+      "maxSp": 2078
+    },
+    {
+      "level": 96,
+      "strength": 282,
+      "constitution": 203,
+      "intelligence": 156,
+      "dexterity": 371,
+      "mentalPower": 234,
+      "maxHp": 1877,
+      "maxSp": 2101
+    },
+    {
+      "level": 97,
+      "strength": 286,
+      "constitution": 206,
+      "intelligence": 158,
+      "dexterity": 376,
+      "mentalPower": 237,
+      "maxHp": 1902,
+      "maxSp": 2124
+    },
+    {
+      "level": 98,
+      "strength": 290,
+      "constitution": 208,
+      "intelligence": 160,
+      "dexterity": 381,
+      "mentalPower": 240,
+      "maxHp": 1922,
+      "maxSp": 2153
+    },
+    {
+      "level": 99,
+      "strength": 294,
+      "constitution": 211,
+      "intelligence": 162,
+      "dexterity": 386,
+      "mentalPower": 243,
+      "maxHp": 1946,
+      "maxSp": 2176
+    },
+    {
+      "level": 100,
+      "strength": 298,
+      "constitution": 214,
+      "intelligence": 164,
+      "dexterity": 390,
+      "mentalPower": 247,
+      "maxHp": 1970,
+      "maxSp": 2204
+    },
+    {
+      "level": 101,
+      "strength": 301,
+      "constitution": 216,
+      "intelligence": 167,
+      "dexterity": 394,
+      "mentalPower": 249,
+      "maxHp": 1990,
+      "maxSp": 2227
+    },
+    {
+      "level": 102,
+      "strength": 305,
+      "constitution": 219,
+      "intelligence": 168,
+      "dexterity": 399,
+      "mentalPower": 252,
+      "maxHp": 2015,
+      "maxSp": 2251
+    },
+    {
+      "level": 103,
+      "strength": 309,
+      "constitution": 221,
+      "intelligence": 171,
+      "dexterity": 404,
+      "mentalPower": 256,
+      "maxHp": 2035,
+      "maxSp": 2278
+    },
+    {
+      "level": 104,
+      "strength": 312,
+      "constitution": 224,
+      "intelligence": 173,
+      "dexterity": 409,
+      "mentalPower": 258,
+      "maxHp": 2059,
+      "maxSp": 2302
+    },
+    {
+      "level": 105,
+      "strength": 316,
+      "constitution": 227,
+      "intelligence": 175,
+      "dexterity": 412,
+      "mentalPower": 261,
+      "maxHp": 2080,
+      "maxSp": 2325
+    },
+    {
+      "level": 106,
+      "strength": 320,
+      "constitution": 230,
+      "intelligence": 177,
+      "dexterity": 417,
+      "mentalPower": 265,
+      "maxHp": 2104,
+      "maxSp": 2353
+    },
+    {
+      "level": 107,
+      "strength": 323,
+      "constitution": 232,
+      "intelligence": 179,
+      "dexterity": 422,
+      "mentalPower": 267,
+      "maxHp": 2124,
+      "maxSp": 2376
+    },
+    {
+      "level": 108,
+      "strength": 327,
+      "constitution": 235,
+      "intelligence": 181,
+      "dexterity": 427,
+      "mentalPower": 271,
+      "maxHp": 2149,
+      "maxSp": 2404
+    },
+    {
+      "level": 109,
+      "strength": 331,
+      "constitution": 237,
+      "intelligence": 183,
+      "dexterity": 431,
+      "mentalPower": 274,
+      "maxHp": 2169,
+      "maxSp": 2427
+    },
+    {
+      "level": 110,
+      "strength": 334,
+      "constitution": 240,
+      "intelligence": 185,
+      "dexterity": 435,
+      "mentalPower": 276,
+      "maxHp": 2194,
+      "maxSp": 2451
+    },
+    {
+      "level": 111,
+      "strength": 338,
+      "constitution": 242,
+      "intelligence": 187,
+      "dexterity": 440,
+      "mentalPower": 280,
+      "maxHp": 2214,
+      "maxSp": 2479
+    },
+    {
+      "level": 112,
+      "strength": 342,
+      "constitution": 245,
+      "intelligence": 190,
+      "dexterity": 445,
+      "mentalPower": 283,
+      "maxHp": 2238,
+      "maxSp": 2502
+    },
+    {
+      "level": 113,
+      "strength": 346,
+      "constitution": 248,
+      "intelligence": 191,
+      "dexterity": 449,
+      "mentalPower": 285,
+      "maxHp": 2258,
+      "maxSp": 2525
+    },
+    {
+      "level": 114,
+      "strength": 350,
+      "constitution": 251,
+      "intelligence": 194,
+      "dexterity": 454,
+      "mentalPower": 289,
+      "maxHp": 2282,
+      "maxSp": 2554
+    },
+    {
+      "level": 115,
+      "strength": 354,
+      "constitution": 253,
+      "intelligence": 196,
+      "dexterity": 458,
+      "mentalPower": 292,
+      "maxHp": 2302,
+      "maxSp": 2576
+    },
+    {
+      "level": 116,
+      "strength": 357,
+      "constitution": 256,
+      "intelligence": 197,
+      "dexterity": 463,
+      "mentalPower": 295,
+      "maxHp": 2338,
+      "maxSp": 2597
+    },
+    {
+      "level": 117,
+      "strength": 361,
+      "constitution": 258,
+      "intelligence": 200,
+      "dexterity": 467,
+      "mentalPower": 298,
+      "maxHp": 2360,
+      "maxSp": 2623
+    },
+    {
+      "level": 118,
+      "strength": 365,
+      "constitution": 261,
+      "intelligence": 201,
+      "dexterity": 472,
+      "mentalPower": 301,
+      "maxHp": 2382,
+      "maxSp": 2649
+    },
+    {
+      "level": 119,
+      "strength": 368,
+      "constitution": 263,
+      "intelligence": 204,
+      "dexterity": 477,
+      "mentalPower": 304,
+      "maxHp": 2404,
+      "maxSp": 2673
+    },
+    {
+      "level": 120,
+      "strength": 372,
+      "constitution": 266,
+      "intelligence": 206,
+      "dexterity": 481,
+      "mentalPower": 307,
+      "maxHp": 2426,
+      "maxSp": 2699
+    },
+    {
+      "level": 121,
+      "strength": 376,
+      "constitution": 269,
+      "intelligence": 208,
+      "dexterity": 485,
+      "mentalPower": 310,
+      "maxHp": 2449,
+      "maxSp": 2725
+    },
+    {
+      "level": 122,
+      "strength": 380,
+      "constitution": 272,
+      "intelligence": 210,
+      "dexterity": 490,
+      "mentalPower": 313,
+      "maxHp": 2470,
+      "maxSp": 2750
+    },
+    {
+      "level": 123,
+      "strength": 383,
+      "constitution": 274,
+      "intelligence": 213,
+      "dexterity": 495,
+      "mentalPower": 316,
+      "maxHp": 2493,
+      "maxSp": 2776
+    },
+    {
+      "level": 124,
+      "strength": 387,
+      "constitution": 277,
+      "intelligence": 214,
+      "dexterity": 500,
+      "mentalPower": 320,
+      "maxHp": 2515,
+      "maxSp": 2801
+    },
+    {
+      "level": 125,
+      "strength": 391,
+      "constitution": 279,
+      "intelligence": 217,
+      "dexterity": 504,
+      "mentalPower": 322,
+      "maxHp": 2538,
+      "maxSp": 2826
+    },
+    {
+      "level": 126,
+      "strength": 394,
+      "constitution": 282,
+      "intelligence": 218,
+      "dexterity": 508,
+      "mentalPower": 325,
+      "maxHp": 2559,
+      "maxSp": 2852
+    },
+    {
+      "level": 127,
+      "strength": 398,
+      "constitution": 284,
+      "intelligence": 220,
+      "dexterity": 513,
+      "mentalPower": 329,
+      "maxHp": 2582,
+      "maxSp": 2878
+    },
+    {
+      "level": 128,
+      "strength": 402,
+      "constitution": 287,
+      "intelligence": 223,
+      "dexterity": 518,
+      "mentalPower": 331,
+      "maxHp": 2604,
+      "maxSp": 2902
+    },
+    {
+      "level": 129,
+      "strength": 406,
+      "constitution": 290,
+      "intelligence": 224,
+      "dexterity": 523,
+      "mentalPower": 334,
+      "maxHp": 2626,
+      "maxSp": 2928
+    },
+    {
+      "level": 130,
+      "strength": 410,
+      "constitution": 293,
+      "intelligence": 227,
+      "dexterity": 526,
+      "mentalPower": 338,
+      "maxHp": 2648,
+      "maxSp": 2954
+    },
+    {
+      "level": 131,
+      "strength": 414,
+      "constitution": 295,
+      "intelligence": 229,
+      "dexterity": 531,
+      "mentalPower": 340,
+      "maxHp": 2670,
+      "maxSp": 2979
+    },
+    {
+      "level": 132,
+      "strength": 417,
+      "constitution": 298,
+      "intelligence": 231,
+      "dexterity": 536,
+      "mentalPower": 344,
+      "maxHp": 2693,
+      "maxSp": 3005
+    },
+    {
+      "level": 133,
+      "strength": 421,
+      "constitution": 300,
+      "intelligence": 233,
+      "dexterity": 541,
+      "mentalPower": 347,
+      "maxHp": 2714,
+      "maxSp": 3030
+    },
+    {
+      "level": 134,
+      "strength": 425,
+      "constitution": 303,
+      "intelligence": 235,
+      "dexterity": 545,
+      "mentalPower": 349,
+      "maxHp": 2737,
+      "maxSp": 3055
+    },
+    {
+      "level": 135,
+      "strength": 428,
+      "constitution": 305,
+      "intelligence": 237,
+      "dexterity": 549,
+      "mentalPower": 353,
+      "maxHp": 2759,
+      "maxSp": 3081
+    },
+    {
+      "level": 136,
+      "strength": 432,
+      "constitution": 308,
+      "intelligence": 239,
+      "dexterity": 554,
+      "mentalPower": 356,
+      "maxHp": 2782,
+      "maxSp": 3107
+    },
+    {
+      "level": 137,
+      "strength": 436,
+      "constitution": 311,
+      "intelligence": 241,
+      "dexterity": 559,
+      "mentalPower": 358,
+      "maxHp": 2803,
+      "maxSp": 3132
+    },
+    {
+      "level": 138,
+      "strength": 439,
+      "constitution": 314,
+      "intelligence": 243,
+      "dexterity": 563,
+      "mentalPower": 362,
+      "maxHp": 2826,
+      "maxSp": 3157
+    },
+    {
+      "level": 139,
+      "strength": 443,
+      "constitution": 316,
+      "intelligence": 246,
+      "dexterity": 568,
+      "mentalPower": 365,
+      "maxHp": 2848,
+      "maxSp": 3183
+    },
+    {
+      "level": 140,
+      "strength": 447,
+      "constitution": 319,
+      "intelligence": 247,
+      "dexterity": 572,
+      "mentalPower": 368,
+      "maxHp": 2870,
+      "maxSp": 3208
+    },
+    {
+      "level": 141,
+      "strength": 450,
+      "constitution": 321,
+      "intelligence": 250,
+      "dexterity": 577,
+      "mentalPower": 371,
+      "maxHp": 2892,
+      "maxSp": 3234
+    },
+    {
+      "level": 142,
+      "strength": 454,
+      "constitution": 324,
+      "intelligence": 252,
+      "dexterity": 581,
+      "mentalPower": 374,
+      "maxHp": 2914,
+      "maxSp": 3259
+    },
+    {
+      "level": 143,
+      "strength": 458,
+      "constitution": 326,
+      "intelligence": 254,
+      "dexterity": 586,
+      "mentalPower": 377,
+      "maxHp": 2937,
+      "maxSp": 3284
+    },
+    {
+      "level": 144,
+      "strength": 462,
+      "constitution": 329,
+      "intelligence": 256,
+      "dexterity": 591,
+      "mentalPower": 380,
+      "maxHp": 2958,
+      "maxSp": 3310
+    },
+    {
+      "level": 145,
+      "strength": 466,
+      "constitution": 332,
+      "intelligence": 258,
+      "dexterity": 595,
+      "mentalPower": 383,
+      "maxHp": 2981,
+      "maxSp": 3335
+    },
+    {
+      "level": 146,
+      "strength": 470,
+      "constitution": 335,
+      "intelligence": 260,
+      "dexterity": 599,
+      "mentalPower": 386,
+      "maxHp": 3003,
+      "maxSp": 3361
+    },
+    {
+      "level": 147,
+      "strength": 474,
+      "constitution": 337,
+      "intelligence": 262,
+      "dexterity": 604,
+      "mentalPower": 389,
+      "maxHp": 3025,
+      "maxSp": 3386
+    },
+    {
+      "level": 148,
+      "strength": 477,
+      "constitution": 340,
+      "intelligence": 264,
+      "dexterity": 609,
+      "mentalPower": 392,
+      "maxHp": 3047,
+      "maxSp": 3411
+    },
+    {
+      "level": 149,
+      "strength": 481,
+      "constitution": 343,
+      "intelligence": 266,
+      "dexterity": 614,
+      "mentalPower": 395,
+      "maxHp": 3070,
+      "maxSp": 3437
+    },
+    {
+      "level": 150,
+      "strength": 485,
+      "constitution": 345,
+      "intelligence": 269,
+      "dexterity": 618,
+      "mentalPower": 398,
+      "maxHp": 3092,
+      "maxSp": 3463
+    }
+  ]
 }

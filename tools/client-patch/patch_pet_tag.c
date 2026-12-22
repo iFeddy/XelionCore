@@ -1,17 +1,41 @@
 // XelionCore — Floating Pet Owner Tag (<de NombreDueño>) (Win32 x86, pure C)
-// Renders a small guild-style yellow label above each active Pet nameplate using D3DXFont.
+// Uses Fiesta.bin's native NiCamera (0x00B19EA8), GetHeadWorldPos (0x00635400),
+// and WorldToScreen (0x008B6F70) — exact same pipeline as SpeechBubbleWin —
+// to render a crisp guild-style yellow label above each Pet's nameplate.
 
 #include "patch_common.h"
 #include <d3d9.h>
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-#define FIESTA_ADDR_OBJMGR      0x00A8BA98u
-#define FIESTA_ADDR_GET_OBJECT  0x006466B0u
-#define MAX_PET_TAGS            64
+#define FIESTA_ADDR_OBJMGR           0x00A8BA98u
+#define FIESTA_ADDR_GET_OBJECT       0x006466B0u
+#define FIESTA_ADDR_IS_NAME_VISIBLE  0x006172F0u
+#define FIESTA_ADDR_GET_HEAD_POS     0x00635400u
+#define FIESTA_ADDR_WORLD_TO_SCREEN  0x008B6F70u
+#define FIESTA_ADDR_MAIN_CAMERA_PTR  0x00B19EA8u
+#define FIESTA_ADDR_SCREEN_WIDTH     0x00A77A04u
+#define FIESTA_ADDR_SCREEN_HEIGHT    0x00A77A08u
+#define FIESTA_ADDR_NAMETAG_BOX_OPT  0x00B44F33u
+#define MAX_PET_TAGS                 64
 
-typedef void* (__thiscall *PFN_GetObjectByHandle)(void* objMgr, uint32_t handle);
+typedef struct {
+    float    x, y, z, rhw;
+    D3DCOLOR color;
+} PetTagQuadVertex;
+#define PET_TAG_QUAD_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE)
+
+typedef void*   (__thiscall *PFN_GetObjectByHandle)(void* objMgr, uint32_t handle);
+typedef uint8_t (__cdecl    *PFN_IsNameVisible)(uint32_t handle);
+typedef void    (__thiscall *PFN_GetHeadWorldPos)(void* obj, float* outVec3);
+typedef uint8_t (__cdecl    *PFN_WorldToScreen)(
+    void* niCamera,
+    float screenW,
+    float screenH,
+    float worldX,
+    float worldY,
+    float worldZ,
+    float* outScreenVec3);
 
 typedef HRESULT (WINAPI *PFN_D3DXCreateFontA)(
     IDirect3DDevice9* pDevice,
@@ -29,8 +53,7 @@ typedef HRESULT (WINAPI *PFN_D3DXCreateFontA)(
 
 // ID3DXFont vtable slots (d3dx9core.h):
 //   Release=2, DrawTextA=14, OnLostDevice=16, OnResetDevice=17
-typedef ULONG (WINAPI *PFN_FontRelease)(void* self);
-typedef INT   (WINAPI *PFN_FontDrawTextA)(void* self, void* sprite, LPCSTR str, INT count, LPRECT rect, DWORD format, D3DCOLOR color);
+typedef INT     (WINAPI *PFN_FontDrawTextA)(void* self, void* sprite, LPCSTR str, INT count, LPRECT rect, DWORD format, D3DCOLOR color);
 typedef HRESULT (WINAPI *PFN_FontNotify)(void* self);
 
 typedef struct {
@@ -39,12 +62,6 @@ typedef struct {
 } PetOwnerTag;
 
 static PetOwnerTag            g_PetTags[MAX_PET_TAGS];
-static float                  g_PendingView[16];
-static BOOL                   g_HasPendingView = FALSE;
-static float                  g_LastView3D[16];
-static float                  g_LastProj3D[16];
-static BOOL                   g_HasView3D      = FALSE;
-static BOOL                   g_HasProj3D      = FALSE;
 static void*                  g_TagFont        = NULL;
 static BOOL                   g_FontFailed     = FALSE;
 static IDirect3DStateBlock9*  g_TagStateBlock  = NULL;
@@ -89,27 +106,10 @@ void PatchPetTag_Clear(void) {
     memset(g_PetTags, 0, sizeof(g_PetTags));
 }
 
+// Kept as no-op for header compatibility with patch_ultralight.c.
 void PatchPetTag_OnSetTransform(DWORD state, const float* mat) {
-    if (mat == NULL) return;
-    if (state == (DWORD)D3DTS_VIEW) {
-        memcpy(g_PendingView, mat, sizeof(g_PendingView));
-        g_HasPendingView = TRUE;
-    } else if (state == (DWORD)D3DTS_PROJECTION) {
-        // NiDX9Renderer::vfunc_70 sets D3DTS_VIEW then D3DTS_PROJECTION.
-        // Only commit view+proj for the main 3D world perspective camera:
-        //   - perspective: m[15] ~= 0.0, m[11] ~= 1.0
-        //   - not 1:1 unit pass: !(m[0] ~= 1.0 && m[5] ~= 1.0)
-        //   - not origin-centered view: |V12| + |V13| + |V14| > 1.0
-        if (fabsf(mat[15]) < 0.001f && fabsf(mat[11] - 1.0f) < 0.001f &&
-            !(fabsf(mat[0] - 1.0f) < 0.001f && fabsf(mat[5] - 1.0f) < 0.001f) &&
-            g_HasPendingView &&
-            (fabsf(g_PendingView[12]) + fabsf(g_PendingView[13]) + fabsf(g_PendingView[14]) > 1.0f)) {
-            memcpy(g_LastProj3D, mat, sizeof(g_LastProj3D));
-            g_HasProj3D = TRUE;
-            memcpy(g_LastView3D, g_PendingView, sizeof(g_LastView3D));
-            g_HasView3D = TRUE;
-        }
-    }
+    (void)state;
+    (void)mat;
 }
 
 static BOOL EnsureTagFont(IDirect3DDevice9* dev) {
@@ -131,23 +131,23 @@ static BOOL EnsureTagFont(IDirect3DDevice9* dev) {
     void* font = NULL;
     HRESULT hr = createFont(
         dev,
-        12,                     // small crisp guild-style height
+        14,
         0,
-        FW_BOLD,
+        FW_NORMAL, // Evita faux-bold de GDI32 sobre Inter SemiBold (igual que patch_font.c)
         1,
         FALSE,
         DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS,
         ANTIALIASED_QUALITY,
         DEFAULT_PITCH | FF_DONTCARE,
-        "Tahoma",
+        "Inter SemiBold",
         &font);
     if (FAILED(hr) || font == NULL) {
         g_FontFailed = TRUE;
         return FALSE;
     }
     g_TagFont = font;
-    XelionLog("[PetTag] Created ID3DXFont (Tahoma 12 bold)");
+    XelionLog("[PetTag] Created ID3DXFont (Inter SemiBold 14)");
     return TRUE;
 }
 
@@ -169,36 +169,8 @@ void PatchPetTag_OnResetDevice(void) {
     }
 }
 
-static BOOL ProjectPoint3D(float x, float y, float z, const D3DVIEWPORT9* vp, float* outX, float* outY) {
-    const float* V = g_LastView3D;
-    const float* P = g_LastProj3D;
-
-    float vx = x * V[0] + y * V[4] + z * V[8]  + V[12];
-    float vy = x * V[1] + y * V[5] + z * V[9]  + V[13];
-    float vz = x * V[2] + y * V[6] + z * V[10] + V[14];
-    float vw = x * V[3] + y * V[7] + z * V[11] + V[15];
-
-    float cx = vx * P[0] + vy * P[4] + vz * P[8]  + vw * P[12];
-    float cy = vx * P[1] + vy * P[5] + vz * P[9]  + vw * P[13];
-    float cz = vx * P[2] + vy * P[6] + vz * P[10] + vw * P[14];
-    float cw = vx * P[3] + vy * P[7] + vz * P[11] + vw * P[15];
-
-    if (cw <= 0.001f) return FALSE;
-    float invW = 1.0f / cw;
-    float ndcX = cx * invW;
-    float ndcY = cy * invW;
-    float ndcZ = cz * invW;
-
-    if (ndcZ < 0.0f || ndcZ > 1.0f) return FALSE;
-    if (ndcX < -1.1f || ndcX > 1.1f || ndcY < -1.1f || ndcY > 1.1f) return FALSE;
-
-    *outX = (float)vp->X + (ndcX + 1.0f) * 0.5f * (float)vp->Width;
-    *outY = (float)vp->Y + (1.0f - ndcY) * 0.5f * (float)vp->Height;
-    return TRUE;
-}
-
 void PatchPetTag_Render(void* d3dDevice) {
-    if (!g_HasView3D || !g_HasProj3D || d3dDevice == NULL) return;
+    if (d3dDevice == NULL) return;
 
     int any = 0;
     for (int i = 0; i < MAX_PET_TAGS; ++i) {
@@ -208,6 +180,13 @@ void PatchPetTag_Render(void* d3dDevice) {
         }
     }
     if (!any) return;
+
+    void* cam = *(void* const*)(uintptr_t)FIESTA_ADDR_MAIN_CAMERA_PTR;
+    if (cam == NULL) return;
+
+    uint32_t sw = *(const uint32_t*)(uintptr_t)FIESTA_ADDR_SCREEN_WIDTH;
+    uint32_t sh = *(const uint32_t*)(uintptr_t)FIESTA_ADDR_SCREEN_HEIGHT;
+    if (sw == 0 || sh == 0) return;
 
     IDirect3DDevice9* dev = (IDirect3DDevice9*)d3dDevice;
     if (!EnsureTagFont(dev)) return;
@@ -219,22 +198,12 @@ void PatchPetTag_Render(void* d3dDevice) {
     }
 
     D3DVIEWPORT9 vp;
-    BOOL hasViewport = FALSE;
-    IDirect3DSurface9* rt = NULL;
-    if (SUCCEEDED(dev->lpVtbl->GetRenderTarget(dev, 0, &rt)) && rt != NULL) {
-        D3DSURFACE_DESC desc;
-        if (SUCCEEDED(rt->lpVtbl->GetDesc(rt, &desc)) && desc.Width > 0 && desc.Height > 0) {
-            vp.X = 0;
-            vp.Y = 0;
-            vp.Width = desc.Width;
-            vp.Height = desc.Height;
-            vp.MinZ = 0.0f;
-            vp.MaxZ = 1.0f;
-            hasViewport = TRUE;
-        }
-        rt->lpVtbl->Release(rt);
-    }
-    if (!hasViewport && FAILED(dev->lpVtbl->GetViewport(dev, &vp))) return;
+    vp.X = 0;
+    vp.Y = 0;
+    vp.Width = sw;
+    vp.Height = sh;
+    vp.MinZ = 0.0f;
+    vp.MaxZ = 1.0f;
 
     if (g_TagStateBlock != NULL) {
         g_TagStateBlock->lpVtbl->Capture(g_TagStateBlock);
@@ -243,39 +212,87 @@ void PatchPetTag_Render(void* d3dDevice) {
     dev->lpVtbl->SetVertexShader(dev, NULL);
     dev->lpVtbl->SetPixelShader(dev, NULL);
     dev->lpVtbl->SetRenderState(dev, D3DRS_ZENABLE, FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_ZWRITEENABLE, FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_CULLMODE, D3DCULL_NONE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_LIGHTING, FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_FOGENABLE, FALSE);
     dev->lpVtbl->SetRenderState(dev, D3DRS_SCISSORTESTENABLE, FALSE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_ALPHABLENDENABLE, TRUE);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    dev->lpVtbl->SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 
     void** fontVtbl = *(void***)g_TagFont;
-    PFN_FontDrawTextA drawText = (PFN_FontDrawTextA)fontVtbl[14];
-    PFN_GetObjectByHandle getObj = (PFN_GetObjectByHandle)(uintptr_t)FIESTA_ADDR_GET_OBJECT;
+    PFN_FontDrawTextA     drawText      = (PFN_FontDrawTextA)fontVtbl[14];
+    PFN_GetObjectByHandle getObj        = (PFN_GetObjectByHandle)(uintptr_t)FIESTA_ADDR_GET_OBJECT;
+    PFN_IsNameVisible     isNameVisible = (PFN_IsNameVisible)(uintptr_t)FIESTA_ADDR_IS_NAME_VISIBLE;
+    PFN_GetHeadWorldPos   getHeadPos    = (PFN_GetHeadWorldPos)(uintptr_t)FIESTA_ADDR_GET_HEAD_POS;
+    PFN_WorldToScreen     worldToScreen = (PFN_WorldToScreen)(uintptr_t)FIESTA_ADDR_WORLD_TO_SCREEN;
 
     for (int i = 0; i < MAX_PET_TAGS; ++i) {
         if (g_PetTags[i].handle == 0 || g_PetTags[i].owner[0] == '\0') continue;
+        if (!isNameVisible((uint32_t)g_PetTags[i].handle)) continue;
         void* pet = getObj((void*)(uintptr_t)FIESTA_ADDR_OBJMGR, (uint32_t)g_PetTags[i].handle);
         if (pet == NULL) continue;
 
-        // World position from Pet::vfunc_52 @ 0x42f670 (pet + 0x73C)
-        const float* pos = (const float*)((const uint8_t*)pet + 0x73Cu);
-        float sx = 0.0f, sy = 0.0f;
-        if (!ProjectPoint3D(pos[0], pos[1], pos[2] + 38.0f, &vp, &sx, &sy)) continue;
+        float headPos[3] = { 0.0f, 0.0f, 0.0f };
+        getHeadPos(pet, headPos);
+
+        float screenPos[3] = { 0.0f, 0.0f, 0.0f };
+        if (!worldToScreen(cam, (float)sw, (float)sh, headPos[0], headPos[1], headPos[2], screenPos)) {
+            continue;
+        }
+        if (screenPos[0] < -100.0f || screenPos[0] > (float)sw + 100.0f ||
+            screenPos[1] < -50.0f  || screenPos[1] > (float)sh + 50.0f) {
+            continue;
+        }
 
         char label[40];
-        snprintf(label, sizeof(label), "<de %s>", g_PetTags[i].owner);
+        snprintf(label, sizeof(label), "de %s", g_PetTags[i].owner);
 
-        int cx = (int)sx;
-        int cy = (int)sy - 14; // sit neatly above the native pet name
+        int cx = (int)screenPos[0];
+        int cy = (int)screenPos[1] - 10; // sit cleanly right below the pet's native white name
 
-        RECT rcShadow = { cx - 99, cy + 1, cx + 101, cy + 21 };
-        drawText(g_TagFont, NULL, label, -1, &rcShadow, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
+        uint8_t nameBoxOn = *(const uint8_t*)(uintptr_t)FIESTA_ADDR_NAMETAG_BOX_OPT;
+        if (nameBoxOn != 0) {
+            RECT rcCalc = { 0, 0, 0, 0 };
+            drawText(g_TagFont, NULL, label, -1, &rcCalc, DT_CALCRECT | DT_SINGLELINE, 0xFFFFFFFFu);
+            int tw = rcCalc.right - rcCalc.left;
+            int th = rcCalc.bottom - rcCalc.top;
+            if (tw > 0 && th > 0) {
+                float x0 = (float)(cx - tw / 2 - 5) - 0.5f;
+                float x1 = (float)(cx + (tw + 1) / 2 + 5) - 0.5f;
+                float y0 = (float)(cy - 1) - 0.5f;
+                float y1 = (float)(cy + th + 1) - 0.5f;
+                PetTagQuadVertex bg[4] = {
+                    { x0, y0, 0.0f, 1.0f, 0x8C000000u },
+                    { x1, y0, 0.0f, 1.0f, 0x8C000000u },
+                    { x0, y1, 0.0f, 1.0f, 0x8C000000u },
+                    { x1, y1, 0.0f, 1.0f, 0x8C000000u },
+                };
+                dev->lpVtbl->SetTexture(dev, 0, NULL);
+                dev->lpVtbl->SetFVF(dev, PET_TAG_QUAD_FVF);
+                dev->lpVtbl->DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, bg, sizeof(PetTagQuadVertex));
+            }
+        } else {
+            // Classic mode (no dark box): subtle 1px black outline
+            RECT rcS1 = { cx - 101, cy,     cx + 99,  cy + 20 };
+            RECT rcS2 = { cx - 99,  cy,     cx + 101, cy + 20 };
+            RECT rcS3 = { cx - 100, cy - 1, cx + 100, cy + 19 };
+            RECT rcS4 = { cx - 100, cy + 1, cx + 100, cy + 21 };
+            drawText(g_TagFont, NULL, label, -1, &rcS1, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
+            drawText(g_TagFont, NULL, label, -1, &rcS2, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
+            drawText(g_TagFont, NULL, label, -1, &rcS3, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
+            drawText(g_TagFont, NULL, label, -1, &rcS4, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
+        }
 
         RECT rcText = { cx - 100, cy, cx + 100, cy + 20 };
         drawText(g_TagFont, NULL, label, -1, &rcText, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFFFFE040u);
 
         if (!g_LoggedFirstTag) {
             g_LoggedFirstTag = TRUE;
-            XelionLog("[PetTag] First tag drawn: handle=0x%04X owner='%s' world=(%.1f,%.1f,%.1f) screen=(%.1f,%.1f)",
+            XelionLog("[PetTag] First native-projected tag drawn: handle=0x%04X owner='%s' head=(%.1f,%.1f,%.1f) screen=(%.1f,%.1f)",
                       (unsigned)g_PetTags[i].handle, g_PetTags[i].owner,
-                      pos[0], pos[1], pos[2], sx, sy);
+                      headPos[0], headPos[1], headPos[2], screenPos[0], screenPos[1]);
         }
     }
 

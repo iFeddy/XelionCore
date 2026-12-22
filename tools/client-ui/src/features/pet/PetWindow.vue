@@ -22,6 +22,11 @@ interface PetEntry {
   maxHp: number
   sp: number
   maxSp: number
+  str: number
+  end: number
+  int: number
+  dex: number
+  spr: number
   minDmg: number
   maxDmg: number
   def: number
@@ -286,9 +291,31 @@ onUnmounted(() => {
       </div>
 
       <!-- Stats de Combate -->
-      <div class="p-2.5 rounded border border-slate-700/80 bg-slate-900/75 space-y-1.5">
+      <div class="p-2.5 rounded border border-slate-700/80 bg-slate-900/75 space-y-2">
         <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
-          Stats de Combate
+          Atributos &amp; Combate
+        </div>
+        <div class="grid grid-cols-5 gap-1.5 text-[11px] text-center">
+          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+            <div class="text-[9px] text-slate-400">STR</div>
+            <div class="font-bold tabular-nums text-amber-200">{{ selectedPet.str ?? 0 }}</div>
+          </div>
+          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+            <div class="text-[9px] text-slate-400">END</div>
+            <div class="font-bold tabular-nums text-emerald-200">{{ selectedPet.end ?? 0 }}</div>
+          </div>
+          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+            <div class="text-[9px] text-slate-400">INT</div>
+            <div class="font-bold tabular-nums text-sky-200">{{ selectedPet.int ?? 0 }}</div>
+          </div>
+          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+            <div class="text-[9px] text-slate-400">DEX</div>
+            <div class="font-bold tabular-nums text-lime-200">{{ selectedPet.dex ?? 0 }}</div>
+          </div>
+          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+            <div class="text-[9px] text-slate-400">SPR</div>
+            <div class="font-bold tabular-nums text-violet-200">{{ selectedPet.spr ?? 0 }}</div>
+          </div>
         </div>
         <div class="grid grid-cols-3 gap-2 text-[11px]">
           <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">

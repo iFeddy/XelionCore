@@ -228,8 +228,14 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 	if maxD > minD {
 		dmg += rand.Intn(maxD - minD + 1)
 	}
-	// Probabilidad simple de fallo basada en hitRate
-	if hitRate < 100 && rand.Intn(100) >= hitRate {
+	// Precisión basada en TH (DEX) de la mascota frente al nivel del mob (35%..98%)
+	hitPct := 80 + (hitRate - int(targetMob.Level)*2)
+	if hitPct < 35 {
+		hitPct = 35
+	} else if hitPct > 98 {
+		hitPct = 98
+	}
+	if rand.Intn(100) >= hitPct {
 		emitSwingDamage(zMap, pet, targetMob, petHandle, targetMob.Handle, 0, uint32(targetMob.CurHP), false, true, false, 1)
 		return
 	}
@@ -288,10 +294,10 @@ func (h *Handler) DamagePet(zMap *ZoneMap, player *ZonePlayer, attackerHandle ui
 	}
 	pet := player.Pet
 	pet.mu.Lock()
-	// Evasión basada en stat de la pet (cap 40%)
-	evaChance := pet.Evasion / 3
-	if evaChance > 40 {
-		evaChance = 40
+	// Evasión basada en TB (DEX) de la pet (cap 35%)
+	evaChance := pet.Evasion / 6
+	if evaChance > 35 {
+		evaChance = 35
 	}
 	if evaChance > 0 && rand.Intn(100) < evaChance {
 		petH := pet.Handle

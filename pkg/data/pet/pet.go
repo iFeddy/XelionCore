@@ -15,47 +15,40 @@ type ExpRow struct {
 	NextExp uint64 `json:"nextExp"`
 }
 
-// BaseStats holds level-1 attributes for a pet species.
-type BaseStats struct {
-	MaxHP         int     `json:"maxHp"`
-	MaxSP         int     `json:"maxSp"`
-	MinDmg        int     `json:"minDmg"`
-	MaxDmg        int     `json:"maxDmg"`
-	Def           int     `json:"def"`
-	MDef          int     `json:"mDef"`
-	HitRate       int     `json:"hitRate"`
-	Evasion       int     `json:"evasion"`
-	CritRate      float64 `json:"critRate"`
-	AttackRange   int32   `json:"attackRange"`
-	AttackSpeedMs int     `json:"attackSpeedMs"`
-	HPRegen       int     `json:"hpRegen"`
-	SPRegen       int     `json:"spRegen"`
+// LevelParam mirrors ClassParam (data/World/ClassParam/*.json) level-by-level primary attributes.
+type LevelParam struct {
+	Level        int `json:"level"`
+	Strength     int `json:"strength"`
+	Constitution int `json:"constitution"`
+	Intelligence int `json:"intelligence"`
+	Dexterity    int `json:"dexterity"`
+	MentalPower  int `json:"mentalPower"`
+	MaxHP        int `json:"maxHp"`
+	MaxSP        int `json:"maxSp"`
 }
 
-// PerLevelStats holds per-level stat growth for a pet species.
-type PerLevelStats struct {
-	MaxHP    float64 `json:"maxHp"`
-	MaxSP    float64 `json:"maxSp"`
-	MinDmg   float64 `json:"minDmg"`
-	MaxDmg   float64 `json:"maxDmg"`
-	Def      float64 `json:"def"`
-	MDef     float64 `json:"mDef"`
-	HitRate  float64 `json:"hitRate"`
-	Evasion  float64 `json:"evasion"`
-	CritRate float64 `json:"critRate"`
-}
-
-// SpeciesConfig holds the full JSON configuration for one PupIDX.
+// SpeciesConfig holds the ClassParam-style level table (1..150) for one PupIDX.
 type SpeciesConfig struct {
-	PupIDX   string        `json:"pupIdx"`
-	Role     string        `json:"role"`
-	Base     BaseStats     `json:"base"`
-	PerLevel PerLevelStats `json:"perLevel"`
+	PupIDX        string       `json:"pupIdx"`
+	Role          string       `json:"role"`
+	AttackRange   int32        `json:"attackRange"`
+	AttackSpeedMs int          `json:"attackSpeedMs"`
+	HPRegen       int          `json:"hpRegen"`
+	SPRegen       int          `json:"spRegen"`
+	Levels        []LevelParam `json:"levels"`
+
+	levelMap map[int]LevelParam
+	maxLevel int
 }
 
-// ComputedStats holds the resolved stats for a pet at a given level.
+// ComputedStats holds the resolved primary + combat stats for a pet at a given level.
 type ComputedStats struct {
 	Role          string
+	Strength      int
+	Constitution  int
+	Intelligence  int
+	Dexterity     int
+	MentalPower   int
 	MaxHP         int
 	MaxSP         int
 	MinDmg        int
@@ -76,6 +69,50 @@ type Store struct {
 	ExpByLevel map[int]uint64
 	Species    map[string]*SpeciesConfig // lower(pupIdx) -> config
 	MaxExpLvl  int
+}
+
+func (c *SpeciesConfig) buildIndex() {
+	c.levelMap = make(map[int]LevelParam, len(c.Levels))
+	c.maxLevel = 0
+	for _, row := range c.Levels {
+		if row.Level > 0 {
+			c.levelMap[row.Level] = row
+			if row.Level > c.maxLevel {
+				c.maxLevel = row.Level
+			}
+		}
+	}
+}
+
+func (c *SpeciesConfig) paramForLevel(level int) LevelParam {
+	if len(c.levelMap) == 0 {
+		return LevelParam{
+			Level:        level,
+			Strength:     5 + (level-1)*3,
+			Constitution: 5 + (level-1)*2,
+			Intelligence: 2 + (level-1),
+			Dexterity:    4 + (level-1)*2,
+			MentalPower:  3 + (level-1)*2,
+			MaxHP:        80 + (level-1)*22,
+			MaxSP:        30 + (level-1)*10,
+		}
+	}
+	if level < 1 {
+		level = 1
+	}
+	if c.maxLevel > 0 && level > c.maxLevel {
+		level = c.maxLevel
+	}
+	if lp, ok := c.levelMap[level]; ok {
+		return lp
+	}
+	// Fallback: nearest lower level present in the table
+	for lv := level - 1; lv >= 1; lv-- {
+		if lp, ok := c.levelMap[lv]; ok {
+			return lp
+		}
+	}
+	return c.Levels[0]
 }
 
 // Load reads PetExpTable.json and Species/*.json from worldPetDir (e.g. data/World/Pet).
@@ -121,6 +158,7 @@ func Load(worldPetDir string) (*Store, error) {
 		if err := json.Unmarshal(raw, &cfg); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", p, err)
 		}
+		cfg.buildIndex()
 		key := strings.ToLower(strings.TrimSpace(cfg.PupIDX))
 		if key != "" {
 			cfgCopy := cfg
@@ -133,39 +171,25 @@ func Load(worldPetDir string) (*Store, error) {
 
 // DefaultSpecies returns a safe fallback config when a PupIDX JSON is missing.
 func DefaultSpecies(pupIDX string) *SpeciesConfig {
-	return &SpeciesConfig{
-		PupIDX: pupIDX,
-		Role:   "Equilibrado",
-		Base: BaseStats{
-			MaxHP:         150,
-			MaxSP:         50,
-			MinDmg:        10,
-			MaxDmg:        15,
-			Def:           10,
-			MDef:          8,
-			HitRate:       85,
-			Evasion:       10,
-			CritRate:      5.0,
-			AttackRange:   75,
-			AttackSpeedMs: 1600,
-			HPRegen:       5,
-			SPRegen:       2,
-		},
-		PerLevel: PerLevelStats{
-			MaxHP:    24,
-			MaxSP:    5,
-			MinDmg:   3.0,
-			MaxDmg:   4.0,
-			Def:      2.5,
-			MDef:     2.0,
-			HitRate:  2.0,
-			Evasion:  1.0,
-			CritRate: 0.15,
-		},
+	cfg := &SpeciesConfig{
+		PupIDX:        pupIDX,
+		Role:          "Equilibrado",
+		AttackRange:   75,
+		AttackSpeedMs: 1600,
+		HPRegen:       5,
+		SPRegen:       2,
 	}
+	cfg.buildIndex()
+	return cfg
 }
 
-// ComputeStats calculates effective pet stats at the given level (>= 1).
+// ComputeStats derives combat stats from the species ClassParam-style level table (same formulas as ZonePlayer):
+//   - MinDmg = Strength (EffectiveMinWC base), MaxDmg = round(Strength * 1.25)
+//   - Def    = Constitution (EffectiveAC base)
+//   - MDef   = MentalPower (EffectiveMR base)
+//   - HitRate = Dexterity (EffectiveTH base)
+//   - Evasion = Dexterity (EffectiveTB base)
+//   - CritRate = clamp(2.0 + Dexterity * 0.15, 2.0, 50.0)
 func (s *Store) ComputeStats(pupIDX string, level int) ComputedStats {
 	if level < 1 {
 		level = 1
@@ -177,39 +201,74 @@ func (s *Store) ComputeStats(pupIDX string, level int) ComputedStats {
 	if cfg == nil {
 		cfg = DefaultSpecies(pupIDX)
 	}
-	lv := float64(level - 1)
-	crit := cfg.Base.CritRate + cfg.PerLevel.CritRate*lv
-	if crit > 75.0 {
-		crit = 75.0
+	lp := cfg.paramForLevel(level)
+
+	minD := lp.Strength
+	if minD < 1 {
+		minD = 1
 	}
-	minD := cfg.Base.MinDmg + int(math.Round(cfg.PerLevel.MinDmg*lv))
-	maxD := cfg.Base.MaxDmg + int(math.Round(cfg.PerLevel.MaxDmg*lv))
-	if maxD < minD {
-		maxD = minD
+	maxD := int(math.Round(float64(minD) * 1.25))
+	if maxD < minD+2 {
+		maxD = minD + 2
 	}
-	atkRange := cfg.Base.AttackRange
+	def := lp.Constitution
+	if def < 1 {
+		def = 1
+	}
+	mDef := lp.MentalPower
+	if mDef < 1 {
+		mDef = 1
+	}
+	hitRate := lp.Dexterity
+	if hitRate < 1 {
+		hitRate = 1
+	}
+	evasion := lp.Dexterity
+	if evasion < 1 {
+		evasion = 1
+	}
+	crit := 2.0 + float64(lp.Dexterity)*0.15
+	if crit > 50.0 {
+		crit = 50.0
+	}
+
+	atkRange := cfg.AttackRange
 	if atkRange <= 0 {
 		atkRange = 75
 	}
-	atkSpeed := cfg.Base.AttackSpeedMs
+	atkSpeed := cfg.AttackSpeedMs
 	if atkSpeed < 400 {
 		atkSpeed = 1600
 	}
+	hpRegen := cfg.HPRegen
+	if hpRegen < 1 {
+		hpRegen = 5
+	}
+	spRegen := cfg.SPRegen
+	if spRegen < 1 {
+		spRegen = 2
+	}
+
 	return ComputedStats{
 		Role:          cfg.Role,
-		MaxHP:         cfg.Base.MaxHP + int(math.Round(cfg.PerLevel.MaxHP*lv)),
-		MaxSP:         cfg.Base.MaxSP + int(math.Round(cfg.PerLevel.MaxSP*lv)),
+		Strength:      lp.Strength,
+		Constitution:  lp.Constitution,
+		Intelligence:  lp.Intelligence,
+		Dexterity:     lp.Dexterity,
+		MentalPower:   lp.MentalPower,
+		MaxHP:         lp.MaxHP,
+		MaxSP:         lp.MaxSP,
 		MinDmg:        minD,
 		MaxDmg:        maxD,
-		Def:           cfg.Base.Def + int(math.Round(cfg.PerLevel.Def*lv)),
-		MDef:          cfg.Base.MDef + int(math.Round(cfg.PerLevel.MDef*lv)),
-		HitRate:       cfg.Base.HitRate + int(math.Round(cfg.PerLevel.HitRate*lv)),
-		Evasion:       cfg.Base.Evasion + int(math.Round(cfg.PerLevel.Evasion*lv)),
+		Def:           def,
+		MDef:          mDef,
+		HitRate:       hitRate,
+		Evasion:       evasion,
 		CritRate:      math.Round(crit*100) / 100,
 		AttackRange:   atkRange,
 		AttackSpeedMs: atkSpeed,
-		HPRegen:       cfg.Base.HPRegen,
-		SPRegen:       cfg.Base.SPRegen,
+		HPRegen:       hpRegen,
+		SPRegen:       spRegen,
 	}
 }
 
