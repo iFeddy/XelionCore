@@ -1,9 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  ArrowLeft,
+  Clock,
+  Compass,
+  Crosshair,
+  Flame,
+  Heart,
+  PackageCheck,
+  PauseCircle,
+  PawPrint,
+  Shield,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Star,
+  Swords,
+  Timer,
+  Zap,
+} from 'lucide-vue-next'
 import { xelion } from '../../core/bridge/xelion'
 import GameItemIcon from '../../shared/components/GameItemIcon.vue'
 import XelionBadge from '../../shared/components/XelionBadge.vue'
 import XelionButton from '../../shared/components/XelionButton.vue'
+import { getGameMobByInx } from '../../shared/gameAssets'
 
 interface PetEntry {
   petRegNum: number
@@ -78,6 +98,50 @@ const ownerLevel = ref(1)
 const errorMsg = ref('')
 const hasReceived = ref(false)
 const selectedRegNum = ref<number | null>(null)
+const brokenPortraits = ref<Record<number, boolean>>({})
+
+const combatModes = [
+  { id: 0, label: 'Pasivo', desc: 'Solo sigue', icon: PauseCircle },
+  { id: 1, label: 'Asistir', desc: 'Ataca tu objetivo', icon: Swords },
+  { id: 2, label: 'Defensivo', desc: 'Te defiende', icon: ShieldCheck },
+] as const
+
+const customPetArtModules = import.meta.glob<string>(
+  '../../assets/pets/*.{jpg,jpeg,png,webp}',
+  { eager: true, import: 'default' },
+)
+
+const customPetArtByIdx: Record<string, string> = {}
+for (const [path, url] of Object.entries(customPetArtModules)) {
+  const file = path.split('/').pop() || ''
+  const key = file.replace(/\.[^.]+$/, '').toLowerCase()
+  if (key && url) customPetArtByIdx[key] = url
+}
+
+function petCardArtUrl(pet: PetEntry): string {
+  const key = pet.pupIdx?.trim().toLowerCase()
+  if (key && customPetArtByIdx[key]) return customPetArtByIdx[key]
+  return ''
+}
+
+function petPortraitUrl(pet: PetEntry): string {
+  if (brokenPortraits.value[pet.petRegNum]) return ''
+  const custom = petCardArtUrl(pet)
+  if (custom) return custom
+  const rawIdx = pet.pupIdx?.trim()
+  if (!rawIdx) return ''
+  const direct = getGameMobByInx(rawIdx)?.iconUrl
+  if (direct) return direct
+  const stripped = rawIdx.replace(/^P_/i, '')
+  if (stripped && stripped !== rawIdx) {
+    return getGameMobByInx(stripped)?.iconUrl || ''
+  }
+  return ''
+}
+
+function markPortraitBroken(regNum: number) {
+  brokenPortraits.value = { ...brokenPortraits.value, [regNum]: true }
+}
 
 const selectedPet = computed(() => {
   if (selectedRegNum.value === null) return null
@@ -100,9 +164,21 @@ function modeLabel(mode: number): string {
   return 'Asistir'
 }
 
-function modeTone(mode: number): 'blue' | 'green' | 'amber' {
+function modeInitial(mode: number): string {
+  if (mode === 0) return 'P'
+  if (mode === 2) return 'D'
+  return 'A'
+}
+
+function modeBadgeClass(mode: number): string {
+  if (mode === 0) return 'border-sky-400/60 text-sky-300'
+  if (mode === 2) return 'border-[#c7a14a]/80 text-[#ffe45e]'
+  return 'border-emerald-400/60 text-emerald-300'
+}
+
+function modeTone(mode: number): 'blue' | 'green' | 'gold' {
   if (mode === 0) return 'blue'
-  if (mode === 2) return 'amber'
+  if (mode === 2) return 'gold'
   return 'green'
 }
 
@@ -122,10 +198,6 @@ function mindTone(mind: number): string {
   if (mind >= 67) return 'bg-emerald-500'
   if (mind >= 34) return 'bg-amber-400'
   return 'bg-rose-500'
-}
-
-function refresh() {
-  xelion.send('pet:requestSync', {})
 }
 
 function summonPet(pet: PetEntry) {
@@ -161,7 +233,7 @@ onMounted(() => {
     ownerLevel.value = payload?.ownerLevel ?? 1
     errorMsg.value = payload?.errorMsg ?? ''
   })
-  refresh()
+  xelion.send('pet:requestSync', {})
 })
 
 onUnmounted(() => {
@@ -182,16 +254,39 @@ onUnmounted(() => {
     <!-- ===================== VISTA 2: DETALLE DE MASCOTA ===================== -->
     <template v-if="selectedPet">
       <div class="flex items-center justify-between gap-2">
-        <XelionButton variant="secondary" @click="backToList">← Volver al listado</XelionButton>
+        <XelionButton variant="secondary" @click="backToList">
+          <span class="inline-flex items-center gap-1.5">
+            <ArrowLeft :size="13" />
+            <span>Volver al listado</span>
+          </span>
+        </XelionButton>
         <div class="text-[10px] text-slate-400 tabular-nums">
           Tope dueño: Lv.{{ ownerLevel }} · Máx: Lv.{{ maxLevel }}
         </div>
       </div>
 
       <!-- Cabecera -->
-      <div class="flex items-center gap-3 p-2.5 rounded border border-amber-400/40 bg-slate-900/85">
-        <div class="shrink-0 flex items-center justify-center w-11 h-11 rounded bg-slate-800/90 border border-slate-700">
-          <GameItemIcon :item-id="selectedPet.itemId" :size="34" />
+      <div class="flex items-center gap-3 p-2.5 rounded-lg border border-[#c7a14a]/60 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214]">
+        <div class="shrink-0 flex items-center justify-center w-12 h-12 rounded-lg bg-[#141518] border border-white/10 overflow-hidden">
+          <img
+            v-if="petPortraitUrl(selectedPet)"
+            :src="petPortraitUrl(selectedPet)"
+            :alt="selectedPet.name"
+            class="select-none pointer-events-none"
+            :class="petCardArtUrl(selectedPet) ? 'w-full h-full object-cover' : 'w-10 h-10 object-contain'"
+            draggable="false"
+            @error="markPortraitBroken(selectedPet.petRegNum)"
+          />
+          <GameItemIcon
+            v-else
+            :item-id="selectedPet.itemId"
+            :item-inx="selectedPet.pupIdx"
+            :size="34"
+          >
+            <template #fallback>
+              <PawPrint :size="24" class="text-amber-300/80" />
+            </template>
+          </GameItemIcon>
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
@@ -203,10 +298,17 @@ onUnmounted(() => {
           <div class="text-[11px] text-slate-400 truncate">
             {{ selectedPet.speciesName }} · {{ selectedPet.role }} · Lv.{{ selectedPet.level }}
           </div>
-          <div class="flex flex-wrap gap-x-3 text-[10px] text-slate-400 mt-0.5 tabular-nums">
-            <span>Reg #{{ selectedPet.petRegNum }}</span>
-            <span v-if="selectedPet.isActive && activeRuntime">
-              Handle {{ hexHandle(activeRuntime.handle) }} · {{ formatDuration(activeRuntime.summonedSeconds) }}
+          <div
+            v-if="selectedPet.isActive && activeRuntime"
+            class="flex flex-wrap items-center gap-x-3 text-[10px] text-slate-400 mt-0.5 tabular-nums"
+          >
+            <span class="inline-flex items-center gap-1">
+              <Clock :size="11" class="text-slate-400" />
+              {{ formatDuration(activeRuntime.summonedSeconds) }}
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <Compass :size="11" class="text-slate-400" />
+              {{ activeRuntime.distToMaster }}u
             </span>
           </div>
         </div>
@@ -215,27 +317,37 @@ onUnmounted(() => {
           :disabled="!selectedPet.isActive && cooldownSec > 0"
           @click="summonPet(selectedPet)"
         >
-          {{
-            selectedPet.isActive
-              ? 'Guardar'
-              : cooldownSec > 0
-                ? `${cooldownSec}s`
-                : 'Invocar'
-          }}
+          <span class="inline-flex items-center gap-1.5">
+            <PackageCheck v-if="selectedPet.isActive" :size="13" />
+            <Clock v-else-if="cooldownSec > 0" :size="13" />
+            <Sparkles v-else :size="13" />
+            <span>
+              {{
+                selectedPet.isActive
+                  ? 'Guardar'
+                  : cooldownSec > 0
+                    ? `${cooldownSec}s`
+                    : 'Invocar'
+              }}
+            </span>
+          </span>
         </XelionButton>
       </div>
 
       <!-- Barras HP / SP / EXP / Mind / Stress -->
-      <div class="space-y-2 p-2.5 rounded border border-slate-700/80 bg-slate-900/75">
+      <div class="space-y-2 p-2.5 rounded-lg border border-white/35 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214]">
         <!-- EXP -->
         <div>
           <div class="flex justify-between text-[11px] mb-0.5">
-            <span class="text-amber-300 font-semibold">EXP (Lv.{{ selectedPet.level }})</span>
+            <span class="inline-flex items-center gap-1 text-amber-300 font-semibold">
+              <Star :size="12" />
+              <span>EXP (Lv.{{ selectedPet.level }})</span>
+            </span>
             <span class="tabular-nums text-slate-200">
               {{ selectedPet.exp }} / {{ selectedPet.nextExp || 'MAX' }} ({{ expPctLabel(selectedPet) }})
             </span>
           </div>
-          <div class="h-2 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
+          <div class="h-2 rounded bg-[#111214] overflow-hidden border border-white/10">
             <div
               class="h-full bg-amber-400 transition-all duration-150"
               :style="{ width: selectedPet.nextExp > 0 ? pct(selectedPet.exp, selectedPet.nextExp) : '100%' }"
@@ -247,10 +359,13 @@ onUnmounted(() => {
           <!-- HP -->
           <div>
             <div class="flex justify-between text-[11px] mb-0.5">
-              <span class="text-rose-300 font-semibold">HP</span>
+              <span class="inline-flex items-center gap-1 text-rose-300 font-semibold">
+                <Heart :size="12" />
+                <span>HP</span>
+              </span>
               <span class="tabular-nums text-slate-200">{{ selectedPet.hp }} / {{ selectedPet.maxHp }}</span>
             </div>
-            <div class="h-2 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
+            <div class="h-2 rounded bg-[#111214] overflow-hidden border border-white/10">
               <div class="h-full bg-rose-500 transition-all duration-150" :style="{ width: pct(selectedPet.hp, selectedPet.maxHp) }" />
             </div>
           </div>
@@ -258,10 +373,13 @@ onUnmounted(() => {
           <!-- SP -->
           <div>
             <div class="flex justify-between text-[11px] mb-0.5">
-              <span class="text-sky-300 font-semibold">SP</span>
+              <span class="inline-flex items-center gap-1 text-sky-300 font-semibold">
+                <Zap :size="12" />
+                <span>SP</span>
+              </span>
               <span class="tabular-nums text-slate-200">{{ selectedPet.sp }} / {{ selectedPet.maxSp }}</span>
             </div>
-            <div class="h-2 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
+            <div class="h-2 rounded bg-[#111214] overflow-hidden border border-white/10">
               <div class="h-full bg-sky-500 transition-all duration-150" :style="{ width: pct(selectedPet.sp, selectedPet.maxSp) }" />
             </div>
           </div>
@@ -269,10 +387,13 @@ onUnmounted(() => {
           <!-- Mind -->
           <div>
             <div class="flex justify-between text-[11px] mb-0.5">
-              <span class="text-emerald-300 font-semibold">Ánimo · {{ selectedPet.mindLabel }}</span>
+              <span class="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                <Smile :size="12" />
+                <span>Ánimo · {{ selectedPet.mindLabel }}</span>
+              </span>
               <span class="tabular-nums text-slate-200">{{ selectedPet.mind }} / 100</span>
             </div>
-            <div class="h-2 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
+            <div class="h-2 rounded bg-[#111214] overflow-hidden border border-white/10">
               <div class="h-full transition-all duration-150" :class="mindTone(selectedPet.mind)" :style="{ width: pct(selectedPet.mind, 100) }" />
             </div>
           </div>
@@ -280,10 +401,13 @@ onUnmounted(() => {
           <!-- Stress -->
           <div>
             <div class="flex justify-between text-[11px] mb-0.5">
-              <span class="text-orange-300 font-semibold">Estrés</span>
+              <span class="inline-flex items-center gap-1 text-orange-300 font-semibold">
+                <Flame :size="12" />
+                <span>Estrés</span>
+              </span>
               <span class="tabular-nums text-slate-200">{{ selectedPet.stress }} / 10</span>
             </div>
-            <div class="h-2 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
+            <div class="h-2 rounded bg-[#111214] overflow-hidden border border-white/10">
               <div class="h-full bg-orange-500 transition-all duration-150" :style="{ width: pct(selectedPet.stress, 10) }" />
             </div>
           </div>
@@ -291,63 +415,82 @@ onUnmounted(() => {
       </div>
 
       <!-- Stats de Combate -->
-      <div class="p-2.5 rounded border border-slate-700/80 bg-slate-900/75 space-y-2">
-        <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
-          Atributos &amp; Combate
+      <div class="p-2.5 rounded-lg border border-white/35 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] space-y-2">
+        <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#ffe45e]">
+          <Swords :size="12" />
+          <span>Atributos &amp; Combate</span>
         </div>
         <div class="grid grid-cols-5 gap-1.5 text-[11px] text-center">
-          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+          <div class="py-1 px-1 rounded-md bg-[#141518] border border-white/30">
             <div class="text-[9px] text-slate-400">STR</div>
             <div class="font-bold tabular-nums text-amber-200">{{ selectedPet.str ?? 0 }}</div>
           </div>
-          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+          <div class="py-1 px-1 rounded-md bg-[#141518] border border-white/30">
             <div class="text-[9px] text-slate-400">END</div>
             <div class="font-bold tabular-nums text-emerald-200">{{ selectedPet.end ?? 0 }}</div>
           </div>
-          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+          <div class="py-1 px-1 rounded-md bg-[#141518] border border-white/30">
             <div class="text-[9px] text-slate-400">INT</div>
             <div class="font-bold tabular-nums text-sky-200">{{ selectedPet.int ?? 0 }}</div>
           </div>
-          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+          <div class="py-1 px-1 rounded-md bg-[#141518] border border-white/30">
             <div class="text-[9px] text-slate-400">DEX</div>
             <div class="font-bold tabular-nums text-lime-200">{{ selectedPet.dex ?? 0 }}</div>
           </div>
-          <div class="py-1 px-1 rounded bg-slate-800/80 border border-slate-700/60">
+          <div class="py-1 px-1 rounded-md bg-[#141518] border border-white/30">
             <div class="text-[9px] text-slate-400">SPR</div>
             <div class="font-bold tabular-nums text-violet-200">{{ selectedPet.spr ?? 0 }}</div>
           </div>
         </div>
         <div class="grid grid-cols-3 gap-2 text-[11px]">
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Ataque</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Swords :size="11" class="text-rose-300/90" />
+              <span>Ataque</span>
+            </div>
             <div class="font-semibold tabular-nums text-slate-100">
               {{ selectedPet.minDmg }} ~ {{ selectedPet.maxDmg }}
             </div>
           </div>
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Defensa / Def. Mág.</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Shield :size="11" class="text-sky-300/90" />
+              <span>Defensa / Mág.</span>
+            </div>
             <div class="font-semibold tabular-nums text-slate-100">
               {{ selectedPet.def }} / {{ selectedPet.mDef }}
             </div>
           </div>
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Crítico</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Sparkles :size="11" class="text-amber-300/90" />
+              <span>Crítico</span>
+            </div>
             <div class="font-semibold tabular-nums text-amber-300">{{ selectedPet.critRate.toFixed(1) }}%</div>
           </div>
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Precisión / Evasión</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Crosshair :size="11" class="text-lime-300/90" />
+              <span>Prec. / Evasión</span>
+            </div>
             <div class="font-semibold tabular-nums text-slate-100">
               {{ selectedPet.hitRate }} / {{ selectedPet.evasion }}
             </div>
           </div>
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Vel. de Ataque</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Timer :size="11" class="text-cyan-300/90" />
+              <span>Vel. Ataque</span>
+            </div>
             <div class="font-semibold tabular-nums text-slate-100">
               {{ (selectedPet.attackSpeedMs / 1000).toFixed(2) }}s
             </div>
           </div>
-          <div class="p-1.5 rounded bg-slate-800/70 border border-slate-700/50">
-            <div class="text-[10px] text-slate-400">Rango / Regen</div>
+          <div class="p-1.5 rounded-md bg-[#141518] border border-white/30">
+            <div class="flex items-center gap-1 text-[10px] text-slate-400">
+              <Compass :size="11" class="text-emerald-300/90" />
+              <span>Rango / Regen</span>
+            </div>
             <div class="font-semibold tabular-nums text-slate-100">
               {{ selectedPet.attackRange }}u · +{{ selectedPet.hpRegen }}hp
             </div>
@@ -356,10 +499,11 @@ onUnmounted(() => {
       </div>
 
       <!-- Selector de Modo de Combate -->
-      <div class="p-2.5 rounded border border-slate-700/80 bg-slate-900/75 space-y-2">
+      <div class="p-2.5 rounded-lg border border-white/35 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
-            Modo de Combate
+          <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#ffe45e]">
+            <ShieldCheck :size="12" />
+            <span>Modo de Combate</span>
           </span>
           <XelionBadge :tone="modeTone(selectedPet.combatMode)">
             {{ modeLabel(selectedPet.combatMode) }}
@@ -367,21 +511,18 @@ onUnmounted(() => {
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <button
-            v-for="opt in [
-              { id: 0, label: 'Pasivo', desc: 'Solo sigue' },
-              { id: 1, label: 'Asistir', desc: 'Ataca tu objetivo' },
-              { id: 2, label: 'Defensivo', desc: 'Te defiende' },
-            ]"
+            v-for="opt in combatModes"
             :key="opt.id"
             type="button"
-            class="px-2 py-1.5 rounded border text-center transition-colors"
+            class="px-2 py-1.5 rounded-lg border text-center transition-colors flex flex-col items-center gap-0.5"
             :class="
               selectedPet.combatMode === opt.id
-                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                : 'border-slate-700 bg-slate-800/70 text-slate-300 hover:border-slate-500'
+                ? 'border-[#c7a14a] bg-gradient-to-b from-[#6e501b] via-[#473310] to-[#291d08] text-[#ffe45e]'
+                : 'border-white/30 bg-[#141518] text-slate-300 hover:border-white/55'
             "
             @click="setMode(selectedPet, opt.id)"
           >
+            <component :is="opt.icon" :size="14" />
             <div class="font-semibold text-[11px]">{{ opt.label }}</div>
             <div class="text-[9px] text-slate-400">{{ opt.desc }}</div>
           </button>
@@ -391,45 +532,52 @@ onUnmounted(() => {
       <!-- Estado de IA en vivo (solo si está invocada) -->
       <div
         v-if="selectedPet.isActive && activeRuntime"
-        class="p-2.5 rounded border border-slate-700/80 bg-slate-900/75 space-y-1.5"
+        class="p-2.5 rounded-lg border border-white/35 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] space-y-1.5"
       >
-        <div class="text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-[#ffe45e]">
           Estado en Vivo
         </div>
         <div class="flex flex-wrap gap-1.5">
-          <XelionBadge :tone="activeRuntime.aiActive ? 'green' : 'red'">
+          <XelionBadge :tone="activeRuntime.aiActive ? 'green' : 'slate'">
             IA: {{ activeRuntime.aiActive ? 'Activa' : 'Inactiva' }}
           </XelionBadge>
-          <XelionBadge :tone="activeRuntime.isRunning ? 'green' : activeRuntime.isMoving ? 'amber' : 'blue'">
+          <XelionBadge :tone="activeRuntime.isRunning ? 'green' : activeRuntime.isMoving ? 'gold' : 'blue'">
             {{ activeRuntime.isRunning ? 'Corriendo' : activeRuntime.isMoving ? 'Caminando' : 'Quieta' }}
           </XelionBadge>
           <XelionBadge :tone="activeRuntime.masterCalling ? 'green' : 'blue'">
             Llamada: {{ activeRuntime.masterCalling ? 'Sí' : 'No' }}
           </XelionBadge>
-          <XelionBadge :tone="activeRuntime.combatTargetHandle ? 'amber' : 'blue'">
-            Target: {{ activeRuntime.combatTargetHandle ? hexHandle(activeRuntime.combatTargetHandle) : 'Ninguno' }}
+          <XelionBadge :tone="activeRuntime.combatTargetHandle ? 'gold' : 'blue'">
+            Objetivo: {{ activeRuntime.combatTargetHandle ? hexHandle(activeRuntime.combatTargetHandle) : 'Ninguno' }}
           </XelionBadge>
-        </div>
-        <div class="text-[10px] text-slate-400 tabular-nums pt-0.5">
-          Dist. al dueño: {{ activeRuntime.distToMaster }}u · MindFrac: {{ activeRuntime.mindFrac }} · StressFrac: {{ activeRuntime.stressFrac }}
         </div>
       </div>
     </template>
 
     <!-- ===================== VISTA 1: LISTADO DE MASCOTAS ===================== -->
     <template v-else>
-      <div class="flex items-center justify-between text-slate-300">
-        <span>Mis Mascotas ({{ pets.length }})</span>
-        <div class="flex items-center gap-2">
-          <XelionBadge v-if="cooldownSec > 0" tone="amber">CD {{ cooldownSec }}s</XelionBadge>
-          <XelionButton variant="secondary" @click="refresh">Actualizar</XelionButton>
+      <div class="flex items-center justify-between gap-2 pb-0.5">
+        <XelionBadge v-if="cooldownSec > 0" tone="gold">
+          <span class="inline-flex items-center gap-1">
+            <Clock :size="11" />
+            <span>CD {{ cooldownSec }}s</span>
+          </span>
+        </XelionBadge>
+        <div class="ml-auto text-right">
+          <div class="inline-flex items-center justify-end gap-1.5 text-sm font-bold text-white leading-tight [text-shadow:0_1px_1px_#000]">
+            <PawPrint :size="14" class="text-white/90 shrink-0" />
+            <span>Mis Mascotas ({{ pets.length }})</span>
+          </div>
         </div>
       </div>
 
       <div
         v-if="pets.length === 0"
-        class="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded border border-slate-700/70 bg-slate-900/70 text-center"
+        class="flex flex-col items-center justify-center gap-2 py-8 px-4 rounded-lg border border-white/35 bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] text-center"
       >
+        <div class="w-11 h-11 rounded-full bg-[#141518] border border-white/25 flex items-center justify-center">
+          <PawPrint :size="22" class="text-white/80" />
+        </div>
         <div class="text-sm font-semibold text-slate-200">
           {{ hasReceived ? 'Todavía no tenés mascotas' : 'Cargando mascotas...' }}
         </div>
@@ -440,44 +588,101 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-else class="space-y-2 max-h-[380px] overflow-y-auto pr-0.5">
+      <div v-else class="grid grid-cols-3 gap-2.5 max-h-[400px] overflow-y-auto pr-0.5">
         <div
           v-for="p in pets"
           :key="p.petRegNum"
-          class="flex items-center gap-2.5 p-2 rounded border bg-slate-900/80 transition-colors"
-          :class="p.isActive ? 'border-amber-400/70' : 'border-slate-700/80 hover:border-slate-600'"
+          class="group rounded-lg border bg-gradient-to-b from-[#222427] via-[#18191c] to-[#111214] overflow-hidden flex flex-col cursor-pointer transition-colors"
+          :class="p.isActive ? 'border-[#c7a14a] shadow-[inset_0_1px_0_rgba(243,212,122,0.25)]' : 'border-white/35 hover:border-white/60'"
+          @click="openDetail(p)"
         >
-          <div class="shrink-0 flex items-center justify-center w-10 h-10 rounded bg-slate-800/90 border border-slate-700">
-            <GameItemIcon :item-id="p.itemId" :size="30" />
+          <!-- Foto / Ícono cuadrado moderno con overlays -->
+          <div class="relative aspect-square w-full bg-gradient-to-b from-[#17191d] to-[#0f1013] border-b border-white/15 flex items-center justify-center overflow-hidden">
+            <img
+              v-if="petPortraitUrl(p)"
+              :src="petPortraitUrl(p)"
+              :alt="p.name"
+              class="select-none pointer-events-none transition-transform duration-150 group-hover:scale-105"
+              :class="
+                petCardArtUrl(p)
+                  ? 'w-full h-full object-cover'
+                  : 'w-20 h-20 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.75)]'
+              "
+              draggable="false"
+              @error="markPortraitBroken(p.petRegNum)"
+            />
+            <div
+              v-if="petCardArtUrl(p)"
+              class="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/45 pointer-events-none"
+            />
+            <GameItemIcon
+              v-else
+              :item-id="p.itemId"
+              :item-inx="p.pupIdx"
+              :size="56"
+            >
+              <template #fallback>
+                <PawPrint :size="36" class="text-white/50" />
+              </template>
+            </GameItemIcon>
+
+            <!-- Top-left: Vida (corazón + maxHp) -->
+            <div
+              class="absolute top-1.5 left-1.5 h-5 px-1.5 rounded bg-black/75 border border-white/20 inline-flex items-center gap-1 text-[10px] font-bold tabular-nums text-white leading-none"
+              :title="`HP: ${p.hp} / ${p.maxHp}`"
+            >
+              <Heart :size="10" class="text-rose-400 fill-rose-400 shrink-0" />
+              <span>{{ p.maxHp }}</span>
+            </div>
+
+            <!-- Top-right: Tipo de combate (inicial P / A / D) -->
+            <div
+              class="absolute top-1.5 right-1.5 h-5 min-w-[20px] px-1 rounded bg-black/75 border inline-flex items-center justify-center text-[10px] font-extrabold leading-none"
+              :class="modeBadgeClass(p.combatMode)"
+              :title="`Modo: ${modeLabel(p.combatMode)}`"
+            >
+              {{ modeInitial(p.combatMode) }}
+            </div>
+
+            <!-- Bottom-left: Indicador activa -->
+            <div
+              v-if="p.isActive"
+              class="absolute bottom-1.5 left-1.5 h-5 px-1.5 rounded bg-emerald-950/90 border border-emerald-400/70 inline-flex items-center text-[9px] font-bold text-emerald-300 leading-none"
+            >
+              Activa
+            </div>
+
+            <!-- Bottom-right: Nivel -->
+            <div
+              class="absolute bottom-1.5 right-1.5 h-5 px-1.5 rounded bg-black/75 border border-white/20 inline-flex items-center text-[10px] font-extrabold tabular-nums text-[#ffe45e] leading-none"
+            >
+              Lv.{{ p.level }}
+            </div>
           </div>
 
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <span class="font-bold text-slate-100 truncate">{{ p.name }}</span>
-              <span class="text-[10px] text-amber-300 font-semibold tabular-nums">Lv.{{ p.level }}</span>
-              <XelionBadge v-if="p.isActive" tone="green">Activa</XelionBadge>
-              <XelionBadge :tone="modeTone(p.combatMode)">{{ modeLabel(p.combatMode) }}</XelionBadge>
-            </div>
-            <div class="text-[10px] text-slate-400 truncate">
-              {{ p.speciesName }} · {{ p.role }}
-            </div>
-            <div class="mt-1 flex items-center gap-2">
-              <div class="flex-1 h-1.5 rounded bg-slate-800 overflow-hidden border border-slate-700/60">
-                <div class="h-full bg-rose-500" :style="{ width: pct(p.hp, p.maxHp) }" />
+          <!-- Pie de tarjeta: Nombre + Botón Invocar -->
+          <div class="p-2 flex flex-col gap-1.5">
+            <div class="text-center min-w-0">
+              <div class="text-[12px] font-bold text-white truncate leading-tight [text-shadow:0_1px_1px_#000]">
+                {{ p.name }}
               </div>
-              <span class="text-[10px] tabular-nums text-slate-300 shrink-0">{{ p.hp }}/{{ p.maxHp }}</span>
+              <div class="text-[10px] text-slate-400 truncate leading-tight mt-0.5">
+                {{ p.speciesName }}
+              </div>
             </div>
-          </div>
 
-          <div class="flex flex-col gap-1 shrink-0">
             <XelionButton
+              size="sm"
+              block
               :variant="p.isActive ? 'secondary' : 'primary'"
               :disabled="!p.isActive && cooldownSec > 0"
-              @click="summonPet(p)"
+              @click.stop="summonPet(p)"
             >
-              {{ p.isActive ? 'Guardar' : cooldownSec > 0 ? `${cooldownSec}s` : 'Invocar' }}
+              <PackageCheck v-if="p.isActive" :size="12" class="shrink-0" />
+              <Clock v-else-if="cooldownSec > 0" :size="12" class="shrink-0" />
+              <Sparkles v-else :size="12" class="shrink-0" />
+              <span>{{ p.isActive ? 'Guardar' : cooldownSec > 0 ? `${cooldownSec}s` : 'Invocar' }}</span>
             </XelionButton>
-            <XelionButton variant="secondary" @click="openDetail(p)">Detalles</XelionButton>
           </div>
         </div>
       </div>

@@ -49,11 +49,15 @@ BOOL PatchUltralight_HasKeyboardFocus(void);
 BOOL PatchUltralight_IsMouseOverUI(void);
 BOOL PatchUltralight_IsMouseCaptured(void);
 BOOL PatchUltralight_SendGameToJS(const char* eventName, const char* jsonPayload);
+void PatchUltralight_RenderPreUI(void* d3dDevice);
+void PatchUltralight_SetOpenWindowCount(int count);
+BOOL PatchUltralight_ShouldSuppressEscape(void);
 
 // Main-thread JS -> Game event bridge (implemented in bridge_packets.c)
 void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload);
 
 // Floating pet owner nameplate tag (<de Nombre>) rendered with D3D9 ID3DXFont (patch_pet_tag.c)
+void PatchPetTag_Install(void);
 void PatchPetTag_Set(uint16_t handle, const char* owner);
 void PatchPetTag_Remove(uint16_t handle);
 void PatchPetTag_Clear(void);

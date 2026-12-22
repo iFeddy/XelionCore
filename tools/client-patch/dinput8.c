@@ -71,8 +71,13 @@ static HRESULT WINAPI Hook_DIDevice8_GetDeviceState(void* self, DWORD cbData, LP
     if (SUCCEEDED(hr) && lpvData != NULL) {
         // Standard DirectInput8 keyboard state buffer is 256 bytes (c_dfDIKeyboard).
         // When Vue UI has keyboard focus (e.g. typing in an <input>), suppress game key polling.
-        if (cbData == 256 && PatchUltralight_HasKeyboardFocus()) {
-            memset(lpvData, 0, cbData);
+        if (cbData == 256) {
+            if (PatchUltralight_HasKeyboardFocus()) {
+                memset(lpvData, 0, cbData);
+            } else if (PatchUltralight_ShouldSuppressEscape()) {
+                // DIK_ESCAPE == 0x01: let Ultralight close its top window before Fiesta opens SystemWin.
+                ((uint8_t*)lpvData)[0x01] = 0;
+            }
         }
         // Standard DirectInput8 mouse state buffer is 16 bytes (DIMOUSESTATE) or 20 bytes (DIMOUSESTATE2).
         else if ((cbData == 16 || cbData == 20) && PatchUltralight_IsMouseOverUI()) {
@@ -155,6 +160,7 @@ static void InstallAllPatches(void) {
     PatchWindow_Install();
     PatchLoading_Install();
     PatchHud_Install();
+    PatchPetTag_Install();
     PatchUltralight_Install();
     BridgePackets_Install();
 }

@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import storeIcon from '../../assets/icons/store.png'
 import attendIcon from '../../assets/icons/attend.png'
 import monsterpediaIcon from '../../assets/icons/monsterpedia.png'
+import petIcon from '../../assets/icons/pet.png'
 import DemoWindow from '../../features/demo/DemoWindow.vue'
 import ShopWindow from '../../features/shop/ShopWindow.vue'
 import PetWindow from '../../features/pet/PetWindow.vue'
@@ -42,6 +43,7 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
     id: 'pet',
     title: 'Mascotas',
     defaultWidth: 500,
+    image: petIcon,
     showHelp: false,
     component: PetWindow,
   },

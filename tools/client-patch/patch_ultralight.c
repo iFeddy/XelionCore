@@ -630,6 +630,84 @@ static void EnsureWndProcSubclassed(void) {
     }
 }
 
+#define FIESTA_ADDR_UI_MODAL_WIN      0x00B59774u
+#define FIESTA_ADDR_LOGOUT_WIN_HIDE   0x005A4800u
+#define FIESTA_ADDR_LOGOUT_WIN_SHOW   0x005A4840u
+#define FIESTA_ADDR_SYSTEM_WIN_CREATE 0x0059B320u
+#define FIESTA_ADDR_SYSTEM_WIN_DTOR   0x0059BF50u
+
+typedef void         (__fastcall *PFN_LogoutWinHide)(void* self, void* edx);
+typedef double       (__fastcall *PFN_LogoutWinShow)(void* self, void* edx);
+typedef unsigned int (__fastcall *PFN_SystemWinCreate)(void* self, void* edx, int parent);
+typedef void*        (__fastcall *PFN_SystemWinDtor)(void* self, void* edx, unsigned char flags);
+typedef uint8_t      (__thiscall *PFN_PgWinIsShow)(void* self);
+
+static PFN_LogoutWinHide   g_origLogoutWinHide    = NULL;
+static PFN_LogoutWinShow   g_origLogoutWinShow    = NULL;
+static PFN_SystemWinCreate g_origSystemWinCreate  = NULL;
+static PFN_SystemWinDtor   g_origSystemWinDtor    = NULL;
+static void*               g_systemWinPtr         = NULL;
+static volatile LONG       g_logoutDimActive      = 0;
+static volatile LONG       g_uiOpenWindowCount    = 0;
+static volatile DWORD      g_suppressEscUntilTick = 0;
+static BOOL                g_overlayRenderedPreUI = FALSE;
+
+void PatchUltralight_SetOpenWindowCount(int count) {
+    if (count < 0) count = 0;
+    InterlockedExchange(&g_uiOpenWindowCount, (LONG)count);
+}
+
+BOOL PatchUltralight_ShouldSuppressEscape(void) {
+    if (InterlockedCompareExchange(&g_uiOpenWindowCount, 0, 0) > 0) return TRUE;
+    DWORD until = g_suppressEscUntilTick;
+    if (until != 0 && (int32_t)(until - GetTickCount()) > 0) return TRUE;
+    return FALSE;
+}
+
+static void __fastcall Hook_LogoutWinHide(void* self, void* edx) {
+    InterlockedExchange(&g_logoutDimActive, 0);
+    if (g_origLogoutWinHide) g_origLogoutWinHide(self, edx);
+}
+
+static double __fastcall Hook_LogoutWinShow(void* self, void* edx) {
+    InterlockedExchange(&g_logoutDimActive, 1);
+    return g_origLogoutWinShow ? g_origLogoutWinShow(self, edx) : 0.0;
+}
+
+static unsigned int __fastcall Hook_SystemWinCreate(void* self, void* edx, int parent) {
+    unsigned int res = g_origSystemWinCreate ? g_origSystemWinCreate(self, edx, parent) : 0;
+    if ((char)res != 0) {
+        g_systemWinPtr = self;
+    }
+    return res;
+}
+
+static void* __fastcall Hook_SystemWinDtor(void* self, void* edx, unsigned char flags) {
+    if (g_systemWinPtr == self) {
+        g_systemWinPtr = NULL;
+    }
+    return g_origSystemWinDtor ? g_origSystemWinDtor(self, edx, flags) : self;
+}
+
+static BOOL ShouldRenderOverlayBehindUI(void) {
+    if (InterlockedCompareExchange(&g_logoutDimActive, 0, 0) != 0) return TRUE;
+    if (*(void* const*)(uintptr_t)FIESTA_ADDR_UI_MODAL_WIN != NULL) return TRUE;
+    if (g_systemWinPtr != NULL) {
+        void** vtbl = *(void***)g_systemWinPtr;
+        if (vtbl != NULL && ((PFN_PgWinIsShow)vtbl[0x104 / 4])(g_systemWinPtr) != 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void PatchUltralight_RenderPreUI(void* d3dDevice) {
+    if (d3dDevice == NULL) return;
+    if (!ShouldRenderOverlayBehindUI()) return;
+    RenderOverlayOnDevice((IDirect3DDevice9*)d3dDevice);
+    g_overlayRenderedPreUI = TRUE;
+}
+
 static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
     EnsureWndProcSubclassed();
     DrainJSQueueOnMainThread();
@@ -638,10 +716,12 @@ static unsigned int __fastcall Hook_NiDX9_EndFrame(void* self, void* edx) {
         SetFocus(g_gameHwnd);
     }
 
-    if (self != NULL && *((const uint8_t*)self + 0x4F8) == 0) {
+    BOOL alreadyRendered = g_overlayRenderedPreUI;
+    g_overlayRenderedPreUI = FALSE;
+
+    if (!alreadyRendered && self != NULL && *((const uint8_t*)self + 0x4F8) == 0) {
         IDirect3DDevice9* dev = *(IDirect3DDevice9**)((const uint8_t*)self + 0x84);
         if (dev != NULL) {
-            PatchPetTag_Render((void*)dev);
             RenderOverlayOnDevice(dev);
         }
     }
@@ -796,6 +876,13 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                     PatchUltralight_SendGameToJS("dev:toggle", "{}");
                     return 0;
                 }
+                if (wParam == VK_ESCAPE && InterlockedCompareExchange(&g_uiOpenWindowCount, 0, 0) > 0) {
+                    if ((lParam & 0x40000000) == 0) {
+                        g_suppressEscUntilTick = GetTickCount() + 250u;
+                        PatchUltralight_SendGameToJS("ui:escape", "{}");
+                    }
+                    return 0;
+                }
                 if (PatchUltralight_HasKeyboardFocus()) {
                     XelionIpcKey k;
                     k.isKeyUp = 0;
@@ -810,6 +897,9 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
 
             case WM_KEYUP:
             case WM_SYSKEYUP:
+                if (wParam == VK_ESCAPE && PatchUltralight_ShouldSuppressEscape()) {
+                    return 0;
+                }
                 if (PatchUltralight_HasKeyboardFocus()) {
                     XelionIpcKey k;
                     k.isKeyUp = 1;
@@ -1089,9 +1179,23 @@ void PatchUltralight_Install(void) {
     g_origNiDX9EndFrame = (PFN_NiDX9_EndFrame)XelionInstallDetour(
         FIESTA_ADDR_NIDX9_ENDFRAME, (void*)Hook_NiDX9_EndFrame, 10);
 
+    // Hook WaitingForLogoutWin::OnHide (7-byte MOV) & OnShow (6-byte FLD) so Ultralight
+    // automatically renders behind the "Desconectando..." dark screen dim & modal dialog.
+    g_origLogoutWinHide = (PFN_LogoutWinHide)XelionInstallDetour(
+        FIESTA_ADDR_LOGOUT_WIN_HIDE, (void*)Hook_LogoutWinHide, 7);
+    g_origLogoutWinShow = (PFN_LogoutWinShow)XelionInstallDetour(
+        FIESTA_ADDR_LOGOUT_WIN_SHOW, (void*)Hook_LogoutWinShow, 6);
+
+    // Hook SystemWin::Create (5-byte prologue) & Dtor (6-byte prologue) so the ESC Options
+    // menu always renders on top of Ultralight even if opened from the HUD button.
+    g_origSystemWinCreate = (PFN_SystemWinCreate)XelionInstallDetour(
+        FIESTA_ADDR_SYSTEM_WIN_CREATE, (void*)Hook_SystemWinCreate, 5);
+    g_origSystemWinDtor = (PFN_SystemWinDtor)XelionInstallDetour(
+        FIESTA_ADDR_SYSTEM_WIN_DTOR, (void*)Hook_SystemWinDtor, 6);
+
     BOOL hooked = HookExeIatFunction(
         "KERNEL32.dll", "GetProcAddress",
         (void*)Hook_GetProcAddress, (void**)&g_origGetProcAddress);
-    XelionLog("[Ultralight] Installed NiDX9::EndFrame detour=0x%08X + GetProcAddress IAT hook=%d",
+    XelionLog("[Ultralight] Installed NiDX9::EndFrame detour=0x%08X + LogoutWin hooks + GetProcAddress IAT hook=%d",
               (unsigned)(uintptr_t)g_origNiDX9EndFrame, (int)hooked);
 }

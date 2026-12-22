@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useWindowStore } from './core/windows/windowStore'
 import { WINDOW_REGISTRY } from './core/windows/windowRegistry'
 import GameWindow from './core/windows/GameWindow.vue'
@@ -25,16 +25,28 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 let offDevToggle: (() => void) | null = null
+let offUiEscape: (() => void) | null = null
 let offAttendanceToggle: (() => void) | null = null
 let offCharSelectData: (() => void) | null = null
 let offCharSelectSelect: (() => void) | null = null
 let offCharSelectHide: (() => void) | null = null
 let offMonsterpediaSync: (() => void) | null = null
 
+watch(
+  () => store.openWindows.filter((w) => w.id !== 'charselect').length,
+  (openCount) => {
+    xelion.send('ui:windowState', { openCount })
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   offDevToggle = xelion.on('dev:toggle', () => {
     store.toggleDevDock()
+  })
+  offUiEscape = xelion.on('ui:escape', () => {
+    store.closeTop()
   })
   offAttendanceToggle = xelion.on('attendance:toggle', () => {
     const meta = WINDOW_REGISTRY.attendance
@@ -78,6 +90,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   offDevToggle?.()
+  offUiEscape?.()
   offAttendanceToggle?.()
   offCharSelectData?.()
   offCharSelectSelect?.()

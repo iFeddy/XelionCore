@@ -17,6 +17,9 @@
 #define FIESTA_ADDR_SCREEN_WIDTH     0x00A77A04u
 #define FIESTA_ADDR_SCREEN_HEIGHT    0x00A77A08u
 #define FIESTA_ADDR_NAMETAG_BOX_OPT  0x00B44F33u
+#define FIESTA_ADDR_NI_RENDERER_PTR  0x00B57368u
+#define FIESTA_ADDR_POST_WORLD_CALL  0x004C991Bu
+#define FIESTA_ADDR_POST_WORLD_ORIG  0x008AB260u
 #define MAX_PET_TAGS                 64
 
 typedef struct {
@@ -25,6 +28,7 @@ typedef struct {
 } PetTagQuadVertex;
 #define PET_TAG_QUAD_FVF (D3DFVF_XYZRHW | D3DFVF_DIFFUSE)
 
+typedef void    (__thiscall *PFN_PostWorldEnd)(void* mgr);
 typedef void*   (__thiscall *PFN_GetObjectByHandle)(void* objMgr, uint32_t handle);
 typedef uint8_t (__cdecl    *PFN_IsNameVisible)(uint32_t handle);
 typedef void    (__thiscall *PFN_GetHeadWorldPos)(void* obj, float* outVec3);
@@ -306,5 +310,33 @@ void PatchPetTag_Render(void* d3dDevice) {
 
     if (g_TagStateBlock != NULL) {
         g_TagStateBlock->lpVtbl->Apply(g_TagStateBlock);
+    }
+}
+
+static void __fastcall Hook_PostWorldRender(void* self, void* edx) {
+    (void)edx;
+    ((PFN_PostWorldEnd)(uintptr_t)FIESTA_ADDR_POST_WORLD_ORIG)(self);
+
+    void* niRenderer = *(void* const*)(uintptr_t)FIESTA_ADDR_NI_RENDERER_PTR;
+    if (niRenderer != NULL && *((const uint8_t*)niRenderer + 0x4F8) == 0) {
+        IDirect3DDevice9* dev = *(IDirect3DDevice9* const*)((const uint8_t*)niRenderer + 0x84);
+        if (dev != NULL) {
+            PatchPetTag_Render((void*)dev);
+            PatchUltralight_RenderPreUI((void*)dev);
+        }
+    }
+}
+
+void PatchPetTag_Install(void) {
+    if (*(const uint8_t*)(uintptr_t)FIESTA_ADDR_POST_WORLD_CALL != 0xE8) {
+        XelionLog("[PetTag] Unexpected opcode at 0x%08X, skipping pre-UI render hook",
+                  (unsigned)FIESTA_ADDR_POST_WORLD_CALL);
+        return;
+    }
+    if (XelionPatchCall32(FIESTA_ADDR_POST_WORLD_CALL, (void*)Hook_PostWorldRender)) {
+        XelionLog("[PetTag] Hooked pre-UI world render pass @ 0x%08X",
+                  (unsigned)FIESTA_ADDR_POST_WORLD_CALL);
+    } else {
+        XelionLog("[PetTag] Failed to hook 0x%08X", (unsigned)FIESTA_ADDR_POST_WORLD_CALL);
     }
 }

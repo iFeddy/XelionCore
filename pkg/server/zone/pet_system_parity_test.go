@@ -28,9 +28,9 @@ func TestP7_PetSystemParity100(t *testing.T) {
 		PupIDX  string
 		ViewStr string
 	}{
-		{63804, 1, "P_Slime", "Tamed Slime"},
-		{63805, 2, "P_Honeying", "Tamed Honeying"},
-		{63806, 3, "P_Kebing", "Tamed Kebing"},
+		{63804, 1, "P_Slime", "Limo Domesticado"},
+		{63805, 2, "P_Honeying", "Abeja Domesticada"},
+		{63806, 3, "P_Kebing", "Kebing Domesticado"},
 	}
 	for _, exp := range expectedItems {
 		info, ok := ds.ItemStore.GetItemInfo(exp.ItemID)

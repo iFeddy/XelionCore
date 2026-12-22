@@ -645,6 +645,12 @@ void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload) {
         return;
     }
 
+    if (strcmp(eventName, "ui:windowState") == 0) {
+        int openCount = ExtractJsonInt(jsonPayload, "openCount", 0);
+        PatchUltralight_SetOpenWindowCount(openCount);
+        return;
+    }
+
     if (strcmp(eventName, "pet:requestSync") == 0) {
         if (g_PetSyncHasData) {
             PatchUltralight_SendGameToJS("pet:sync", g_PetSyncJson);
