@@ -62,7 +62,8 @@ typedef struct {
 } PetOwnerTag;
 
 static PetOwnerTag            g_PetTags[MAX_PET_TAGS];
-static void*                  g_TagFont        = NULL;
+static void*                  g_TagFontSmall   = NULL;
+static void*                  g_TagFontLarge   = NULL;
 static BOOL                   g_FontFailed     = FALSE;
 static IDirect3DStateBlock9*  g_TagStateBlock  = NULL;
 static BOOL                   g_LoggedFirstTag = FALSE;
@@ -112,8 +113,8 @@ void PatchPetTag_OnSetTransform(DWORD state, const float* mat) {
     (void)mat;
 }
 
-static BOOL EnsureTagFont(IDirect3DDevice9* dev) {
-    if (g_TagFont != NULL) return TRUE;
+static BOOL EnsureTagFonts(IDirect3DDevice9* dev) {
+    if (g_TagFontSmall != NULL && g_TagFontLarge != NULL) return TRUE;
     if (g_FontFailed || dev == NULL) return FALSE;
     HMODULE d3dx = GetModuleHandleA("d3dx9_25.dll");
     if (d3dx == NULL) {
@@ -128,26 +129,31 @@ static BOOL EnsureTagFont(IDirect3DDevice9* dev) {
         g_FontFailed = TRUE;
         return FALSE;
     }
-    void* font = NULL;
-    HRESULT hr = createFont(
-        dev,
-        14,
-        0,
-        FW_NORMAL, // Evita faux-bold de GDI32 sobre Inter SemiBold (igual que patch_font.c)
-        1,
-        FALSE,
-        DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS,
-        ANTIALIASED_QUALITY,
-        DEFAULT_PITCH | FF_DONTCARE,
-        "Inter SemiBold",
-        &font);
-    if (FAILED(hr) || font == NULL) {
-        g_FontFailed = TRUE;
-        return FALSE;
+    if (g_TagFontSmall == NULL) {
+        void* fSmall = NULL;
+        HRESULT hr = createFont(
+            dev, 14, 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+            "Inter SemiBold", &fSmall);
+        if (FAILED(hr) || fSmall == NULL) {
+            g_FontFailed = TRUE;
+            return FALSE;
+        }
+        g_TagFontSmall = fSmall;
     }
-    g_TagFont = font;
-    XelionLog("[PetTag] Created ID3DXFont (Inter SemiBold 14)");
+    if (g_TagFontLarge == NULL) {
+        void* fLarge = NULL;
+        HRESULT hr = createFont(
+            dev, 16, 0, FW_NORMAL, 1, FALSE, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_DONTCARE,
+            "Inter SemiBold", &fLarge);
+        if (FAILED(hr) || fLarge == NULL) {
+            g_TagFontLarge = g_TagFontSmall;
+        } else {
+            g_TagFontLarge = fLarge;
+        }
+    }
+    XelionLog("[PetTag] Created ID3DXFonts (Inter SemiBold 14 & 16)");
     return TRUE;
 }
 
@@ -156,16 +162,24 @@ void PatchPetTag_OnLostDevice(void) {
         g_TagStateBlock->lpVtbl->Release(g_TagStateBlock);
         g_TagStateBlock = NULL;
     }
-    if (g_TagFont != NULL) {
-        void** vtbl = *(void***)g_TagFont;
-        ((PFN_FontNotify)vtbl[16])(g_TagFont);
+    if (g_TagFontSmall != NULL) {
+        void** vtbl = *(void***)g_TagFontSmall;
+        ((PFN_FontNotify)vtbl[16])(g_TagFontSmall);
+    }
+    if (g_TagFontLarge != NULL && g_TagFontLarge != g_TagFontSmall) {
+        void** vtbl = *(void***)g_TagFontLarge;
+        ((PFN_FontNotify)vtbl[16])(g_TagFontLarge);
     }
 }
 
 void PatchPetTag_OnResetDevice(void) {
-    if (g_TagFont != NULL) {
-        void** vtbl = *(void***)g_TagFont;
-        ((PFN_FontNotify)vtbl[17])(g_TagFont);
+    if (g_TagFontSmall != NULL) {
+        void** vtbl = *(void***)g_TagFontSmall;
+        ((PFN_FontNotify)vtbl[17])(g_TagFontSmall);
+    }
+    if (g_TagFontLarge != NULL && g_TagFontLarge != g_TagFontSmall) {
+        void** vtbl = *(void***)g_TagFontLarge;
+        ((PFN_FontNotify)vtbl[17])(g_TagFontLarge);
     }
 }
 
@@ -189,7 +203,7 @@ void PatchPetTag_Render(void* d3dDevice) {
     if (sw == 0 || sh == 0) return;
 
     IDirect3DDevice9* dev = (IDirect3DDevice9*)d3dDevice;
-    if (!EnsureTagFont(dev)) return;
+    if (!EnsureTagFonts(dev)) return;
 
     if (g_TagStateBlock == NULL) {
         if (FAILED(dev->lpVtbl->CreateStateBlock(dev, D3DSBT_ALL, &g_TagStateBlock))) {
@@ -221,7 +235,9 @@ void PatchPetTag_Render(void* d3dDevice) {
     dev->lpVtbl->SetRenderState(dev, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
     dev->lpVtbl->SetRenderState(dev, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 
-    void** fontVtbl = *(void***)g_TagFont;
+    uint8_t largeNoBoxMode = *(const uint8_t*)(uintptr_t)FIESTA_ADDR_NAMETAG_BOX_OPT;
+    void* activeFont = (largeNoBoxMode != 0) ? g_TagFontLarge : g_TagFontSmall;
+    void** fontVtbl = *(void***)activeFont;
     PFN_FontDrawTextA     drawText      = (PFN_FontDrawTextA)fontVtbl[14];
     PFN_GetObjectByHandle getObj        = (PFN_GetObjectByHandle)(uintptr_t)FIESTA_ADDR_GET_OBJECT;
     PFN_IsNameVisible     isNameVisible = (PFN_IsNameVisible)(uintptr_t)FIESTA_ADDR_IS_NAME_VISIBLE;
@@ -250,12 +266,14 @@ void PatchPetTag_Render(void* d3dDevice) {
         snprintf(label, sizeof(label), "de %s", g_PetTags[i].owner);
 
         int cx = (int)screenPos[0];
-        int cy = (int)screenPos[1] - 10; // sit cleanly right below the pet's native white name
+        int cy = (largeNoBoxMode == 0)
+            ? ((int)screenPos[1] - 6)   // Opción apagada (caja): 4px más abajo
+            : ((int)screenPos[1] - 16); // Opción encendida (sin caja): más arriba
 
-        uint8_t nameBoxOn = *(const uint8_t*)(uintptr_t)FIESTA_ADDR_NAMETAG_BOX_OPT;
-        if (nameBoxOn != 0) {
+        if (largeNoBoxMode == 0) {
+            // Opción apagada: Inter 14 + caja oscura semitransparente
             RECT rcCalc = { 0, 0, 0, 0 };
-            drawText(g_TagFont, NULL, label, -1, &rcCalc, DT_CALCRECT | DT_SINGLELINE, 0xFFFFFFFFu);
+            drawText(activeFont, NULL, label, -1, &rcCalc, DT_CALCRECT | DT_SINGLELINE, 0xFFFFFFFFu);
             int tw = rcCalc.right - rcCalc.left;
             int th = rcCalc.bottom - rcCalc.top;
             if (tw > 0 && th > 0) {
@@ -273,20 +291,10 @@ void PatchPetTag_Render(void* d3dDevice) {
                 dev->lpVtbl->SetFVF(dev, PET_TAG_QUAD_FVF);
                 dev->lpVtbl->DrawPrimitiveUP(dev, D3DPT_TRIANGLESTRIP, 2, bg, sizeof(PetTagQuadVertex));
             }
-        } else {
-            // Classic mode (no dark box): subtle 1px black outline
-            RECT rcS1 = { cx - 101, cy,     cx + 99,  cy + 20 };
-            RECT rcS2 = { cx - 99,  cy,     cx + 101, cy + 20 };
-            RECT rcS3 = { cx - 100, cy - 1, cx + 100, cy + 19 };
-            RECT rcS4 = { cx - 100, cy + 1, cx + 100, cy + 21 };
-            drawText(g_TagFont, NULL, label, -1, &rcS1, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
-            drawText(g_TagFont, NULL, label, -1, &rcS2, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
-            drawText(g_TagFont, NULL, label, -1, &rcS3, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
-            drawText(g_TagFont, NULL, label, -1, &rcS4, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFF000000u);
         }
 
-        RECT rcText = { cx - 100, cy, cx + 100, cy + 20 };
-        drawText(g_TagFont, NULL, label, -1, &rcText, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFFFFE040u);
+        RECT rcText = { cx - 100, cy, cx + 100, cy + 22 };
+        drawText(activeFont, NULL, label, -1, &rcText, DT_CENTER | DT_NOCLIP | DT_SINGLELINE, 0xFFFFE040u);
 
         if (!g_LoggedFirstTag) {
             g_LoggedFirstTag = TRUE;
