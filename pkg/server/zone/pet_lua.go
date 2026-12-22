@@ -184,10 +184,13 @@ func (b *ZoneWorldBridge) SetObjectDirect(handle uint32, dir int) {
 		}
 		dirByte := uint8((d / 2) % 180)
 		pet.mu.Lock()
+		changed := pet.IsMoving || pet.Dir != dirByte
 		pet.Dir = dirByte
 		x, y := pet.X, pet.Y
 		pet.mu.Unlock()
-		b.zMap.broadcastPetStop(pet.Handle, x, y, dirByte)
+		if changed {
+			b.zMap.broadcastPetStop(pet.Handle, x, y, dirByte)
+		}
 	}
 }
 
@@ -199,15 +202,18 @@ func (b *ZoneWorldBridge) SetObjectDirectToCoord(handle uint32, targetX, targetY
 		pet.mu.Lock()
 		dx := targetX - float64(pet.X)
 		dy := targetY - float64(pet.Y)
-		deg := math.Atan2(dy, dx) * 180.0 / math.Pi
+		deg := math.Atan2(dx, dy) * 180.0 / math.Pi
 		if deg < 0 {
 			deg += 360
 		}
-		dirByte := uint8((int(deg) / 2) % 180)
+		dirByte := uint8((int(math.Round(deg)) / 2) % 180)
+		changed := pet.IsMoving || pet.Dir != dirByte
 		pet.Dir = dirByte
 		x, y := pet.X, pet.Y
 		pet.mu.Unlock()
-		b.zMap.broadcastPetStop(pet.Handle, x, y, dirByte)
+		if changed {
+			b.zMap.broadcastPetStop(pet.Handle, x, y, dirByte)
+		}
 	}
 }
 
@@ -408,6 +414,13 @@ func (m *ZoneMap) StartPetMoveTo(pet *ZonePet, tx, ty int32, speedRateMil int) {
 		speedRateMil = 1000
 	}
 	effSpeed := uint16((int(baseSpeed) * speedRateMil) / 1000)
+	// La velocidad base a pie viene 100% de PupMain.shn (PupSpeed); solo escala si el dueño va en montura más rápida.
+	if master := m.GetPlayer(pet.MasterHandle); master != nil && master.MoverHandle > 0 {
+		ownerSpeed := master.GetMoveSpeed(false)
+		if ownerSpeed > baseSpeed {
+			effSpeed = ownerSpeed - 10
+		}
+	}
 	if effSpeed < 20 {
 		effSpeed = 20
 	}
@@ -422,11 +435,11 @@ func (m *ZoneMap) StartPetMoveTo(pet *ZonePet, tx, ty int32, speedRateMil int) {
 		pet.mu.Unlock()
 		return
 	}
-	deg := math.Atan2(dy, dx) * 180.0 / math.Pi
+	deg := math.Atan2(dx, dy) * 180.0 / math.Pi
 	if deg < 0 {
 		deg += 360
 	}
-	pet.Dir = uint8((int(deg) / 2) % 180)
+	pet.Dir = uint8((int(math.Round(deg)) / 2) % 180)
 	pet.TargetX = tx
 	pet.TargetY = ty
 	pet.MoveSpeed = effSpeed
@@ -465,7 +478,25 @@ func (m *ZoneMap) StepPetMovement(pet *ZonePet, dtSeconds float64) {
 	followGap := pet.FollowGap
 	followStop := pet.FollowStop
 	isMoving := pet.IsMoving
+	combatTarget := pet.CombatTargetHandle
+	masterHnd := pet.MasterHandle
+	pendingName := pet.PendingNewName
 	pet.mu.RUnlock()
+
+	// Si no está en combate ni esperando nombre, asegurar seguimiento automático al dueño.
+	if !pendingName && followHnd == 0 && combatTarget == 0 && masterHnd != 0 {
+		pet.mu.Lock()
+		pet.FollowTargetHandle = masterHnd
+		pet.FollowGap = 130
+		pet.FollowStop = 0
+		pet.mu.Unlock()
+		followHnd = masterHnd
+		followGap = 130
+		followStop = 0
+	}
+	if followHnd != 0 && followGap < 120 {
+		followGap = 120
+	}
 
 	// Recalcular seguimiento si tiene FollowTargetHandle activo
 	if followHnd != 0 {
@@ -475,7 +506,33 @@ func (m *ZoneMap) StepPetMovement(pet *ZonePet, dtSeconds float64) {
 			dx := float64(tx - px)
 			dy := float64(ty - py)
 			dist := math.Hypot(dx, dy)
-			if followStop > 0 && dist > float64(followStop) {
+			if dist > 800 {
+				pet.mu.Lock()
+				pet.X = int32(tx + 70)
+				pet.Y = int32(ty + 70)
+				pet.TargetX = pet.X
+				pet.TargetY = pet.Y
+				pet.IsMoving = false
+				nx, ny := pet.X, pet.Y
+				pet.mu.Unlock()
+				if m.grid != nil {
+					m.grid.UpdateEntityPosition(pet, int(nx), int(ny))
+				}
+				pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD)
+				pw.WriteUint16(pet.Handle)
+				pw.WriteInt32(int32(px))
+				pw.WriteInt32(int32(py))
+				pw.WriteInt32(nx)
+				pw.WriteInt32(ny)
+				pw.WriteUint16(200)
+				pw.WriteUint16(0)
+				if m.grid != nil {
+					m.grid.BroadcastAOI(pw, int(nx), int(ny), 0)
+				} else {
+					m.Broadcast(pw, 0)
+				}
+				isMoving = false
+			} else if followStop > 0 && dist > float64(followStop) {
 				pet.mu.Lock()
 				pet.FollowTargetHandle = 0
 				pet.mu.Unlock()
@@ -486,7 +543,7 @@ func (m *ZoneMap) StepPetMovement(pet *ZonePet, dtSeconds float64) {
 				pet.mu.RLock()
 				curTargetX, curTargetY := pet.TargetX, pet.TargetY
 				pet.mu.RUnlock()
-				if !isMoving || math.Hypot(float64(goalX-curTargetX), float64(goalY-curTargetY)) > 15 {
+				if !isMoving || math.Hypot(float64(goalX-curTargetX), float64(goalY-curTargetY)) > 45 {
 					m.StartPetMoveTo(pet, goalX, goalY, 1000)
 					isMoving = true
 				}

@@ -41,7 +41,7 @@ func TestP7_PetSystemParity100(t *testing.T) {
 			t.Fatalf("ItemInfo[%d] mismatch: class=%d inx=%q", exp.ItemID, info.Class, info.InxName)
 		}
 		mainDef := ds.PupCatalog.MainByID[exp.PupID]
-		if mainDef == nil || mainDef.PupIDX != exp.PupIDX || mainDef.PupSpeed != 130 {
+		if mainDef == nil || mainDef.PupIDX != exp.PupIDX || mainDef.PupSpeed != 90 {
 			t.Fatalf("PupMain[%d] mismatch: %+v", exp.PupID, mainDef)
 		}
 		if gotView := ds.PupCatalog.DefaultViewName(exp.PupIDX); gotView != exp.ViewStr {

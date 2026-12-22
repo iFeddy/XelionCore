@@ -2526,6 +2526,14 @@ func (h *Handler) resolveClientMapID(mapName string, fallbackSerial uint16) uint
 // invocando usp_Session_IssueZoneTransfer y enviando PROTO_NC_CHAR_LOGIN_ACK.
 // Devuelve true si el warp se ejecutó (mismo nodo o inter-zona), false si fue rechazado.
 func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, rotation byte) bool {
+	return h.warpPlayerInternal(player, targetMapID, x, y, rotation, false)
+}
+
+func (h *Handler) WarpPlayerForce(player *ZonePlayer, targetMapID string, x, y int, rotation byte) bool {
+	return h.warpPlayerInternal(player, targetMapID, x, y, rotation, true)
+}
+
+func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, y int, rotation byte, force bool) bool {
 	if player == nil || player.Client == nil {
 		return false
 	}
@@ -2544,7 +2552,25 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 		}
 	}
 
-	allowed, targetField := h.canEnterField(player, targetMapID)
+	var allowed bool
+	var targetField *field.FieldEntry
+	if force {
+		if h.fieldStore != nil {
+			if entry, ok := h.fieldStore.GetField(targetMapID); ok && entry != nil {
+				targetField = entry
+				allowed = true
+			} else if h.mapManager != nil {
+				if inst := h.mapManager.GetMap(targetMapID); inst != nil && inst.FieldEntry != nil {
+					targetField = inst.FieldEntry
+					allowed = true
+				}
+			}
+		} else {
+			allowed = targetMapID != ""
+		}
+	} else {
+		allowed, targetField = h.canEnterField(player, targetMapID)
+	}
 	if !allowed {
 		return false
 	}
@@ -2625,6 +2651,76 @@ func (h *Handler) WarpPlayer(player *ZonePlayer, targetMapID string, x, y int, r
 	// Mismo nodo de zona: so_LinkTo envía PROTO_NC_MAP_LINKSAME_CMD (0x1809, sizeof=10, wire=12) + actualización local
 	oldMap := player.CurrentMap
 	prevX, prevY := player.Char.XPos, player.Char.YPos
+
+	// Si el destino es el mismo mapa en el que ya está el jugador, no emitir LINKSAME ni RemovePlayer
+	// (el cliente ignora LINKSAME hacia su propio mapa). Usar MOVEFAIL (snap) + syncMoveAOI.
+	if oldMap != nil && strings.EqualFold(oldMap.MapID, targetMapID) {
+		player.Char.XPos = x
+		player.Char.YPos = y
+		player.Char.TCharacterState.XPos = x
+		player.Char.TCharacterState.YPos = y
+		player.Char.TCharacterState.Rotation = rotation
+		player.Rotation = rotation
+		player.LastWarpTime = time.Now()
+
+		if h.charRepo != nil && player.Char != nil {
+			_ = h.charRepo.SaveCharLocation(player.Char.ID, oldMap.MapID, x, y, rotation)
+		}
+
+		failPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_MOVEFAIL_CMD)
+		failPkt.WriteInt32(int32(x))
+		failPkt.WriteInt32(int32(y))
+		_ = player.Client.SendPacket(failPkt)
+
+		movePkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD)
+		movePkt.WriteUint16(player.MapObjectID)
+		movePkt.WriteInt32(int32(prevX))
+		movePkt.WriteInt32(int32(prevY))
+		movePkt.WriteInt32(int32(x))
+		movePkt.WriteInt32(int32(y))
+		movePkt.WriteUint16(200)
+		movePkt.WriteUint16(0)
+		oldMap.syncMoveAOI(player, prevX, prevY, movePkt)
+
+		if player.Pet != nil {
+			pet := player.Pet
+			pet.mu.Lock()
+			petFromX, petFromY := pet.X, pet.Y
+			pet.X = int32(x + 25)
+			pet.Y = int32(y + 25)
+			pet.TargetX = pet.X
+			pet.TargetY = pet.Y
+			pet.IsMoving = false
+			pet.CombatTargetHandle = 0
+			pet.FollowTargetHandle = player.MapObjectID
+			pet.FollowGap = 45
+			pet.FollowStop = 0
+			petHandle := pet.Handle
+			petToX, petToY := pet.X, pet.Y
+			pet.mu.Unlock()
+			if oldMap.grid != nil {
+				oldMap.grid.UpdateEntityPosition(pet, int(petToX), int(petToY))
+			}
+			petMove := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD)
+			petMove.WriteUint16(petHandle)
+			petMove.WriteInt32(petFromX)
+			petMove.WriteInt32(petFromY)
+			petMove.WriteInt32(petToX)
+			petMove.WriteInt32(petToY)
+			petMove.WriteUint16(200)
+			petMove.WriteUint16(0)
+			if oldMap.grid != nil {
+				oldMap.grid.BroadcastAOI(petMove, int(petToX), int(petToY), 0)
+			} else {
+				oldMap.Broadcast(petMove, 0)
+			}
+		}
+
+		log.Printf("[Zone][%s] Same-map teleport for '%s' on '%s' (%d, %d) -> (%d, %d)",
+			player.Client.RemoteAddr(), player.Char.Name, oldMap.MapID, prevX, prevY, x, y)
+		return true
+	}
+
 	h.PreparePetLinkResummon(player)
 	if oldMap != nil {
 		oldMap.RemovePlayer(player)

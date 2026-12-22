@@ -68,6 +68,7 @@ type ZonePet struct {
 	AIActive           bool
 	SummonedAt         time.Time
 	LastSaveAt         time.Time
+	LastAITickAt       time.Time
 
 	// Estado de combate, nivel y progresión (data/World/Pet/)
 	Level                   uint16
@@ -333,6 +334,21 @@ func (m *ZoneMap) SendPetList(target *ZonePlayer, pets []*ZonePet) {
 		_ = target.Client.SendPacket(pw)
 		if ownerPkt := buildPetOwnerPacket(chunk); ownerPkt != nil {
 			_ = target.Client.SendPacket(ownerPkt)
+		}
+		for _, pet := range chunk {
+			if pet == nil {
+				continue
+			}
+			pet.mu.RLock()
+			dead := pet.IsDead
+			handle := pet.Handle
+			pet.mu.RUnlock()
+			if !dead && handle != 0 {
+				idlePkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_EVENT_CODE_ACTION_CMD)
+				idlePkt.WriteUint16(handle)
+				idlePkt.WriteUint32(petEventCodeIdle)
+				_ = target.Client.SendPacket(idlePkt)
+			}
 		}
 	}
 }
@@ -660,6 +676,7 @@ func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, i
 	syncLegacyActivePetState(player, pet)
 	player.CurrentMap.RegisterPet(pet)
 	player.CurrentMap.BroadcastPetSpawn(pet)
+	emitPetEventCode(player.CurrentMap, pet.Handle, pet.X, pet.Y, petEventCodeIdle)
 	h.SendPetUISync(player)
 
 	// 6. En primera invocación, enviar S2C PROTO_NC_PET_ASK_NEW_NAME_REQ (0xD405, 7B)
@@ -719,26 +736,36 @@ func (h *Handler) buildZonePetEntity(
 	}
 	nextExp := h.dataStore.PetStore.NextExpForLevel(int(level), h.petMaxLevel())
 
+	var followHandle uint16
+	var followGap int32
+	if !firstSummon {
+		followHandle = player.MapObjectID
+		followGap = 130
+	}
+
 	return &ZonePet{
-		Handle:         player.CurrentMap.AllocPetHandle(),
-		MasterHandle:   player.MapObjectID,
-		MasterCharID:   player.Char.ID,
-		MasterName:     player.Char.Name,
-		PetRegNum:      petRegNum,
-		PupID:          pupMain.PupID,
-		PupIDX:         pupMain.PupIDX,
-		Name:           petName,
-		ItemID:         itemID,
-		X:              int32(player.Char.XPos + 25),
-		Y:              int32(player.Char.YPos + 25),
-		Dir:            0,
-		MoveSpeed:      pupMain.PupSpeed,
-		AnimationIndex: "",
-		Mind:           mind,
-		Stress:         stress,
-		PendingNewName: firstSummon,
-		FirstSummon:    firstSummon,
-		AIActive:       !firstSummon,
+		Handle:             player.CurrentMap.AllocPetHandle(),
+		MasterHandle:       player.MapObjectID,
+		MasterCharID:       player.Char.ID,
+		MasterName:         player.Char.Name,
+		PetRegNum:          petRegNum,
+		PupID:              pupMain.PupID,
+		PupIDX:             pupMain.PupIDX,
+		Name:               petName,
+		ItemID:             itemID,
+		X:                  int32(player.Char.XPos + 70),
+		Y:                  int32(player.Char.YPos + 70),
+		Dir:                0,
+		MoveSpeed:          pupMain.PupSpeed,
+		AnimationIndex:     "",
+		Mind:               mind,
+		Stress:             stress,
+		PendingNewName:     firstSummon,
+		FirstSummon:        firstSummon,
+		FollowTargetHandle: followHandle,
+		FollowGap:          followGap,
+		FollowStop:         0,
+		AIActive:           !firstSummon,
 		SummonedAt:     now,
 		LastSaveAt:     now,
 		Level:          level,
@@ -823,6 +850,7 @@ func (h *Handler) SummonPetByRegNum(player *ZonePlayer, petRegNum uint32) (bool,
 	syncLegacyActivePetState(player, pet)
 	player.CurrentMap.RegisterPet(pet)
 	player.CurrentMap.BroadcastPetSpawn(pet)
+	emitPetEventCode(player.CurrentMap, pet.Handle, pet.X, pet.Y, petEventCodeIdle)
 	h.SendPetUISync(player)
 
 	if h.gameLogDispatcher != nil {

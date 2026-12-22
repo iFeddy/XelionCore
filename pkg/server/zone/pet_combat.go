@@ -174,7 +174,7 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 	// Girar visualmente el modelo 3D de la mascota hacia el mob antes de atacar
 	// (0x2013 SOMEONESTOP_CMD no lleva ángulo; un micro-paso SOMEONEMOVEWALK_CMD sí orienta el modelo en Fiesta.bin)
 	if dist > 1 {
-		deg := math.Atan2(dy, dx) * 180.0 / math.Pi
+		deg := math.Atan2(dx, dy) * 180.0 / math.Pi
 		if deg < 0 {
 			deg += 360
 		}

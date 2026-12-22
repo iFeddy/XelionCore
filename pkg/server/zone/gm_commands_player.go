@@ -775,13 +775,18 @@ func init() {
 			if ctx.Player.CurrentMap == nil {
 				return errors.New("[GM] No active map.")
 			}
-			tp, ok := ctx.Handler.GetPlayerByName(ctx.Args[0])
+			targetName := strings.Trim(ctx.Args[0], "\"'")
+			tp, ok := ctx.Handler.GetPlayerByName(targetName)
 			if !ok || tp == nil || tp.Char == nil {
-				return fmt.Errorf("[GM] Player '%s' not found online.", ctx.Args[0])
+				return fmt.Errorf("[GM] Player '%s' not found online.", targetName)
 			}
 			ctx.TargetCharID = tp.Char.ID
-			ctx.Handler.WarpPlayer(tp, ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, tp.Rotation)
-			ctx.Reply = fmt.Sprintf("[GM] Summoned '%s' to %s (%d, %d)", tp.Char.Name, ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos)
+			destX := ctx.Player.Char.XPos + 40
+			destY := ctx.Player.Char.YPos
+			if !ctx.Handler.WarpPlayerForce(tp, ctx.Player.CurrentMap.MapID, destX, destY, tp.Rotation) {
+				return fmt.Errorf("[GM] Failed to summon '%s' to %s.", tp.Char.Name, ctx.Player.CurrentMap.MapID)
+			}
+			ctx.Reply = fmt.Sprintf("[GM] Summoned '%s' to %s (%d, %d)", tp.Char.Name, ctx.Player.CurrentMap.MapID, destX, destY)
 			return nil
 		},
 	})
@@ -791,9 +796,10 @@ func init() {
 		Usage:   "&kickout <charName>",
 		LogType: 4,
 		Exec: func(ctx *gmContext) error {
-			tp, ok := ctx.Handler.GetPlayerByName(ctx.Args[0])
+			targetName := strings.Trim(ctx.Args[0], "\"'")
+			tp, ok := ctx.Handler.GetPlayerByName(targetName)
 			if !ok || tp == nil || tp.Char == nil {
-				return fmt.Errorf("[GM] Player '%s' not found online.", ctx.Args[0])
+				return fmt.Errorf("[GM] Player '%s' not found online.", targetName)
 			}
 			ctx.TargetCharID = tp.Char.ID
 			if tp.Client != nil {
@@ -820,7 +826,7 @@ func init() {
 				return errors.New("[GM] No active map.")
 			}
 			deg := (int(ctx.Player.Rotation) * 2) % 360
-			cardinals := [8]string{"E", "NE", "N", "NW", "W", "SW", "S", "SE"}
+			cardinals := [8]string{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
 			card := cardinals[((deg+22)/45)%8]
 			ctx.Reply = fmt.Sprintf("[GM] Map=%s X=%d Y=%d Dir=%d° (%s)", ctx.Player.CurrentMap.MapID, ctx.Player.Char.XPos, ctx.Player.Char.YPos, deg, card)
 			return nil

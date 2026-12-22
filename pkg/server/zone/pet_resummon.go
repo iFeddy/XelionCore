@@ -2,7 +2,6 @@ package zone
 
 import (
 	"encoding/binary"
-	"strings"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -131,84 +130,68 @@ func (h *Handler) TryPetLinkResummonOnMapLogin(player *ZonePlayer) bool {
 		return true
 	}
 
-	// Validar ítem en nSummonSlot (box 9)
-	srcItem := h.findItemAt(player.Char.ID, 9, int16(st.SummonSlot))
-	if srcItem == nil {
-		return false
-	}
-	var opts map[int16]int64
-	if h.charRepo != nil {
-		opts, _ = h.charRepo.GetItemOptions(srcItem.ItemKey)
-	}
-	if uint32(opts[iotPetRegNo]) != st.RegNum {
-		if h.charRepo != nil {
-			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 0)
-		}
-		return false
-	}
-
-	// Cargar datos persistidos de tPetNew
+	// Cargar datos persistidos de tPetNew (Pet Journal: ya no se exige el ítem cápsula en inventario)
 	petName := ""
 	mind, stress := uint8(50), uint8(5)
+	level := uint16(1)
+	var exp uint64
+	curHP, curSP := 0, 0
+	combatMode := uint8(1)
+	var pupID uint32 = st.ID
+	var itemID uint16
 	if h.charRepo != nil {
 		pd, err := h.charRepo.GetPetInfo(int(st.RegNum))
 		if err != nil || pd == nil || (pd.OwnerNo != 0 && pd.OwnerNo != player.Char.ID) {
-			_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 0)
 			return false
 		}
 		petName = pd.PetName
 		mind = pd.Mind
 		stress = pd.Stress
-		_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDuringPetSummon, 1)
+		if pd.Level >= 1 {
+			level = pd.Level
+		}
+		exp = pd.Exp
+		curHP = pd.CurHP
+		curSP = pd.CurSP
+		combatMode = pd.CombatMode
+		if pd.PupID > 0 {
+			pupID = pd.PupID
+		}
+		itemID = pd.ItemID
+	} else {
+		return false
 	}
 
-	pupIDX := ""
-	pupSpeed := uint16(130)
+	if mind < PupMindMin {
+		mind = PupMindMin
+	}
+	if stress < PupStressMin {
+		stress = PupStressMin
+	}
+
+	var pupMain *PupMainDef
 	if h.dataStore != nil && h.dataStore.PupCatalog != nil {
-		if def := h.dataStore.PupCatalog.MainByID[st.ID]; def != nil {
-			pupIDX = def.PupIDX
-			pupSpeed = def.PupSpeed
-		} else if h.itemStore != nil {
-			if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil {
-				if def := h.dataStore.PupCatalog.MainByItemIDX[strings.ToLower(info.InxName)]; def != nil {
-					st.ID = def.PupID
-					pupIDX = def.PupIDX
-					pupSpeed = def.PupSpeed
-				}
-			}
+		pupMain = h.dataStore.PupCatalog.MainByID[pupID]
+		if pupMain == nil {
+			pupMain = h.dataStore.PupCatalog.MainByID[st.ID]
 		}
+		if pupMain == nil {
+			pupMain = h.dataStore.PupCatalog.MainByID[1]
+		}
+	}
+	if pupMain == nil {
+		return false
 	}
 
 	now := time.Now()
-	pet := &ZonePet{
-		Handle:         player.CurrentMap.AllocPetHandle(),
-		MasterHandle:   player.MapObjectID,
-		MasterCharID:   player.Char.ID,
-		PetRegNum:      st.RegNum,
-		PupID:          st.ID,
-		PupIDX:         pupIDX,
-		Name:           petName,
-		ItemSlot:       st.SummonSlot,
-		ItemKey:        srcItem.ItemKey,
-		ItemID:         srcItem.ItemID,
-		X:              int32(player.Char.XPos + 25),
-		Y:              int32(player.Char.YPos + 25),
-		Dir:            0,
-		MoveSpeed:      pupSpeed,
-		AnimationIndex: "",
-		Mind:           mind,
-		Stress:         stress,
-		PendingNewName: false,
-		FirstSummon:    false,
-		AIActive:       true,
-		SummonedAt:     now,
-		LastSaveAt:     now,
-	}
+	pet := h.buildZonePetEntity(player, st.RegNum, pupMain, petName, itemID, mind, stress, level, exp, curHP, curSP, combatMode, false, now)
 
 	player.Pet = pet
 	syncLegacyActivePetState(player, pet)
 	player.CurrentMap.RegisterPet(pet)
 	player.CurrentMap.BroadcastPetSpawn(pet)
+	emitPetEventCode(player.CurrentMap, pet.Handle, pet.X, pet.Y, petEventCodeIdle)
+	h.SendPetUISync(player)
 
 	if h.gameLogDispatcher != nil {
 		h.gameLogDispatcher.EnqueueTypeG(5, player.Char.ID, player.CurrentMap.MapID,

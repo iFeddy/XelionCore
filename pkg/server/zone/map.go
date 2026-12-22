@@ -1460,7 +1460,8 @@ func (m *ZoneMap) MovePlayer(p *ZonePlayer, oldX, oldY, newX, newY int, walk boo
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
 	if dx, dy := newX-srvFromX, newY-srvFromY; dx != 0 || dy != 0 {
-		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		// Fiesta.bin (0x006489fe -> MakeZRotation * (0,1,0)) usa (sin(a), cos(a)): 0°=+Y(N), 90°=+X(E), 180°=-Y(S), 270°=-X(W).
+		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
 		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
 		p.Char.TCharacterState.Rotation = p.Rotation
 	}
@@ -1490,7 +1491,8 @@ func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk 
 
 	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
 	if dx, dy := toX-srvFromX, toY-srvFromY; dx != 0 || dy != 0 {
-		deg := math.Atan2(float64(dy), float64(dx)) * 180.0 / math.Pi
+		// Fiesta.bin (0x006489fe -> MakeZRotation * (0,1,0)) usa (sin(a), cos(a)): 0°=+Y(N), 90°=+X(E), 180°=-Y(S), 270°=-X(W).
+		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
 		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
 		p.Char.TCharacterState.Rotation = p.Rotation
 	}

@@ -1293,7 +1293,16 @@ func (h *Handler) TickActivePetWithDT(player *ZonePlayer, dtSeconds float64) {
 		}
 		player.CurrentMap.StepPetMovement(player.Pet, dtSeconds)
 		if !inCombat {
-			player.CurrentMap.TickPetAI(player.Pet)
+			now := time.Now()
+			player.Pet.mu.Lock()
+			runAI := player.Pet.LastAITickAt.IsZero() || now.Sub(player.Pet.LastAITickAt) >= time.Second
+			if runAI {
+				player.Pet.LastAITickAt = now
+			}
+			player.Pet.mu.Unlock()
+			if runAI {
+				player.CurrentMap.TickPetAI(player.Pet)
+			}
 		}
 		syncLegacyActivePetState(player, player.Pet)
 	}
