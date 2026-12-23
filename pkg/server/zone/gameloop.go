@@ -102,6 +102,9 @@ func (gl *MapGameLoop) tick100ms() {
 	gl.zMap.TickMonsters100ms(now)
 
 	for _, p := range players {
+		if moved, _, _ := p.AdvanceMovement(now); moved {
+			gl.zMap.SyncPlayerPositionAOI(p)
+		}
 		if p.PendingCast != nil && !now.Before(p.PendingCast.ExecuteAt) && gl.zMap.handler != nil {
 			gl.zMap.handler.FinishPendingSkillCast(p, now)
 		}
@@ -177,6 +180,9 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 		switch e := targetEntity.(type) {
 		case *ZoneMonster:
 			curHP = uint32(e.CurHP)
+			e.AddAggro(player.MapObjectID, 1)
+			gl.zMap.stopMonsterMovement(e)
+			gl.zMap.faceMonsterToward(e, int32(px), int32(py), true)
 		case *ZonePlayer:
 			if e.Char != nil {
 				curHP = uint32(e.Char.CurHP)
@@ -194,7 +200,14 @@ func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
 		if !isCrit {
 			isCrit = CheckCrit(15, 5)
 		}
-		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
+		var targetFacing int16
+		switch e := targetEntity.(type) {
+		case *ZoneMonster:
+			targetFacing = e.GetDirect()
+		case *ZonePlayer:
+			targetFacing = int16(e.Rotation) * 2
+		}
+		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), targetFacing)
 		attackerAtk := int(player.EffectiveMaxWC()) + 15
 		dmg = CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, nil)
 	}
@@ -479,8 +492,8 @@ func (gl *MapGameLoop) tick1s() {
 				}
 			}
 
-		case 6: // Descanso sentado (Rest/Sit: cada 3s)
-			if !p.IsAutoAttacking {
+		case 6: // Descanso sentado (Rest/Sit: cada 3s; no aplicar si está montado)
+			if !p.IsAutoAttacking && p.MoverHandle == 0 && p.ActiveRideItemID == 0 {
 				p.RestTickCount++
 				if p.RestTickCount >= 3 {
 					p.RestTickCount = 0

@@ -431,6 +431,52 @@ func (m *ZoneMonster) GetAbState(id uint16) *ActiveAbState {
 	return m.ActiveStates[id]
 }
 
+// GetDirect devuelve la orientación actual del monstruo en grados (0..359).
+func (m *ZoneMonster) GetDirect() int16 {
+	if m == nil {
+		return 0
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.Direct
+}
+
+// CanMove devuelve false si el monstruo tiene algún AbState de Stun o Root activo.
+func (m *ZoneMonster) CanMove() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.IsDead {
+		return false
+	}
+	for _, st := range m.ActiveStates {
+		if st != nil && (st.IsStun || st.IsRoot) {
+			return false
+		}
+	}
+	return true
+}
+
+// CanAttack devuelve false si el monstruo tiene algún AbState de Stun o NoAttack activo.
+func (m *ZoneMonster) CanAttack() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.IsDead {
+		return false
+	}
+	for _, st := range m.ActiveStates {
+		if st != nil && (st.IsStun || st.IsNoAttack) {
+			return false
+		}
+	}
+	return true
+}
+
 // AddAggro incrementa la amenaza hacia un objetivo y actualiza el TargetHandle principal.
 func (m *ZoneMonster) AddAggro(targetHandle uint16, amount int) {
 	if targetHandle == 0 || amount <= 0 {
@@ -446,6 +492,7 @@ func (m *ZoneMonster) AddAggro(targetHandle uint16, amount int) {
 	}
 	m.Aggro[targetHandle] += amount
 	m.LastAttacker = targetHandle
+	m.RegenAniComplete = true
 	if m.AIState == MobAIIdle || m.AIState == MobAIRoam || m.AIState == MobAIReturn {
 		m.AIState = MobAIChase
 	}
@@ -508,7 +555,8 @@ func (m *ZoneMonster) RecordDamage(attackerHandle uint16, charNo int, dmg int) {
 		m.Aggro[attackerHandle] += dmg
 		m.LastAttacker = attackerHandle
 		m.LastDamagedAt = time.Now()
-		if m.AIState == MobAIIdle || m.AIState == MobAIRoam {
+		m.RegenAniComplete = true
+		if m.AIState == MobAIIdle || m.AIState == MobAIRoam || m.AIState == MobAIReturn {
 			m.AIState = MobAIChase
 		}
 		m.reselectTopTargetLocked()

@@ -219,6 +219,12 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 			}, false
 		case *ZoneMonster:
 			appliedAb := h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+			if caster != nil && caster.CurrentMap != nil {
+				te.AddAggro(caster.MapObjectID, 10)
+				caster.CurrentMap.stopMonsterMovement(te)
+				cx, cy := caster.GetPosition()
+				caster.CurrentMap.faceMonsterToward(te, int32(cx), int32(cy), true)
+			}
 			return skillDamageTarget{
 				Handle:    te.Handle,
 				Damage:    0,

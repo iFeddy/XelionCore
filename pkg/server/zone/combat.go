@@ -1740,6 +1740,9 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		switch e := targetEntity.(type) {
 		case *ZoneMonster:
 			curHP = uint32(e.CurHP)
+			e.AddAggro(player.MapObjectID, 1)
+			player.CurrentMap.stopMonsterMovement(e)
+			player.CurrentMap.faceMonsterToward(e, int32(px), int32(py), true)
 		case *ZonePlayer:
 			if e.Char != nil {
 				curHP = uint32(e.Char.CurHP)
@@ -1758,7 +1761,14 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		if !isCrit {
 			isCrit = CheckCrit(15, 5)
 		}
-		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), 0)
+		var targetFacing int16
+		switch e := targetEntity.(type) {
+		case *ZoneMonster:
+			targetFacing = e.GetDirect()
+		case *ZonePlayer:
+			targetFacing = int16(e.Rotation) * 2
+		}
+		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), targetFacing)
 		attackerAtk := int(player.EffectiveMaxWC()) + 15
 		dmg = CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, h.dataStore.CombatStore)
 	}

@@ -193,6 +193,7 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		player.MoverHandle = moverHnd
 		player.MoverSlot = 0
 		player.MoverSpeed = runSpd
+		player.MoverWalkSpeed = walkSpd
 		player.ActiveRideItemID = 0
 		player.ActiveMoverItemKey = srcItem.ItemKey
 		player.ActiveMoverSlot = srcItem.Storage
@@ -230,6 +231,7 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		player.MoverHandle = srcItem.ItemID
 		player.MoverSlot = 0
 		player.MoverSpeed = 200
+		player.MoverWalkSpeed = 60
 		player.ActiveMoverItemKey = srcItem.ItemKey
 		player.ActiveMoverSlot = srcItem.Storage
 		player.State = 6 // Mount
@@ -272,6 +274,7 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	player.MoverHandle = 0
 	player.MoverSlot = 0
 	player.MoverSpeed = 0
+	player.MoverWalkSpeed = 0
 	player.ActiveRideItemID = 0
 	player.ActiveMoverItemKey = 0
 	player.ActiveMoverSlot = -1
@@ -296,6 +299,7 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 		someOff := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONERIDE_OFF_CMD)
 		someOff.WriteUint16(player.MapObjectID)
 		player.CurrentMap.grid.BroadcastAOI(someOff, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+		player.SendMoveSpeed()
 		return
 	}
 
@@ -308,14 +312,8 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	someonePw.WriteUint16(player.MapObjectID)
 	player.CurrentMap.grid.BroadcastAOI(someonePw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
-	// Restaurar velocidad del personaje al desmontar (PROTO_NC_ACT_MOVESPEED_CMD o MOVER_MOVESPEED_CMD si el mover sigue vivo)
-	if oldHnd != 0 {
-		spdPw := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_MOVESPEED_CMD)
-		spdPw.WriteUint16(oldHnd)
-		spdPw.WriteUint16(player.GetMoveSpeed(true))
-		spdPw.WriteUint16(player.GetMoveSpeed(false))
-		player.CurrentMap.grid.BroadcastAOI(spdPw, player.Char.XPos, player.Char.YPos, 0)
-	}
+	// Restaurar velocidad del personaje al desmontar con PROTO_NC_ACT_MOVESPEED_CMD (0x203E)
+	player.SendMoveSpeed()
 
 	if oldHnd != 0 {
 		if mv := player.CurrentMap.GetMover(oldHnd); mv != nil {

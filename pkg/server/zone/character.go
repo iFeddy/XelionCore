@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"math"
 	"sync"
 	"time"
 
@@ -381,14 +382,24 @@ type ZonePlayer struct {
 	MoverHandle        uint16
 	MoverSlot          uint8
 	MoverSpeed         uint16
+	MoverWalkSpeed     uint16
 	ActiveRideItemID   uint16
 	ActiveMoverItemKey int64
 	ActiveMoverSlot    int16
-	WalkSpeed    uint16
-	RunSpeed     uint16
-	PrevExp      uint64
-	NextExp      uint64
-	GatheringObj uint16
+	WalkSpeed          uint16
+	RunSpeed           uint16
+	// Interpolación server-side de movimiento (click-to-move / WASD)
+	IsMoving      bool
+	MoveWalk      bool
+	MoveSpeed     uint16
+	MovePosX      float64
+	MovePosY      float64
+	MoveDestX     float64
+	MoveDestY     float64
+	MoveUpdatedAt time.Time
+	PrevExp       uint64
+	NextExp       uint64
+	GatheringObj  uint16
 
 	// Campos de subsistemas de la Fase 12 (Combate, Skills, AbState, PK)
 	TargetHandle          uint16
@@ -692,21 +703,108 @@ func NewZonePlayer(client *network.Client, ch *database.Character, classStore *c
 	}
 }
 
-// GetMoveSpeed devuelve la velocidad actual de caminata o corrida según Zone.exe (so_WalkSpeed / so_RunSpeed).
+// GetMoveSpeed devuelve la velocidad actual de caminata o corrida según Zone.exe (so_WalkSpeed / so_RunSpeed),
+// aplicando modificadores de montura y AbStates (SAA_SPEEDRATE / SAA_SPEEDDOWNRATE).
 func (p *ZonePlayer) GetMoveSpeed(walk bool) uint16 {
 	if p != nil && p.MoverHandle > 0 && p.MoverSpeed > 0 {
+		if walk && p.MoverWalkSpeed > 0 {
+			return p.MoverWalkSpeed
+		}
 		return p.MoverSpeed
 	}
+	var base uint16
 	if walk {
 		if p != nil && p.WalkSpeed > 0 {
-			return p.WalkSpeed
+			base = p.WalkSpeed
+		} else {
+			base = 33
 		}
-		return 33
+	} else {
+		if p != nil && p.RunSpeed > 0 {
+			base = p.RunSpeed
+		} else {
+			base = 127
+		}
 	}
-	if p != nil && p.RunSpeed > 0 {
-		return p.RunSpeed
+	if p != nil && p.AbSpeedRate != 0 {
+		scaled := int(base) + (int(base)*p.AbSpeedRate)/1000
+		if scaled < 10 {
+			scaled = 10
+		}
+		return uint16(scaled)
 	}
-	return 127
+	return base
+}
+
+// ClearMovement detiene la interpolación server-side y sincroniza MovePos con Char.XPos/YPos.
+func (p *ZonePlayer) ClearMovement() {
+	if p == nil {
+		return
+	}
+	p.IsMoving = false
+	p.MoveUpdatedAt = time.Time{}
+	if p.Char != nil {
+		p.MovePosX = float64(p.Char.XPos)
+		p.MovePosY = float64(p.Char.YPos)
+		p.MoveDestX = p.MovePosX
+		p.MoveDestY = p.MovePosY
+	}
+}
+
+// AdvanceMovement interpola la posición del jugador a lo largo del segmento activo hasta el instante now.
+func (p *ZonePlayer) AdvanceMovement(now time.Time) (moved bool, x int, y int) {
+	if p == nil || p.Char == nil {
+		return false, 0, 0
+	}
+	if !p.IsMoving {
+		return false, p.Char.XPos, p.Char.YPos
+	}
+	if p.MoveUpdatedAt.IsZero() {
+		p.MoveUpdatedAt = now
+		return false, p.Char.XPos, p.Char.YPos
+	}
+	dt := now.Sub(p.MoveUpdatedAt).Seconds()
+	if dt <= 0 {
+		return false, p.Char.XPos, p.Char.YPos
+	}
+	if dt > 5.0 {
+		dt = 5.0
+	}
+	speed := float64(p.MoveSpeed)
+	if speed <= 0 {
+		speed = float64(p.GetMoveSpeed(p.MoveWalk))
+	}
+	dx := p.MoveDestX - p.MovePosX
+	dy := p.MoveDestY - p.MovePosY
+	dist := math.Hypot(dx, dy)
+	step := speed * dt
+	if dist <= step || dist <= 0.5 {
+		p.MovePosX = p.MoveDestX
+		p.MovePosY = p.MoveDestY
+		p.IsMoving = false
+	} else {
+		ratio := step / dist
+		p.MovePosX += dx * ratio
+		p.MovePosY += dy * ratio
+	}
+	p.MoveUpdatedAt = now
+	nx := int(math.Round(p.MovePosX))
+	ny := int(math.Round(p.MovePosY))
+	changed := nx != p.Char.XPos || ny != p.Char.YPos
+	p.Char.XPos = nx
+	p.Char.YPos = ny
+	return changed, nx, ny
+}
+
+// SendMoveSpeed emite PROTO_NC_ACT_MOVESPEED_CMD (0x203E, 4B) al cliente del jugador.
+func (p *ZonePlayer) SendMoveSpeed() {
+	if p == nil || p.Client == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_MOVESPEED_CMD)
+	pw.WriteUint16(p.GetMoveSpeed(true))
+	pw.WriteUint16(p.GetMoveSpeed(false))
+	_ = p.Client.SendPacket(pw)
 }
 
 // Effective* replican Parameter::Container::c_MakeTotal (Zone.exe @ 0x004C9A40) combinando:

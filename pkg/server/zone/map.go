@@ -1336,6 +1336,10 @@ func (m *ZoneMap) validatePlayerMove(p *ZonePlayer, fromX, fromY, toX, toY int) 
 	if p == nil || p.Char == nil {
 		return false
 	}
+	// Paridad Zone.exe: rechazar movimiento si está muerto (State==3), en tienda (State==4) o bajo Stun/Root (CanMove).
+	if p.State == 3 || p.State == 4 || !p.CanMove() {
+		return false
+	}
 	dx := p.Char.XPos - fromX
 	dy := p.Char.YPos - fromY
 	if dx*dx+dy*dy > 0x9c40 {
@@ -1345,10 +1349,10 @@ func (m *ZoneMap) validatePlayerMove(p *ZonePlayer, fromX, fromY, toX, toY int) 
 		if !m.blockInfo.OccupCellCheck(float64(toX), float64(toY), 1) {
 			return false
 		}
-		if !m.blockInfo.OccupCellCheck(float64(p.Char.XPos), float64(p.Char.YPos), 1) {
+		if !m.blockInfo.OccupCellCheck(float64(fromX), float64(fromY), 1) {
 			return false
 		}
-		if m.blockInfo.IsMovePathBlocked(p.Char.XPos, p.Char.YPos, toX, toY, 2) {
+		if m.blockInfo.IsMovePathBlocked(fromX, fromY, toX, toY, 2) {
 			return false
 		}
 	}
@@ -1436,37 +1440,59 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 			}
 		}
 
-		// C. Jugadores en celdas superpuestas reciben el movimiento
-		surrounding := m.grid.GetSurroundingPlayers(toX, toY)
-		for _, other := range surrounding {
-			if other.MapObjectID == p.MapObjectID || other.Client == nil || other.HideExceptMe {
-				continue
+		// C. Jugadores en celdas superpuestas reciben el movimiento (si se especificó paquete)
+		if movePw != nil {
+			surrounding := m.grid.GetSurroundingPlayers(toX, toY)
+			for _, other := range surrounding {
+				if other.MapObjectID == p.MapObjectID || other.Client == nil || other.HideExceptMe {
+					continue
+				}
+				_ = other.Client.SendPacket(movePw)
 			}
-			_ = other.Client.SendPacket(movePw)
 		}
-	} else {
+	} else if movePw != nil {
 		// Difusión AOI a los jugadores en la vecindad 3x3
 		m.grid.BroadcastAOI(movePw, toX, toY, p.MapObjectID)
 	}
 }
 
+// SyncPlayerPositionAOI actualiza la celda AOI del jugador durante la interpolación server-side.
+func (m *ZoneMap) SyncPlayerPositionAOI(p *ZonePlayer) {
+	if m == nil || p == nil || p.Char == nil || m.grid == nil {
+		return
+	}
+	m.syncMoveAOI(p, p.Char.XPos, p.Char.YPos, nil)
+}
+
 // MovePlayer actualiza la posición del jugador para sp_NC_ACT_WALK_REQ (0x2003) / sp_NC_ACT_RUN_REQ (0x2005)
 // y emite PROTO_NC_ACT_SOMEONEWALK_CMD (0x2004) / PROTO_NC_ACT_SOMEONERUN_CMD (0x2006).
 func (m *ZoneMap) MovePlayer(p *ZonePlayer, oldX, oldY, newX, newY int, walk bool) {
+	now := time.Now()
+	p.AdvanceMovement(now)
 	if !m.validatePlayerMove(p, oldX, oldY, newX, newY) {
+		p.ClearMovement()
 		m.sendMoveFail(p)
 		return
 	}
 
-	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	srvFromX, srvFromY := oldX, oldY
 	if dx, dy := newX-srvFromX, newY-srvFromY; dx != 0 || dy != 0 {
 		// Fiesta.bin (0x006489fe -> MakeZRotation * (0,1,0)) usa (sin(a), cos(a)): 0°=+Y(N), 90°=+X(E), 180°=-Y(S), 270°=-X(W).
 		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
 		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
 		p.Char.TCharacterState.Rotation = p.Rotation
 	}
-	p.Char.XPos = newX
-	p.Char.YPos = newY
+	speed := p.GetMoveSpeed(walk)
+	p.Char.XPos = srvFromX
+	p.Char.YPos = srvFromY
+	p.IsMoving = true
+	p.MoveWalk = walk
+	p.MoveSpeed = speed
+	p.MovePosX = float64(srvFromX)
+	p.MovePosY = float64(srvFromY)
+	p.MoveDestX = float64(newX)
+	p.MoveDestY = float64(newY)
+	p.MoveUpdatedAt = now
 
 	op := protocol.PROTO_NC_ACT_SOMEONERUN_CMD
 	if walk {
@@ -1478,32 +1504,43 @@ func (m *ZoneMap) MovePlayer(p *ZonePlayer, oldX, oldY, newX, newY int, walk boo
 	movePw.WriteInt32(int32(srvFromY))
 	movePw.WriteInt32(int32(newX))
 	movePw.WriteInt32(int32(newY))
-	m.syncMoveAOI(p, newX, newY, movePw)
+	m.syncMoveAOI(p, srvFromX, srvFromY, movePw)
 }
 
 // MovePlayerCmd valida colisiones contra .shbd y .sbi según Zone.exe (0x00457C60 / 0x00457FD0),
-// actualiza la grilla AOI y transmite PROTO_NC_ACT_SOMEONEMOVEWALK_CMD / PROTO_NC_ACT_SOMEONEMOVERUN_CMD.
+// actualiza la interpolación server-side + grilla AOI y transmite PROTO_NC_ACT_SOMEONEMOVEWALK_CMD / PROTO_NC_ACT_SOMEONEMOVERUN_CMD.
 func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk bool) {
+	now := time.Now()
+	p.AdvanceMovement(now)
 	if !m.validatePlayerMove(p, fromX, fromY, toX, toY) {
+		p.ClearMovement()
 		m.sendMoveFail(p)
 		return
 	}
 
-	srvFromX, srvFromY := p.Char.XPos, p.Char.YPos
+	srvFromX, srvFromY := fromX, fromY
 	if dx, dy := toX-srvFromX, toY-srvFromY; dx != 0 || dy != 0 {
 		// Fiesta.bin (0x006489fe -> MakeZRotation * (0,1,0)) usa (sin(a), cos(a)): 0°=+Y(N), 90°=+X(E), 180°=-Y(S), 270°=-X(W).
 		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
 		p.Rotation = encodeCoordDir(int16(math.Round(deg)))
 		p.Char.TCharacterState.Rotation = p.Rotation
 	}
-	p.Char.XPos = toX
-	p.Char.YPos = toY
+	speed := p.GetMoveSpeed(walk)
+	p.Char.XPos = srvFromX
+	p.Char.YPos = srvFromY
+	p.IsMoving = true
+	p.MoveWalk = walk
+	p.MoveSpeed = speed
+	p.MovePosX = float64(srvFromX)
+	p.MovePosY = float64(srvFromY)
+	p.MoveDestX = float64(toX)
+	p.MoveDestY = float64(toY)
+	p.MoveUpdatedAt = now
 
 	op := protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD
 	if walk {
 		op = protocol.PROTO_NC_ACT_SOMEONEMOVEWALK_CMD
 	}
-	speed := p.GetMoveSpeed(walk)
 
 	movePw := protocol.NewPacketWriter(op)
 	movePw.WriteUint16(p.MapObjectID)  // 0x00: handle (2 bytes)
@@ -1513,7 +1550,7 @@ func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk 
 	movePw.WriteInt32(int32(toY))      // 0x0E: to.y (4 bytes)
 	movePw.WriteUint16(speed)          // 0x12: speed (2 bytes)
 	movePw.WriteUint16(0)              // 0x14: moveattr (2 bytes, bit0=0)
-	m.syncMoveAOI(p, toX, toY, movePw)
+	m.syncMoveAOI(p, srvFromX, srvFromY, movePw)
 }
 
 // StopPlayer updates position and broadcasts stop to AOI according to sp_NC_ACT_STOP_REQ (0x00456FF0).
@@ -1521,19 +1558,23 @@ func (m *ZoneMap) StopPlayer(p *ZonePlayer, x, y int) {
 	if p == nil || p.Char == nil {
 		return
 	}
+	p.AdvanceMovement(time.Now())
 	dx := p.Char.XPos - x
 	dy := p.Char.YPos - y
 	if dx*dx+dy*dy > 0x9c40 {
+		p.ClearMovement()
 		m.sendMoveFail(p)
 		return
 	}
 	if m.blockInfo != nil && !m.blockInfo.OccupCellCheck(float64(x), float64(y), 1) {
+		p.ClearMovement()
 		m.sendMoveFail(p)
 		return
 	}
 	if m.doors != nil {
 		tx, ty := blockinfo.WorldToTile(float64(x), float64(y))
 		if m.doors.IsDoorMoveBlocked(tx, ty) {
+			p.ClearMovement()
 			m.sendMoveFail(p)
 			return
 		}
@@ -1541,6 +1582,7 @@ func (m *ZoneMap) StopPlayer(p *ZonePlayer, x, y int) {
 
 	p.Char.XPos = x
 	p.Char.YPos = y
+	p.ClearMovement()
 
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD)
 	pw.WriteUint16(p.MapObjectID)

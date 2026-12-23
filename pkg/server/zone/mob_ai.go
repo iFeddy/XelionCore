@@ -1520,7 +1520,8 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 		// mientras la animación de respawn no finalizó, omitir IA/aggro salvo que IsAggro == true.
 		mob.mu.Lock()
 		regenDone := mob.RegenAniComplete
-		allowAggroDuringRegen := false
+		hasPendingAggro := len(mob.Aggro) > 0
+		allowAggroDuringRegen := hasPendingAggro
 		if !regenDone {
 			if mob.RegenAniUntil.IsZero() || !now.Before(mob.RegenAniUntil) {
 				mob.RegenAniComplete = true
@@ -1825,11 +1826,13 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 
 	if chosen != nil {
 		mob.AddAggro(chosen.MapObjectID, 10)
+		m.stopMonsterMovement(mob)
 		m.BroadcastMobChat(mob, "Attack")
 		return true
 	}
 	if chosenPet != nil {
 		mob.AddAggro(chosenPet.Handle, 10)
+		m.stopMonsterMovement(mob)
 		m.BroadcastMobChat(mob, "Attack")
 		return true
 	}
@@ -1837,6 +1840,10 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 }
 
 func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
+	if !mob.CanMove() {
+		m.stopMonsterMovement(mob)
+		return
+	}
 	mob.mu.Lock()
 	if !mob.RoamWaitUntil.IsZero() && now.Before(mob.RoamWaitUntil) {
 		mob.mu.Unlock()
@@ -1969,6 +1976,13 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 	}
 
 	mob.mu.Lock()
+	if dx, dy := targetX-mob.X, targetY-mob.Y; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
+		if deg < 0 {
+			deg += 360
+		}
+		mob.Direct = int16(math.Round(deg)) % 360
+	}
 	mob.X = nx
 	mob.Y = ny
 	mob.mu.Unlock()
@@ -1978,6 +1992,10 @@ func (m *ZoneMap) tickMobRoam(mob *ZoneMonster, now time.Time) {
 }
 
 func (m *ZoneMap) tickMobReturn(mob *ZoneMonster, now time.Time) {
+	if !mob.CanMove() {
+		m.stopMonsterMovement(mob)
+		return
+	}
 	mob.mu.Lock()
 	if !mob.LastMoveTick.IsZero() && now.Sub(mob.LastMoveTick) < 200*time.Millisecond {
 		mob.mu.Unlock()
@@ -1994,6 +2012,7 @@ func (m *ZoneMap) tickMobReturn(mob *ZoneMonster, now time.Time) {
 	if dist <= 30.0 {
 		mob.X = sx
 		mob.Y = sy
+		mob.Direct = mob.SpawnDirect
 		mob.CurHP = mob.MaxHP
 		mob.CurSP = mob.MaxSP
 		mob.Aggro = nil
@@ -2009,14 +2028,19 @@ func (m *ZoneMap) tickMobReturn(mob *ZoneMonster, now time.Time) {
 			mob.AIState = MobAIIdle
 		}
 		mob.mu.Unlock()
+		if m.grid != nil {
+			m.grid.UpdateEntityPosition(mob, int(sx), int(sy))
+		}
 		stop := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD)
 		stop.WriteUint16(mob.Handle)
 		stop.WriteInt32(sx)
 		stop.WriteInt32(sy)
-		m.grid.BroadcastAOI(stop, int(sx), int(sy), 0)
+		if m.grid != nil {
+			m.grid.BroadcastAOI(stop, int(sx), int(sy), 0)
+		}
 		return
 	}
-	nx, ny := stepToward(mx, my, sx, sy, float64(speed)*0.35)
+	nx, ny := stepToward(mx, my, sx, sy, float64(speed)*0.2)
 	mob.mu.Unlock()
 
 	m.moveMonsterStep(mob, nx, ny, speed, true)
@@ -2097,6 +2121,10 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 
 	distToTarget := math.Hypot(float64(px)-float64(mx), float64(py)-float64(my))
 	if distToTarget > float64(atkRange) {
+		if !mob.CanMove() {
+			m.stopMonsterMovement(mob)
+			return
+		}
 		mob.mu.Lock()
 		if !mob.LastMoveTick.IsZero() && now.Sub(mob.LastMoveTick) < 200*time.Millisecond {
 			mob.mu.Unlock()
@@ -2104,7 +2132,7 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 		}
 		mob.LastMoveTick = now
 		mob.AIState = MobAIChase
-		nx, ny := stepToward(mx, my, int32(px), int32(py), float64(runSpeed)*0.3)
+		nx, ny := stepToward(mx, my, int32(px), int32(py), float64(runSpeed)*0.2)
 		mob.mu.Unlock()
 
 		if m.IsPositionWalkable(float64(nx), float64(ny)) {
@@ -2113,7 +2141,12 @@ func (m *ZoneMap) tickMobCombat(mob *ZoneMonster, now time.Time, ds *DataStore, 
 		return
 	}
 
-	// En rango de ataque: respetar AttackDelay
+	// En rango de ataque: frenar inmediatamente si venía caminando (roam/chase) y orientar hacia el objetivo
+	m.stopMonsterMovement(mob)
+	m.faceMonsterToward(mob, int32(px), int32(py), true)
+	if !mob.CanAttack() {
+		return
+	}
 	if !lastAtk.IsZero() && now.Sub(lastAtk) < atkDelay {
 		return
 	}
@@ -2167,6 +2200,10 @@ func (m *ZoneMap) tickMobCombatAgainstPet(
 
 	distToTarget := math.Hypot(float64(px-mx), float64(py-my))
 	if distToTarget > float64(atkRange) {
+		if !mob.CanMove() {
+			m.stopMonsterMovement(mob)
+			return
+		}
 		mob.mu.Lock()
 		if !mob.LastMoveTick.IsZero() && now.Sub(mob.LastMoveTick) < 200*time.Millisecond {
 			mob.mu.Unlock()
@@ -2174,7 +2211,7 @@ func (m *ZoneMap) tickMobCombatAgainstPet(
 		}
 		mob.LastMoveTick = now
 		mob.AIState = MobAIChase
-		nx, ny := stepToward(mx, my, px, py, float64(runSpeed)*0.3)
+		nx, ny := stepToward(mx, my, px, py, float64(runSpeed)*0.2)
 		mob.mu.Unlock()
 
 		if m.IsPositionWalkable(float64(nx), float64(ny)) {
@@ -2183,6 +2220,11 @@ func (m *ZoneMap) tickMobCombatAgainstPet(
 		return
 	}
 
+	m.stopMonsterMovement(mob)
+	m.faceMonsterToward(mob, px, py, true)
+	if !mob.CanAttack() {
+		return
+	}
 	if !lastAtk.IsZero() && now.Sub(lastAtk) < atkDelay {
 		return
 	}
@@ -2509,7 +2551,7 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	}
 	px, py = target.GetPosition()
 	mx, my := mob.GetPosition()
-	angle := CalculateAngleDeg(float64(mx), float64(my), float64(px), float64(py), 0)
+	angle := CalculateAngleDeg(float64(mx), float64(my), float64(px), float64(py), int16(target.Rotation)*2)
 	critRate := int(dex) / 20
 	if critRate < 1 {
 		critRate = 1
@@ -2656,9 +2698,93 @@ func stepToward(fx, fy, tx, ty int32, stepDist float64) (int32, int32) {
 	return fx + int32(math.Round(dx*ratio)), fy + int32(math.Round(dy*ratio))
 }
 
+// stopMonsterMovement detiene el desplazamiento visual del mob en el cliente (PROTO_NC_ACT_SOMEONESTOP_CMD 0x2013)
+// si estaba caminando/corriendo, evitando que siga interpolando un roam viejo al entrar en combate.
+func (m *ZoneMap) stopMonsterMovement(mob *ZoneMonster) bool {
+	if m == nil || mob == nil {
+		return false
+	}
+	mob.mu.Lock()
+	if !mob.IsMoving {
+		mob.mu.Unlock()
+		return false
+	}
+	mob.IsMoving = false
+	mx, my := mob.X, mob.Y
+	handle := mob.Handle
+	mob.mu.Unlock()
+
+	if m.grid != nil {
+		stop := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD)
+		stop.WriteUint16(handle)
+		stop.WriteInt32(mx)
+		stop.WriteInt32(my)
+		m.grid.BroadcastAOI(stop, int(mx), int(my), 0)
+	}
+	return true
+}
+
+// faceMonsterToward actualiza mob.Direct (0..359°) hacia (tx, ty) y, si sendVisualOrient es true y el giro >= 15°,
+// emite un micro-paso PROTO_NC_ACT_SOMEONEMOVEWALK_CMD (2u) para que Fiesta.bin rote el modelo 3D hacia el objetivo.
+func (m *ZoneMap) faceMonsterToward(mob *ZoneMonster, tx, ty int32, sendVisualOrient bool) {
+	if m == nil || mob == nil {
+		return
+	}
+	mob.mu.Lock()
+	dx := float64(tx - mob.X)
+	dy := float64(ty - mob.Y)
+	dist := math.Hypot(dx, dy)
+	if dist <= 1.0 {
+		mob.mu.Unlock()
+		return
+	}
+	deg := math.Atan2(dx, dy) * 180.0 / math.Pi
+	if deg < 0 {
+		deg += 360
+	}
+	newDir := int16(math.Round(deg)) % 360
+	diff := math.Abs(float64(newDir - mob.Direct))
+	if diff > 180 {
+		diff = 360 - diff
+	}
+	mob.Direct = newDir
+	mx, my := mob.X, mob.Y
+	handle := mob.Handle
+	walkSpeed := mob.WalkSpeed
+	mob.mu.Unlock()
+
+	if !sendVisualOrient || diff < 15.0 || m.grid == nil {
+		return
+	}
+	if walkSpeed == 0 {
+		walkSpeed = 60
+	}
+	ox := mx + int32(math.Round((dx/dist)*2.0))
+	oy := my + int32(math.Round((dy/dist)*2.0))
+	if ox == mx && oy == my {
+		return
+	}
+	facePkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVEWALK_CMD)
+	facePkt.WriteUint16(handle)
+	facePkt.WriteInt32(mx)
+	facePkt.WriteInt32(my)
+	facePkt.WriteInt32(ox)
+	facePkt.WriteInt32(oy)
+	facePkt.WriteUint16(walkSpeed)
+	facePkt.WriteUint16(0)
+	m.grid.BroadcastAOI(facePkt, int(mx), int(my), 0)
+}
+
 func (m *ZoneMap) moveMonsterStep(mob *ZoneMonster, nx, ny int32, speed uint16, running bool) {
 	mob.mu.Lock()
 	fromX, fromY := mob.X, mob.Y
+	if dx, dy := nx-fromX, ny-fromY; dx != 0 || dy != 0 {
+		deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
+		if deg < 0 {
+			deg += 360
+		}
+		mob.Direct = int16(math.Round(deg)) % 360
+	}
 	mob.X = nx
 	mob.Y = ny
 	mob.IsMoving = true
@@ -2720,6 +2846,11 @@ func (m *ZoneMap) ApplyDamageToMonster(mob *ZoneMonster, attacker *ZonePlayer, d
 	if isDead {
 		m.NotifyMonsterDeath(mob, attacker)
 	} else {
+		m.stopMonsterMovement(mob)
+		if attacker != nil {
+			px, py := attacker.GetPosition()
+			m.faceMonsterToward(mob, int32(px), int32(py), true)
+		}
 		m.triggerMobAutoActionOnDamaged(mob, attacker)
 		m.EvaluateMobSettingTriggers(mob, attacker, MobSettingEvent{Type: MobSettingEventAttackMob, Now: time.Now()})
 		m.checkMobCondition(mob)

@@ -1338,6 +1338,7 @@ func (h *Handler) handleWalk(client *network.Client, pkt *protocol.Packet) {
 	newX, _ := pkt.Reader.ReadInt32()
 	newY, _ := pkt.Reader.ReadInt32()
 
+	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayer(player, int(oldX), int(oldY), int(newX), int(newY), true)
 }
 
@@ -1355,6 +1356,7 @@ func (h *Handler) handleRun(client *network.Client, pkt *protocol.Packet) {
 	newX, _ := pkt.Reader.ReadInt32()
 	newY, _ := pkt.Reader.ReadInt32()
 
+	h.abortNonMovingCastOnMove(player)
 	player.CurrentMap.MovePlayer(player, int(oldX), int(oldY), int(newX), int(newY), false)
 }
 
@@ -1375,7 +1377,7 @@ func (h *Handler) handleMoveWalk(client *network.Client, pkt *protocol.Packet) {
 	toY, _ := pkt.Reader.ReadInt32()
 
 	if fromX == toX && fromY == toY {
-		player.CurrentMap.sendMoveFail(player)
+		player.CurrentMap.StopPlayer(player, int(fromX), int(fromY))
 		return
 	}
 
@@ -1400,7 +1402,7 @@ func (h *Handler) handleMoveRun(client *network.Client, pkt *protocol.Packet) {
 	toY, _ := pkt.Reader.ReadInt32()
 
 	if fromX == toX && fromY == toY {
-		player.CurrentMap.sendMoveFail(player)
+		player.CurrentMap.StopPlayer(player, int(fromX), int(fromY))
 		return
 	}
 

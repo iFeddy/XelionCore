@@ -436,7 +436,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		reflR += st.ReflectRate
 		healR += st.HealRate
 		castMod += st.CastTimeModMs
-		spdR += st.SpeedRate
+		spdR += st.SpeedRate - st.SpeedDownRate
 		atkSpdR += st.AtkSpeedRate
 		expR += st.ExpRate
 		resPsn += st.ResistPoison
@@ -466,6 +466,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbHealRate = healR
 	p.AbCastTimeMod = castMod
 	p.AbMinHPFloor = minHP
+	oldWalk := p.GetMoveSpeed(true)
+	oldRun := p.GetMoveSpeed(false)
 	p.AbSpeedRate = spdR
 	p.AbAtkSpeedRate = atkSpdR
 	p.AbExpRate = expR
@@ -473,6 +475,9 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbResistDisease = resDss
 	p.AbResistCurse = resCur
 	p.AbPolymorphID = polyID
+	if p.GetMoveSpeed(true) != oldWalk || p.GetMoveSpeed(false) != oldRun {
+		p.SendMoveSpeed()
+	}
 }
 
 func clampStatUint32(base uint32, mod int) uint32 {

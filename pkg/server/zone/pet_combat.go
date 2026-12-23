@@ -236,6 +236,9 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 		hitPct = 98
 	}
 	if rand.Intn(100) >= hitPct {
+		targetMob.AddAggro(petHandle, 1)
+		zMap.stopMonsterMovement(targetMob)
+		zMap.faceMonsterToward(targetMob, petX, petY, true)
 		emitSwingDamage(zMap, pet, targetMob, petHandle, targetMob.Handle, 0, uint32(targetMob.CurHP), false, true, false, 1)
 		return
 	}
