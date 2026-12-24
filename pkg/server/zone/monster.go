@@ -469,14 +469,14 @@ func (m *ZoneMonster) CanMove() bool {
 		return false
 	}
 	for _, st := range m.ActiveStates {
-		if st != nil && (st.IsStun || st.IsRoot) {
+		if st != nil && (st.IsStun || st.IsRoot || st.IsFear || st.IsCaptivate || st.StopAni) {
 			return false
 		}
 	}
 	return true
 }
 
-// CanAttack devuelve false si el monstruo tiene algún AbState de Stun o NoAttack activo.
+// CanAttack devuelve false si el monstruo tiene algún AbState de Stun, Fear, Captivate o NoAttack activo.
 func (m *ZoneMonster) CanAttack() bool {
 	if m == nil {
 		return false
@@ -487,7 +487,7 @@ func (m *ZoneMonster) CanAttack() bool {
 		return false
 	}
 	for _, st := range m.ActiveStates {
-		if st != nil && (st.IsStun || st.IsNoAttack) {
+		if st != nil && (st.IsStun || st.IsNoAttack || st.IsFear || st.IsCaptivate) {
 			return false
 		}
 	}

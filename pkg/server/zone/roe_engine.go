@@ -3,6 +3,7 @@ package zone
 import (
 	"math"
 	"math/rand"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/item"
 )
@@ -933,10 +934,24 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 		dmgInt = 1
 	}
 
-	// Paso 11: Hooks de AbState post-daño (SubAbnormalStateActorDamageDownRate::sasa_Act_NormalDamageDown @ 0x004023D0)
+	// Paso 11: Hooks de AbState post-daño (Fase 29F-1 y 29F-2)
+	// - SubAbnormalStateActorDamageDownRate::sasa_Act_NormalDamageDown (0x004023D0)
+	// - SubAbnormalStateDamageMinus / RangeDamageMinusAtk (0x004094D0 / 0x004095F0)
+	// - SubAbnormalStateActorRangeIntercept (0x004074F0)
+	// - SubAbnormalStateActorLastDmgRatio / DefSide / TimeAttack (0x00407570 / 0x00407650 / 0x0040BA30)
 	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil && defP.AbDmgDownRate > 0 {
 		dmgInt = ApplyNormalDamageDown(dmgInt, defP.AbDmgDownRate)
 	}
+	dmgInt = ApplyDamageMinusByRange(arg.Attacker, arg.Defender, dmgInt)
+	var zMapRef *ZoneMap
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
+		zMapRef = defP.CurrentMap
+	} else if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil {
+		zMapRef = attP.CurrentMap
+	}
+	dmgInt = ApplyRangeIntercept(zMapRef, arg.Attacker, arg.Defender, dmgInt)
+	dmgInt = ApplyLastDmgRatioByAtk(arg.Attacker, dmgInt)
+	dmgInt = ApplyLastDmgRatioByDef(arg.Defender, dmgInt, time.Now())
 
 	res.Damage = dmgInt
 	return res

@@ -284,6 +284,9 @@ func (h *Handler) handleTargettingReq(client *network.Client, pkt *protocol.Pack
 		return
 	}
 
+	if IsEntityCannotTarget(entity) {
+		return
+	}
 	if tp, isPlayer := entity.(*ZonePlayer); isPlayer && !CanSeeHiddenPlayer(player, tp) {
 		return
 	}
@@ -578,36 +581,28 @@ func calcOfficialSkillCostsForPlayer(player *ZonePlayer, skill *SkillDef, empSP 
 	}
 	hpCost, spCost, lpCost = calcOfficialSkillCosts(skill, maxHP, maxSP, empSP)
 	if player != nil && spCost > 0 {
-		if player.AbUseSPRate != 0 {
-			spCost += (spCost * player.AbUseSPRate) / 1000
-		}
-		if player.AbUseSPDown != 0 {
-			spCost -= (spCost * player.AbUseSPDown) / 1000
-		}
-		if spCost < 0 {
-			spCost = 0
-		}
+		spCost = ApplyUseSPDown(player, spCost)
 	}
 	return hpCost, spCost, lpCost
 }
 
 // calcEffectiveCastTimeMs calcula el tiempo de casteo final en ms aplicando PassiveStats.CastingTime,
-// AbCastTimeMod (SAA_CASTINGTIMEPLUS), AbCastDelayMs y AbDelCastTime.
+// AbCastTimeMod (SAA_CASTINGTIMEPLUS), AbCastDelayMs (0x004072B0) y DelCastTime (0x004024D0).
 func (h *Handler) calcEffectiveCastTimeMs(player *ZonePlayer, skill *SkillDef) int {
 	if skill == nil || skill.CastTimeMs <= 0 {
 		return 0
 	}
-	if player != nil && player.AbDelCastTime {
+	castMs := skill.CastTimeMs
+	if player != nil && ConsumeDelCastTime(player.CurrentMap, player, &castMs) {
 		return 0
 	}
-	castMs := skill.CastTimeMs
 	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil && player != nil {
 		if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(player); pb.CastingTimeRate > 0 && pb.CastingTimeRate != 1000 {
 			castMs = (castMs * pb.CastingTimeRate) / 1000
 		}
 	}
 	if player != nil {
-		castMs += player.AbCastTimeMod + player.AbCastDelayMs
+		castMs += GetCastDelayMs(player)
 	}
 	if castMs < 0 {
 		castMs = 0
@@ -1076,8 +1071,8 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		sendSkillBashCastFail(client, 0x0FC1)
 		return
 	}
-	// 5. Silence (Zone.exe 0x0058001E: smo_SkillBlastOption() == 2 -> 0x0FC7)
-	if player.IsSilenced() {
+	// 5. Silence / OneUseSilence (Zone.exe 0x0058001E: smo_SkillBlastOption() == 2 -> 0x0FC7)
+	if CheckAndConsumeSilence(player.CurrentMap, player) {
 		sendSkillBashCastFail(client, 0x0FC7)
 		return
 	}

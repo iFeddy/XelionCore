@@ -106,7 +106,9 @@ func (gl *MapGameLoop) tick100ms() {
 	gl.zMap.TickMonsters100ms(now)
 
 	for _, p := range players {
-		if moved, _, _ := p.AdvanceMovement(now); moved {
+		if IsEntityFeared(p) {
+			TickFearForcedMovement(gl.zMap, p, now)
+		} else if moved, _, _ := p.AdvanceMovement(now); moved {
 			gl.zMap.SyncPlayerPositionAOI(p)
 		}
 		if p.PendingCast != nil && !now.Before(p.PendingCast.ExecuteAt) && gl.zMap.handler != nil {
@@ -175,14 +177,23 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
-		// Procesar ticks de DoT / HoT (escalados, SPHeal/HPSPHeal, MinHPFloor) y expiración de estados anormales
+		// Procesar ticks de DoT / HoT, AreaDamage (0x245A), Dispel y expiración de estados anormales
 		for id, st := range p.ActiveStates {
-			dotHP, dotSP, _ := ProcessPlayerDotHotTick(gl.zMap, p, st, now)
+			dotHP, dotSP, killedByDot := ProcessPlayerDotHotTick(gl.zMap, p, st, now)
 			if dotHP {
 				hpChanged = true
 			}
 			if dotSP {
 				spChanged = true
+			}
+			if killedByDot {
+				TriggerPlayerKilledAbStateActors(gl.zMap.handler, gl.zMap, p)
+			}
+			if st.IsAreaDamage {
+				ProcessAreaDamageTick(gl.zMap.handler, gl.zMap, p, st, now)
+			}
+			if st.IsDispelActor {
+				ProcessDispelActorTick(gl.zMap, p, st, now)
 			}
 
 			if !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
@@ -196,6 +207,7 @@ func (gl *MapGameLoop) tick1s() {
 				} else {
 					p.RecalculateAbStateStats()
 				}
+				ProcessAbStateDetach(gl.zMap.handler, gl.zMap, p, st)
 				if p.Client != nil {
 					informCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
 					informCmd.WriteUint32(uint32(id))

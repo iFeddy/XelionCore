@@ -124,6 +124,50 @@ type ActiveAbState struct {
 	IsManaShield    bool // SubAbnormalStateActorManaShield (Type=17, 0x00407400)
 	HasScanEnemy    bool // SAA_SCANENEMYUSER (63): revela enemigos en sigilo
 	AttackCount     int  // SubAbnormalStateActorHideDamage::sasa_Act_AttackCount (0x00408EF0)
+
+	// Campos Fase 29F-2: Control, CC avanzado, ticks de área y actores especiales
+	AreaRadius        int       // SAA_AREA (55): radio de AreaDamage / Bomb / DetachProcess
+	TargetEnemy       bool      // SAA_TARGETENEMY (45)
+	TargetAll         bool      // SAA_TARGETALL (64)
+	TargetNotMe       bool      // SAA_TARGETNOTME (66)
+	TargetNumber      int       // SAA_TARGETNUMVER (97): límite de objetivos
+	ReviveHealRate    int       // SAA_REVIVEHEALRATE (40): SelfRevive (0x00407910)
+	DeadHPSPRecovRate int       // SAA_DEADHPSPRECOVRATE (24): PartyRecharge (0x00407730)
+	DeadlyBlessing    int       // SAA_DEADLYBLESSING (43): evita penalización de muerte
+	TotalDamageRate   int       // SAA_TOTALDAMAGERATE (50): LastDmgRatio / DefSide (0x00407570 / 0x00407650)
+	DispelSpeedRate   int       // SAA_DISPELSPEEDRATE (51): TimeAttack (0x0040BA30) / Dispel
+	SetAbStateMe      uint16    // SAA_SETABSTATEME (52): DetachProcess (0x0040C1D0)
+	SetAbStateFriend  uint16    // SAA_SETABSTATEFRIEND (53): DetachProcess (0x0040C1D0)
+	SetAbStateTarget  uint16    // SAA_SETABSTATE (54): DetachProcess (0x0040C1D0)
+	SetActiveSkill    uint16    // SAA_SETACTIVESKILL (105): DetachProcess / tick
+	MetaAbilityID     uint16    // SAA_METAABILITY (58): reemplazo de atributos (separado de METASKIN)
+	MetaSkinID        uint16    // SAA_METASKIN (59): cambio visual 0x10AF
+	ReleaseAction     bool      // SAA_RELESEACTION (62): interrumpe acción/casteo
+	MonsterStick      bool      // SAA_MONSTERSTICK (104): taunt stick en mob
+	StopAni           bool      // SAA_STOPANI (110): congela animación/movimiento
+	AwayDist          int       // SAA_AWAY (49) / SAA_AWAYBACK (79) / SAA_AWAYBACKSPOT (109)
+	IsAwayBack        bool      // SAA_AWAYBACK (79) / SAA_AWAYBACKSPOT (109)
+	IsFear            bool      // SAA_FEAR (38): SubAbnormalStateFear (0x00406E34)
+	IsCaptivate       bool      // SubAbnormalStateCaptivate (Mesmerize: se rompe al recibir daño)
+	IsCannotTarget    bool      // SubAbnormalStateCannotTarget
+	IsOneUseSilence   bool      // SubAbnormalStateActorSilencetoone ("OneUseSilence")
+	IsRangeIntercept  bool      // SubAbnormalStateActorRangeIntercept (0x004074F0)
+	IsLastDmgRatioAtk bool      // SubAbnormalStateActorLastDmgRatio (0x00407570)
+	IsLastDmgRatioDef bool      // SubAbnormalStateActorLastDmgRatio_DefSide (0x00407650)
+	IsTimeAttack      bool      // SubAbnormalStateActerTimeAttack (0x0040BA30)
+	IsDamageMinusDef  bool      // SubAbnormalStateDamageMinus (0x004094D0)
+	IsDamageMinusAtk  bool      // SubAbnormalStateRangeDamageMinusAtk (0x004095F0)
+	HasMeleeCond      bool      // SAA_MELEE (117)
+	HasRangeCond      bool      // SAA_RANGE (118)
+	RangeOverDist     int       // SAA_RANGEOVER (120)
+	IsAreaDamage      bool      // SubAbnormalStateActorAreaDamage ("RangeDamage", 0x0040D8C0)
+	IsBomb            bool      // SubAbnormalStateActorBomb ("Bomb", 0x0040C520)
+	IsSelfRevive      bool      // SubAbnormalStateActorSelfRevive (0x00407910)
+	IsPartyRecharge   bool      // SubAbnormalStateActorPartyRecharge (0x00407730)
+	IsDispelActor     bool      // SubAbnormalStateActorDispel ("Dispel")
+	IsMaxHPActor      bool      // SubAbnormalStateMaxHP ("MaxHP")
+	CreatedAt         time.Time // Instante de aplicación (para TimeAttack)
+	LastFearMove      time.Time // Último paso forzado de Fear (tick100ms)
 }
 
 // applySubAbStateActions traduce los 4 pares ActionIndex/ActionArg oficiales de SubAbstate.shn
@@ -200,8 +244,23 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_AWAY:
 			st.IsStun = true
 			st.IsRoot = true
-		case SAA_METAABILITY, SAA_METASKIN:
 			if a.Arg > 0 {
+				st.AwayDist = a.Arg
+			}
+		case SAA_AWAYBACK, SAA_AWAYBACKSPOT:
+			st.IsStun = true
+			st.IsRoot = true
+			st.IsAwayBack = true
+			if a.Arg > 0 {
+				st.AwayDist = a.Arg
+			}
+		case SAA_METAABILITY:
+			if a.Arg > 0 {
+				st.MetaAbilityID = uint16(a.Arg)
+			}
+		case SAA_METASKIN:
+			if a.Arg > 0 {
+				st.MetaSkinID = uint16(a.Arg)
 				st.PolymorphID = uint16(a.Arg)
 			}
 		case SAA_DOTWCRATE:
@@ -304,7 +363,49 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_INTRATE:
 			st.IntRate += a.Arg
 		case SAA_FEAR:
+			st.IsFear = true
 			st.IsStun = true
+		case SAA_REVIVEHEALRATE:
+			st.ReviveHealRate = a.Arg
+			st.IsSelfRevive = true
+		case SAA_DEADHPSPRECOVRATE:
+			st.DeadHPSPRecovRate = a.Arg
+			st.IsPartyRecharge = true
+		case SAA_DEADLYBLESSING:
+			st.DeadlyBlessing = a.Arg
+			st.IsSelfRevive = true
+		case SAA_TARGETENEMY:
+			st.TargetEnemy = true
+		case SAA_TARGETALL:
+			st.TargetAll = true
+		case SAA_TARGETNOTME:
+			st.TargetNotMe = true
+		case SAA_TARGETNUMVER:
+			st.TargetNumber = a.Arg
+		case SAA_AREA:
+			st.AreaRadius = a.Arg
+		case SAA_DISPELSPEEDRATE:
+			st.DispelSpeedRate = a.Arg
+		case SAA_SETABSTATEME:
+			st.SetAbStateMe = uint16(a.Arg)
+		case SAA_SETABSTATEFRIEND:
+			st.SetAbStateFriend = uint16(a.Arg)
+		case SAA_SETABSTATE:
+			st.SetAbStateTarget = uint16(a.Arg)
+		case SAA_SETACTIVESKILL:
+			st.SetActiveSkill = uint16(a.Arg)
+		case SAA_RELESEACTION:
+			st.ReleaseAction = true
+		case SAA_MONSTERSTICK:
+			st.MonsterStick = true
+		case SAA_STOPANI:
+			st.StopAni = true
+		case SAA_MELEE:
+			st.HasMeleeCond = true
+		case SAA_RANGE:
+			st.HasRangeCond = true
+		case SAA_RANGEOVER:
+			st.RangeOverDist = a.Arg
 		case SAA_ALLSTATEPLUS, SAA_ALLSTATPLUS:
 			st.StrMod += a.Arg
 			st.ConMod += a.Arg
@@ -313,7 +414,10 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.MenMod += a.Arg
 		case SAA_SILIENCE:
 			st.IsSilence = true
-		case SAA_DAMAGERATE, SAA_TOTALDAMAGERATE:
+		case SAA_DAMAGERATE:
+			st.DamageRate += a.Arg
+		case SAA_TOTALDAMAGERATE:
+			st.TotalDamageRate = a.Arg
 			st.DamageRate += a.Arg
 		case SAA_MARATE:
 			st.MARate += a.Arg
@@ -462,7 +566,9 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		maxSPR += st.MaxSPRate
 		critR += st.CritRate
 		dmgR += st.DamageRate
-		dmgDownR += st.DmgDownRate
+		if !st.HasMeleeCond && !st.HasRangeCond && st.RangeOverDist == 0 {
+			dmgDownR += st.DmgDownRate
+		}
 		dotDmgDownR += st.DotDmgDownRate
 		missR += st.MissRate
 		pyImmR += st.PyImmuneRate
@@ -779,39 +885,39 @@ func (p *ZonePlayer) GetAbStateBit() [99]byte {
 	return ComputeAbStateBit(p.ActiveStates)
 }
 
-// CanMove verifica si el jugador puede desplazarse (falso si está aturdido o inmovilizado).
+// CanMove verifica si el jugador puede desplazarse (falso si está aturdido, inmovilizado, con Fear, Captivate o StopAni).
 func (p *ZonePlayer) CanMove() bool {
 	if p.State == 3 { // Dead
 		return false
 	}
 	for _, st := range p.ActiveStates {
-		if st.IsStun || st.IsRoot {
+		if st != nil && (st.IsStun || st.IsRoot || st.IsFear || st.IsCaptivate || st.StopAni) {
 			return false
 		}
 	}
 	return true
 }
 
-// CanAttack verifica si el jugador puede ejecutar golpes físicos (falso si está aturdido o bajo SAA_NOATTACK).
+// CanAttack verifica si el jugador puede ejecutar golpes físicos (falso si está aturdido, con Fear, Captivate o SAA_NOATTACK).
 func (p *ZonePlayer) CanAttack() bool {
 	if p.State == 3 {
 		return false
 	}
 	for _, st := range p.ActiveStates {
-		if st.IsStun || st.IsNoAttack {
+		if st != nil && (st.IsStun || st.IsNoAttack || st.IsFear || st.IsCaptivate) {
 			return false
 		}
 	}
 	return true
 }
 
-// CanCast verifica si el jugador puede canalizar habilidades (falso si está aturdido o silenciado).
+// CanCast verifica si el jugador puede canalizar habilidades (falso si está aturdido, con Fear, Captivate o silenciado).
 func (p *ZonePlayer) CanCast() bool {
 	if p.State == 3 {
 		return false
 	}
 	for _, st := range p.ActiveStates {
-		if st.IsStun || st.IsSilence {
+		if st != nil && (st.IsStun || st.IsSilence || st.IsOneUseSilence || st.IsFear || st.IsCaptivate) {
 			return false
 		}
 	}
@@ -821,7 +927,7 @@ func (p *ZonePlayer) CanCast() bool {
 // IsSilenced verifica si el jugador tiene un estado de silencio activo (Zone.exe smo_SkillBlastOption == 2 -> 0x0FC7).
 func (p *ZonePlayer) IsSilenced() bool {
 	for _, st := range p.ActiveStates {
-		if st != nil && st.IsSilence {
+		if st != nil && (st.IsSilence || st.IsOneUseSilence) {
 			return true
 		}
 	}

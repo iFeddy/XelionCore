@@ -447,6 +447,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 	var appliedAb bool
 	switch te := target.(type) {
 	case *ZoneMonster:
+		if dmg > 0 {
+			BreakCaptivateOnDamage(caster.CurrentMap, te)
+		}
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
 		if dmg > 0 {
 			ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
@@ -477,9 +480,13 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
 			}
 			if dmg > 0 {
+				BreakCaptivateOnDamage(caster.CurrentMap, te)
 				restHP, isDead = ApplyPlayerDamageWithMinHP(te, dmg)
 				if te.IsHidden() {
 					BreakPlayerHide(caster.CurrentMap, te)
+				}
+				if isDead {
+					TriggerPlayerKilledAbStateActors(h, caster.CurrentMap, te)
 				}
 			} else {
 				restHP = uint32(te.Char.CurHP)
@@ -711,6 +718,12 @@ func (h *Handler) applyOneAbStateToPlayerWithContext(
 		if st.HasScanEnemy {
 			RevealHiddenPlayersInRange(target.CurrentMap, target, 400)
 		}
+		if st.AwayDist > 0 {
+			ApplyKnockbackAway(target.CurrentMap, caster, target, st.AwayDist)
+		}
+		if st.ReleaseAction {
+			ApplyReleaseAction(target)
+		}
 	}
 	return true
 }
@@ -860,6 +873,12 @@ func (h *Handler) applySkillAbStatesToMonsterWithCaster(zMap *ZoneMap, caster *Z
 		mob.mu.Unlock()
 
 		if zMap != nil {
+			if st.AwayDist > 0 {
+				ApplyKnockbackAway(zMap, caster, mob, st.AwayDist)
+			}
+			if st.MonsterStick && caster != nil {
+				ApplyMonsterStick(mob, caster.MapObjectID)
+			}
 			for _, rid := range decision.ReplaceIDs {
 				resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
 				resetCmd.WriteUint16(mob.Handle)

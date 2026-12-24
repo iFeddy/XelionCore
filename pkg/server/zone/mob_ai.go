@@ -1542,6 +1542,12 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 			}
 		}
 
+		// 2b. SubAbnormalStateFear (SAA_FEAR=38): movimiento forzado aleatorio validado contra .shbd
+		if IsEntityFeared(mob) {
+			TickFearForcedMovement(m, mob, now)
+			continue
+		}
+
 		// 3. Evaluar tabla de aggro y triggers
 		mob.mu.RLock()
 		hasAggro := len(mob.Aggro) > 0
@@ -1675,8 +1681,13 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 			casterHandle uint16
 		}
 		var dotTicks []mobDotTick
+		var areaStates []*ActiveAbState
+		var expiredStates []*ActiveAbState
 		var expiredAbStates []uint16
 		for id, st := range mob.ActiveStates {
+			if st != nil && st.IsAreaDamage {
+				areaStates = append(areaStates, st)
+			}
 			if HasDotEffect(st) {
 				interval := st.DotInterval
 				if interval <= 0 {
@@ -1700,6 +1711,7 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 			if !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
 				delete(mob.ActiveStates, id)
 				expiredAbStates = append(expiredAbStates, id)
+				expiredStates = append(expiredStates, st)
 			}
 		}
 		if len(mob.ActiveStates) == 0 {
@@ -1707,6 +1719,13 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 		}
 		lastAttackerHandle := mob.LastAttacker
 		mob.mu.Unlock()
+
+		for _, ast := range areaStates {
+			ProcessAreaDamageTick(m.handler, m, mob, ast, now)
+		}
+		for _, est := range expiredStates {
+			ProcessAbStateDetach(m.handler, m, mob, est)
+		}
 
 		for _, id := range expiredAbStates {
 			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
@@ -1802,6 +1821,10 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 		px, py := p.GetPosition()
 		dist := math.Hypot(float64(px)-float64(mx), float64(py)-float64(my))
 		if dist > float64(detectRange) {
+			continue
+		}
+		// SubAbnormalStateCannotTarget: omitir objetivos no targeteables en escaneo de aggro
+		if IsEntityCannotTarget(p) {
 			continue
 		}
 		// Validar sigilo (AbnormalStateHide / SAA_HIDEENEMY=65 / Type=60) mediante StealthMatrix.json
@@ -2651,9 +2674,13 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 	var restHP uint32
 	var isDead bool
 	if dmg > 0 {
+		BreakCaptivateOnDamage(m, target)
 		restHP, isDead = ApplyPlayerDamageWithMinHP(target, dmg)
 		if target.IsHidden() {
 			BreakPlayerHide(m, target)
+		}
+		if isDead {
+			TriggerPlayerKilledAbStateActors(m.handler, m, target)
 		}
 	} else {
 		restHP = uint32(target.Char.CurHP)
