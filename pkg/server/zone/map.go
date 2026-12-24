@@ -844,14 +844,20 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 1. Enviar jugadores en AOI al jugador entrante (lotes de máx 28 según bixc_Exchange 0x0043FD00)
+	// 1. Enviar jugadores en AOI visibles al jugador entrante (omitir jugadores enemigos en Hide)
 	if p.Client != nil {
-		for i := 0; i < len(otherPlayers); i += BriefInfoMaxBatch {
-			end := i + BriefInfoMaxBatch
-			if end > len(otherPlayers) {
-				end = len(otherPlayers)
+		visibleOthers := make([]*ZonePlayer, 0, len(otherPlayers))
+		for _, other := range otherPlayers {
+			if CanSeeHiddenPlayer(p, other) {
+				visibleOthers = append(visibleOthers, other)
 			}
-			chunk := otherPlayers[i:end]
+		}
+		for i := 0; i < len(visibleOthers); i += BriefInfoMaxBatch {
+			end := i + BriefInfoMaxBatch
+			if end > len(visibleOthers) {
+				end = len(visibleOthers)
+			}
+			chunk := visibleOthers[i:end]
 			spawnOthers := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_CHARACTER_CMD)
 			spawnOthers.WriteByte(byte(len(chunk)))
 			for _, other := range chunk {
@@ -861,11 +867,11 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 2. Enviar jugador entrante a los otros jugadores en AOI
+	// 2. Enviar jugador entrante a los otros jugadores en AOI (omitir si está en Hide para enemigos)
 	spawnSelf := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 	p.WriteCharacterDisplay(spawnSelf)
 	for _, other := range otherPlayers {
-		if other.Client != nil && !other.HideExceptMe {
+		if other.Client != nil && !other.HideExceptMe && CanSeeHiddenPlayer(other, p) {
 			_ = other.Client.SendPacket(spawnSelf)
 		}
 	}
@@ -1396,11 +1402,13 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok && p.Client != nil {
-				spawnOther := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
-				other.WriteCharacterDisplay(spawnOther)
-				_ = p.Client.SendPacket(spawnOther)
+				if CanSeeHiddenPlayer(p, other) {
+					spawnOther := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
+					other.WriteCharacterDisplay(spawnOther)
+					_ = p.Client.SendPacket(spawnOther)
+				}
 
-				if other.Client != nil && !other.HideExceptMe {
+				if other.Client != nil && !other.HideExceptMe && CanSeeHiddenPlayer(other, p) {
 					spawnSelf := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 					p.WriteCharacterDisplay(spawnSelf)
 					_ = other.Client.SendPacket(spawnSelf)

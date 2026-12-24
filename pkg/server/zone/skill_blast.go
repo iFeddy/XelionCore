@@ -258,6 +258,13 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			}
 		}
 		if tp, ok := target.(*ZonePlayer); ok && tp.Char != nil {
+			// SAA_HEALAMOUNT (30) / SAA_HEALAMOUNTMINUS (82) en el objetivo de la curación
+			if tp.AbHealAmountMod != 0 {
+				healAmt += tp.AbHealAmountMod
+				if healAmt < 0 {
+					healAmt = 0
+				}
+			}
 			oldHP := tp.Char.CurHP
 			tp.Char.CurHP += healAmt
 			if tp.Char.CurHP > tp.MaxHP {
@@ -285,8 +292,11 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}
 	}
 
-	// 1b. Buff / Party-Buff / Cure / Dispel / Debuff puro (sin daño ni heal directo)
+	// 1b. Buff / Party-Buff / Cure / Dispel / Detect / Debuff puro (sin daño ni heal directo)
 	if skill != nil && skill.IsPureBuff() {
+		if skill.HasSpecial(SS_DETECT) {
+			RevealHiddenPlayersInRange(caster.CurrentMap, caster, float64(skill.Area))
+		}
 		isCure, isDispelEnemy, maxRemove := skill.CureDispelSpec()
 		switch te := target.(type) {
 		case *ZonePlayer:
@@ -349,6 +359,13 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 	}
 	if grpBonus := GetSkillGroupBonus(caster, skill, SEIT_DAMAGE_RATE_INCREASE, ds); grpBonus != 0 {
 		dmgMult += grpBonus
+	}
+	// Consumir contador HideDamage (sasa_Act_AttackCount @ 0x00408EF0) y romper sigilo al castear skill ofensiva
+	if hideBonus := ConsumeHideDamageAttackCount(caster.CurrentMap, caster); hideBonus > 0 {
+		dmgMult += hideBonus
+	}
+	if caster.IsHidden() {
+		BreakPlayerHide(caster.CurrentMap, caster)
 	}
 
 	res := ROEEvaluate(ruleKind, ROEArg{
@@ -431,6 +448,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 	switch te := target.(type) {
 	case *ZoneMonster:
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
+		if dmg > 0 {
+			ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
+		}
 		if !isDead {
 			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
 			appliedAb = h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
@@ -457,27 +477,21 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
 			}
 			if dmg > 0 {
-				if te.Char.CurHP <= dmg {
-					if te.AbMinHPFloor > 0 {
-						te.Char.CurHP = te.AbMinHPFloor
-					} else {
-						te.Char.CurHP = 0
-						te.State = 3
-						isDead = true
-					}
-				} else {
-					te.Char.CurHP -= dmg
-					if te.AbMinHPFloor > 0 && te.Char.CurHP < te.AbMinHPFloor {
-						te.Char.CurHP = te.AbMinHPFloor
-					}
+				restHP, isDead = ApplyPlayerDamageWithMinHP(te, dmg)
+				if te.IsHidden() {
+					BreakPlayerHide(caster.CurrentMap, te)
 				}
+			} else {
+				restHP = uint32(te.Char.CurHP)
 			}
-			restHP = uint32(te.Char.CurHP)
 			if te.Client != nil {
 				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
 				hpCmd.WriteUint32(restHP)
 				hpCmd.WriteUint16(te.NextHPChangeOrder())
 				_ = te.Client.SendPacket(hpCmd)
+			}
+			if dmg > 0 {
+				ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
 			}
 			if !isDead {
 				appliedAb = h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
@@ -652,6 +666,8 @@ func (h *Handler) applyOneAbStateToPlayerWithContext(
 		// Snapshot de ataque del caster (aeo_GetCasterAttackPower @ 0x00401270)
 		maxWC := int(caster.EffectiveMaxWC())
 		maxMA := int(caster.EffectiveMaxMA())
+		st.CasterWC = maxWC
+		st.CasterMA = maxMA
 		if maxMA > maxWC {
 			st.CasterAttackPower = maxMA
 		} else {
@@ -688,6 +704,12 @@ func (h *Handler) applyOneAbStateToPlayerWithContext(
 		target.CurrentMap.broadcastSkillAOI(setCmd, target.MapObjectID, target.MapObjectID)
 		if st.PolymorphID != 0 {
 			broadcastPolymorph(target.CurrentMap, target.MapObjectID, st.PolymorphID, abID)
+		}
+		if st.IsHide {
+			BroadcastHideToEnemies(target.CurrentMap, target)
+		}
+		if st.HasScanEnemy {
+			RevealHiddenPlayersInRange(target.CurrentMap, target, 400)
 		}
 	}
 	return true
@@ -807,6 +829,8 @@ func (h *Handler) applySkillAbStatesToMonsterWithCaster(zMap *ZoneMap, caster *Z
 			}
 			maxWC := int(caster.EffectiveMaxWC())
 			maxMA := int(caster.EffectiveMaxMA())
+			st.CasterWC = maxWC
+			st.CasterMA = maxMA
 			if maxMA > maxWC {
 				st.CasterAttackPower = maxMA
 			} else {

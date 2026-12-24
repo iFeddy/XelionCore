@@ -933,14 +933,9 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 		dmgInt = 1
 	}
 
-	// Paso 11: Hooks de AbState post-daño (AbDmgDownRate)
-	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
-		if defP.AbDmgDownRate > 0 && defP.AbDmgDownRate < 1000 {
-			dmgInt -= (dmgInt * defP.AbDmgDownRate) / 1000
-			if dmgInt <= 0 {
-				dmgInt = 1
-			}
-		}
+	// Paso 11: Hooks de AbState post-daño (SubAbnormalStateActorDamageDownRate::sasa_Act_NormalDamageDown @ 0x004023D0)
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil && defP.AbDmgDownRate > 0 {
+		dmgInt = ApplyNormalDamageDown(dmgInt, defP.AbDmgDownRate)
 	}
 
 	res.Damage = dmgInt

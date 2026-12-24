@@ -1608,7 +1608,7 @@ func (h *Handler) handleHideExceptMeOff(client *network.Client, pkt *protocol.Pa
 	player.HideExceptMe = false
 	surrounding := player.CurrentMap.grid.GetSurroundingPlayers(player.Char.XPos, player.Char.YPos)
 	for _, other := range surrounding {
-		if other.MapObjectID == player.MapObjectID {
+		if other.MapObjectID == player.MapObjectID || !CanSeeHiddenPlayer(player, other) {
 			continue
 		}
 		spawnOther := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
@@ -1643,7 +1643,7 @@ func (h *Handler) handleBriefInfoInform(client *network.Client, pkt *protocol.Pa
 
 	if isPlayer && otherPlayer != nil {
 		callerIsGM := isZoneGM(player)
-		if !player.HideExceptMe && (!otherPlayer.IsGMHidden || callerIsGM) {
+		if !player.HideExceptMe && (!otherPlayer.IsGMHidden || callerIsGM) && CanSeeHiddenPlayer(player, otherPlayer) {
 			pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 			otherPlayer.WriteCharacterDisplay(pw)
 			_ = client.SendPacket(pw)

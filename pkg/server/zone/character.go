@@ -359,15 +359,23 @@ type ZonePlayer struct {
 	AbMaxHPRate     int
 	AbMaxSP         int
 	AbMaxSPRate     int
-	AbCritRate      int
+	AbCritRate        int
 	AbDamageRate      int
 	AbDmgDownRate     int
+	AbDotDmgDownRate  int
 	AbMissRate        int
 	AbPyImmuneRate    int
 	AbMaImmuneRate    int
 	AbShieldBlockRate int
 	AbReflectRate     int
-	AbHealRate      int
+	AbHealRate        int
+	AbHealAmountMod   int
+	AbAddAllDotDmg    int
+	AbAddBloodingDmg  int
+	AbAddPoisonDmg    int
+	AbSubAllDotDmg    int
+	AbSubBloodingDmg  int
+	AbSubPoisonDmg    int
 	AbCastTimeMod     int
 	AbCastDelayMs     int
 	AbDelCastTime     bool

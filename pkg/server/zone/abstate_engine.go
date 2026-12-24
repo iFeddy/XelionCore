@@ -95,6 +95,8 @@ type ActiveAbState struct {
 	CasterHandle      uint16                   // Handle del caster (aeo_GetCaster)
 	CasterLevel       uint8                    // Nivel del caster al aplicar (aeo_GetCasterLevel @ 0x00401260)
 	CasterAttackPower int                      // Poder de ataque WC/MA al aplicar (aeo_GetCasterAttackPower @ 0x00401270)
+	CasterWC          int                      // WC físico del caster al aplicar (SAA_DOTWCRATE=96)
+	CasterMA          int                      // MA mágico del caster al aplicar (SAA_DOTMARATE=98)
 	RestCount         int                      // Cargas restantes (AbnormalStateRestCount / RestCountHPRate)
 	ResistGTI         int                      // SAA_GTIRESISTRATE (56)
 	ResistSpeed       int                      // SAA_SPEEDRESISTRATE (116)
@@ -102,6 +104,26 @@ type ActiveAbState struct {
 	FromMapBuff       bool                     // Aplicado por MapBuff.shn (mbdb_SetAbstate @ 0x004645C0)
 	FromStateField    bool                     // Aplicado por StateField.shn con StateSet==1
 	FromStateMob      bool                     // Aplicado por StateMob.shn
+
+	// Campos Fase 29F-1: DoT/HoT escalados, escudos y actores de combate
+	DotRate         int  // SAA_DOTRATE (48): multiplicador permille de DoT
+	MaxHPRateDamage int  // SAA_MAXHPRATEDAMAGE (57): MaxHP * arg / 1000 por tick
+	HPRateDamage    int  // SAA_HPRATEDAMAGE (106): CurHP * arg / 1000 por tick
+	DotWCRate       int  // SAA_DOTWCRATE (96): CasterWC * arg / 1000 por tick
+	DotMARate       int  // SAA_DOTMARATE (98): CasterMA * arg / 1000 por tick
+	DotDieDamage    int  // SAA_DOTDIEDAMAGE (67): daño extra si el objetivo muere con el DoT
+	AddAllDotDmg    int  // SAA_ADDALLDOTDMG (68)
+	AddBloodingDmg  int  // SAA_ADDBLOODINGDMG (69)
+	AddPoisonDmg    int  // SAA_ADDPOISONDMG (70)
+	SubAllDotDmg    int  // SAA_SUBTRACTALLDOTDMG (75)
+	SubBloodingDmg  int  // SAA_SUBTRACTBLOODINGDMG (76)
+	SubPoisonDmg    int  // SAA_SUBTRACTPOISONDMG (77)
+	DotDmgDownRate  int  // SAA_DOTDMGDOWNRATE (111): sasa_Act_DotDamageDown (0x00402450)
+	ConHealAmount   int  // SAA_CONHEAL (28): curación continua por tick (HPHeal/SPHeal/HPSPHeal)
+	HealAmountMod   int  // SAA_HEALAMOUNT (30) (+) / SAA_HEALAMOUNTMINUS (82) (-)
+	IsManaShield    bool // SubAbnormalStateActorManaShield (Type=17, 0x00407400)
+	HasScanEnemy    bool // SAA_SCANENEMYUSER (63): revela enemigos en sigilo
+	AttackCount     int  // SubAbnormalStateActorHideDamage::sasa_Act_AttackCount (0x00408EF0)
 }
 
 // applySubAbStateActions traduce los 4 pares ActionIndex/ActionArg oficiales de SubAbstate.shn
@@ -182,8 +204,52 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			if a.Arg > 0 {
 				st.PolymorphID = uint16(a.Arg)
 			}
+		case SAA_DOTWCRATE:
+			if a.Arg > 0 {
+				st.DotWCRate += a.Arg
+				if st.DotInterval == 0 {
+					st.DotInterval = 2 * time.Second
+				}
+			}
 		case SAA_DOTMARATE:
-			// Escalado mágico de DoT (implementado en Fase 29F-1)
+			if a.Arg > 0 {
+				st.DotMARate += a.Arg
+				if st.DotInterval == 0 {
+					st.DotInterval = 2 * time.Second
+				}
+			}
+		case SAA_DOTRATE:
+			st.DotRate += a.Arg
+		case SAA_MAXHPRATEDAMAGE:
+			if a.Arg > 0 {
+				st.MaxHPRateDamage += a.Arg
+				if st.DotInterval == 0 {
+					st.DotInterval = 2 * time.Second
+				}
+			}
+		case SAA_HPRATEDAMAGE:
+			if a.Arg > 0 {
+				st.HPRateDamage += a.Arg
+				if st.DotInterval == 0 {
+					st.DotInterval = 2 * time.Second
+				}
+			}
+		case SAA_DOTDIEDAMAGE:
+			st.DotDieDamage += a.Arg
+		case SAA_ADDALLDOTDMG:
+			st.AddAllDotDmg += a.Arg
+		case SAA_ADDBLOODINGDMG:
+			st.AddBloodingDmg += a.Arg
+		case SAA_ADDPOISONDMG:
+			st.AddPoisonDmg += a.Arg
+		case SAA_SUBTRACTALLDOTDMG:
+			st.SubAllDotDmg += a.Arg
+		case SAA_SUBTRACTBLOODINGDMG:
+			st.SubBloodingDmg += a.Arg
+		case SAA_SUBTRACTPOISONDMG:
+			st.SubPoisonDmg += a.Arg
+		case SAA_DOTDMGDOWNRATE:
+			st.DotDmgDownRate += a.Arg
 		case SAA_EXPRATE:
 			st.ExpRate += a.Arg
 		case SAA_DROPRATE:
@@ -206,12 +272,26 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 					st.DotInterval = 2 * time.Second
 				}
 			}
-		case SAA_CONHEAL, SAA_HEALAMOUNT:
+		case SAA_CONHEAL:
 			if a.Arg > 0 {
+				st.ConHealAmount += a.Arg
 				st.DotDamage -= a.Arg
 				if st.DotInterval == 0 {
 					st.DotInterval = 2 * time.Second
 				}
+			}
+		case SAA_HEALAMOUNT:
+			if a.Arg > 0 {
+				st.HealAmountMod += a.Arg
+				// En SubAbstate.shn (Type 29/41/66: Restore, ConSPPotion, SoleFire), SAA_TICK + SAA_HEALAMOUNT indica HoT periódico.
+				if st.DotInterval > 0 || st.StateType == SubAbTypeHPHeal || st.StateType == SubAbTypeSPHeal || st.StateType == SubAbTypeHPSPHeal {
+					st.ConHealAmount += a.Arg
+					st.DotDamage -= a.Arg
+				}
+			}
+		case SAA_HEALAMOUNTMINUS:
+			if a.Arg > 0 {
+				st.HealAmountMod -= a.Arg
 			}
 		case SAA_CASTINGTIMEPLUS:
 			st.CastTimeModMs += a.Arg
@@ -243,6 +323,8 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.ReflectRate += a.Arg
 		case SAA_MISSRATE:
 			st.MissRate += a.Arg
+		case SAA_SCANENEMYUSER:
+			st.HasScanEnemy = true
 		case SAA_HIDEENEMY:
 			st.IsHide = true
 		case SAA_ACMINUS:
@@ -304,63 +386,32 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 	if hasNoMove && hasNoAttack {
 		st.IsStun = true
 	}
+	applySubAbStateActorType(st)
 }
 
-// AbsorbDamageWithShield absorbe daño entrante usando escudos activos:
-// primero escudos por cargas (ActionIndex=122: SpellProtect), luego escudos de HP (17/112/113: Invincible, MagicSafeGuard).
-// Si un escudo se agota, remueve el AbState y notifica 0x2429(0) + 0x2428. Retorna el daño restante (>= 0).
+// applySubAbStateActorType inicializa flags de actores oficiales que en SubAbstate.shn se identifican
+// por SubAbState.Type (ej. Type=17 ManaShield, Type=60 Hide, Type=106 HideDamage).
+func applySubAbStateActorType(st *ActiveAbState) {
+	if st == nil {
+		return
+	}
+	switch st.StateType {
+	case SubAbTypeManaShield:
+		st.IsManaShield = true
+	case SubAbTypeHide:
+		st.IsHide = true
+	case SubAbTypeHideDamage:
+		if st.AttackCount <= 0 {
+			st.AttackCount = 1
+		}
+	}
+}
+
+// AbsorbDamageWithShield absorbe daño entrante usando los actores de escudo oficiales
+// (IgnoreHits/RestCount, Shield 0x00407370, ShieldHPRate 0x00402390 y ManaShield 0x00407400).
+// Retorna el daño restante (>= 0).
 func (p *ZonePlayer) AbsorbDamageWithShield(zMap *ZoneMap, dmg int) int {
-	if p == nil || dmg <= 0 || len(p.ActiveStates) == 0 {
-		return dmg
-	}
-	var broken []uint16
-	// 1. Escudos por cargas (ActionIndex=122: ignora N golpes)
-	for id, st := range p.ActiveStates {
-		if st == nil || st.ShieldHits <= 0 {
-			continue
-		}
-		st.ShieldHits--
-		dmg = 0
-		if st.ShieldHits == 0 {
-			broken = append(broken, id)
-		}
-		break
-	}
-	// 2. Escudos de HP (ActionIndex=17/112/113)
-	if dmg > 0 {
-		for id, st := range p.ActiveStates {
-			if st == nil || st.ShieldHP <= 0 {
-				continue
-			}
-			if st.ShieldHP >= dmg {
-				st.ShieldHP -= dmg
-				dmg = 0
-				if st.ShieldHP == 0 {
-					broken = append(broken, id)
-				}
-				break
-			}
-			dmg -= st.ShieldHP
-			st.ShieldHP = 0
-			broken = append(broken, id)
-		}
-	}
-	for _, id := range broken {
-		p.RemoveAbState(id)
-		if p.Client != nil {
-			inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
-			inform.WriteUint32(uint32(id))
-			inform.WriteUint32(0)
-			_ = p.Client.SendPacket(inform)
-		}
-		if zMap != nil {
-			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
-			resetCmd.WriteUint16(p.MapObjectID)
-			resetCmd.WriteUint32(uint32(id))
-			zMap.Broadcast(resetCmd, 0)
-		}
-	}
-	return dmg
+	return AbsorbDamageWithCombatActors(p, zMap, dmg)
 }
 
 // RecalculateAbStateStats recalcula los bonos planos y porcentuales (permille) de todos los AbStates activos del jugador.
@@ -370,7 +421,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	}
 	var str, strR, con, conR, dex, dexR, intel, intelR, men, menR int
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, mh, mhR, mb, mbR, maxHP, maxHPR, maxSP, maxSPR int
-	var critR, dmgR, dmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, castMod, castDelay, useSPR, useSPDown, lpAmt, minHP int
+	var critR, dmgR, dmgDownR, dotDmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, healAmtMod, castMod, castDelay, useSPR, useSPDown, lpAmt, minHP int
+	var addAllDot, addBloodDot, addPoisonDot, subAllDot, subBloodDot, subPoisonDot int
 	var delCast, ignoreCD bool
 	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur, resGTI, resSpd int
 	var polyID uint16
@@ -411,12 +463,20 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		critR += st.CritRate
 		dmgR += st.DamageRate
 		dmgDownR += st.DmgDownRate
+		dotDmgDownR += st.DotDmgDownRate
 		missR += st.MissRate
 		pyImmR += st.PyImmuneRate
 		maImmR += st.MaImmuneRate
 		sbR += st.ShieldBlockRate
 		reflR += st.ReflectRate
 		healR += st.HealRate
+		healAmtMod += st.HealAmountMod
+		addAllDot += st.AddAllDotDmg
+		addBloodDot += st.AddBloodingDmg
+		addPoisonDot += st.AddPoisonDmg
+		subAllDot += st.SubAllDotDmg
+		subBloodDot += st.SubBloodingDmg
+		subPoisonDot += st.SubPoisonDmg
 		castMod += st.CastTimeModMs
 		castDelay += st.CastDelayMs
 		useSPR += st.UseSPRate
@@ -462,12 +522,20 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbCritRate = critR
 	p.AbDamageRate = dmgR
 	p.AbDmgDownRate = dmgDownR
+	p.AbDotDmgDownRate = dotDmgDownR
 	p.AbMissRate = missR
 	p.AbPyImmuneRate = pyImmR
 	p.AbMaImmuneRate = maImmR
 	p.AbShieldBlockRate = sbR
 	p.AbReflectRate = reflR
 	p.AbHealRate = healR
+	p.AbHealAmountMod = healAmtMod
+	p.AbAddAllDotDmg = addAllDot
+	p.AbAddBloodingDmg = addBloodDot
+	p.AbAddPoisonDmg = addPoisonDot
+	p.AbSubAllDotDmg = subAllDot
+	p.AbSubBloodingDmg = subBloodDot
+	p.AbSubPoisonDmg = subPoisonDot
 	p.AbCastTimeMod = castMod
 	p.AbCastDelayMs = castDelay
 	p.AbDelCastTime = delCast

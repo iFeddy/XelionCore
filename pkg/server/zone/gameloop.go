@@ -175,44 +175,14 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
-		// Procesar ticks de DoT / HoT y expiración de estados anormales
+		// Procesar ticks de DoT / HoT (escalados, SPHeal/HPSPHeal, MinHPFloor) y expiración de estados anormales
 		for id, st := range p.ActiveStates {
-			if st.DotDamage > 0 && (st.LastDotTick.IsZero() || now.Sub(st.LastDotTick) >= st.DotInterval) {
-				st.LastDotTick = now
-				killedByDot := false
-				if p.Char.CurHP <= st.DotDamage {
-					p.Char.CurHP = 0
-					p.State = 3 // Dead
-					p.IsAutoAttacking = false
-					p.TargetHandle = 0
-					killedByDot = true
-				} else {
-					p.Char.CurHP -= st.DotDamage
-				}
+			dotHP, dotSP, _ := ProcessPlayerDotHotTick(gl.zMap, p, st, now)
+			if dotHP {
 				hpChanged = true
-
-				dotCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_DOTDAMAGE_CMD)
-				dotCmd.WriteUint16(p.MapObjectID)
-				dotCmd.WriteUint32(uint32(p.Char.CurHP))
-				dotCmd.WriteUint16(uint16(st.DotDamage))
-				dotCmd.WriteUint16(st.ID)
-				dotCmd.WriteUint16(p.NextHPChangeOrder()) // hpchangeorder
-				dotCmd.WriteUint8(0)                      // hit
-				gl.zMap.Broadcast(dotCmd, 0)
-
-				if killedByDot {
-					emitReallyKill(gl.zMap, p.MapObjectID, 0)
-					sendCharDeadMenu(p)
-				}
-			} else if st.DotDamage < 0 && (st.LastDotTick.IsZero() || now.Sub(st.LastDotTick) >= st.DotInterval) {
-				st.LastDotTick = now
-				if p.Char.CurHP > 0 && p.Char.CurHP < p.MaxHP {
-					p.Char.CurHP += -st.DotDamage
-					if p.Char.CurHP > p.MaxHP {
-						p.Char.CurHP = p.MaxHP
-					}
-					hpChanged = true
-				}
+			}
+			if dotSP {
+				spChanged = true
 			}
 
 			if !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {

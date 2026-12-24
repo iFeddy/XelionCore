@@ -284,6 +284,10 @@ func (h *Handler) handleTargettingReq(client *network.Client, pkt *protocol.Pack
 		return
 	}
 
+	if tp, isPlayer := entity.(*ZonePlayer); isPlayer && !CanSeeHiddenPlayer(player, tp) {
+		return
+	}
+
 	player.TargetHandle = targetHandle
 	switch e := entity.(type) {
 	case *ZonePlayer:
@@ -2222,16 +2226,25 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		ruleKind = ROENormalMA
 	}
 
+	// Consumir contador de HideDamage (sasa_Act_AttackCount @ 0x00408EF0) y romper sigilo al atacar
+	atkDmgMult := 1000
+	if hideBonus := ConsumeHideDamageAttackCount(player.CurrentMap, player); hideBonus > 0 {
+		atkDmgMult += hideBonus
+	}
+	if player.IsHidden() {
+		BreakPlayerHide(player.CurrentMap, player)
+	}
+
 	res := ROEEvaluate(ruleKind, ROEArg{
-		Attacker:     player,
-		Defender:     targetEntity,
-		SkillRate:    1000,
-		DmgMultiplier: 1000,
-		Range:        int(dist),
-		AngleDeg:     -1,
-		ForceHit:     staticDmg > 0 || forceCrit,
-		ForceCrit:    forceCrit,
-		StaticDamage: staticDmg,
+		Attacker:      player,
+		Defender:      targetEntity,
+		SkillRate:     1000,
+		DmgMultiplier: atkDmgMult,
+		Range:         int(dist),
+		AngleDeg:      -1,
+		ForceHit:      staticDmg > 0 || forceCrit,
+		ForceCrit:     forceCrit,
+		StaticDamage:  staticDmg,
 	}, h.dataStore)
 
 	if res.IsMissed || res.IsBlocked {
@@ -2272,22 +2285,13 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 				dmg = e.AbsorbDamageWithShield(player.CurrentMap, dmg)
 			}
 			if dmg > 0 {
-				if e.Char.CurHP <= dmg {
-					if e.AbMinHPFloor > 0 {
-						e.Char.CurHP = e.AbMinHPFloor
-					} else {
-						e.Char.CurHP = 0
-						e.State = 3 // Dead
-						isDead = true
-					}
-				} else {
-					e.Char.CurHP -= dmg
-					if e.AbMinHPFloor > 0 && e.Char.CurHP < e.AbMinHPFloor {
-						e.Char.CurHP = e.AbMinHPFloor
-					}
+				restHP, isDead = ApplyPlayerDamageWithMinHP(e, dmg)
+				if e.IsHidden() {
+					BreakPlayerHide(player.CurrentMap, e)
 				}
+			} else {
+				restHP = uint32(e.Char.CurHP)
 			}
-			restHP = uint32(e.Char.CurHP)
 			if e.Client != nil {
 				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
 				hpCmd.WriteUint32(restHP)
@@ -2303,6 +2307,11 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		wireDmg = 0xFFFF
 	}
 	emitSwingDamage(player.CurrentMap, player, targetEntity, player.MapObjectID, player.TargetHandle, wireDmg, restHP, isCrit, false, isDead, 1)
+
+	// Reflejo de daño (SAA_REFLECTDAMAGE=61 -> PROTO_NC_BAT_REFLECTIONDAMAGE_CMD 0x245B)
+	if dmg > 0 {
+		ApplyReflectionDamage(player.CurrentMap, targetEntity, player, dmg)
+	}
 
 	// PSkillSetAbstate: PS_CBOWATKRATEKNOCKBACK (0, Zone.exe @ 0x004334C3) al acertar auto-ataque con CrossBow
 	if !isDead {

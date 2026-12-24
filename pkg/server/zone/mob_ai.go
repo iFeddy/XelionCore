@@ -1668,13 +1668,34 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 			}
 		}
 
-		// Ticks de DoT y expiración de AbState
-		var dotTotal int
+		// Ticks de DoT escalados y expiración de AbState (Fase 29F-1 + PROTO_NC_BAT_DOTDAMAGE_CMD 0x243C)
+		type mobDotTick struct {
+			abID         uint16
+			dmg          int
+			casterHandle uint16
+		}
+		var dotTicks []mobDotTick
 		var expiredAbStates []uint16
 		for id, st := range mob.ActiveStates {
-			if st.DotDamage > 0 && (st.LastDotTick.IsZero() || now.Sub(st.LastDotTick) >= st.DotInterval) {
-				st.LastDotTick = now
-				dotTotal += st.DotDamage
+			if HasDotEffect(st) {
+				interval := st.DotInterval
+				if interval <= 0 {
+					interval = 2 * time.Second
+				}
+				if st.LastDotTick.IsZero() || now.Sub(st.LastDotTick) >= interval {
+					st.LastDotTick = now
+					dmg := ComputeDotTickDamage(st, int(mob.MaxHP), int(mob.CurHP), mob.ActiveStates)
+					if dmg > 0 {
+						if st.DotDieDamage > 0 && int(mob.CurHP) <= dmg {
+							dmg += st.DotDieDamage
+						}
+						dotTicks = append(dotTicks, mobDotTick{
+							abID:         st.ID,
+							dmg:          dmg,
+							casterHandle: st.CasterHandle,
+						})
+					}
+				}
 			}
 			if !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
 				delete(mob.ActiveStates, id)
@@ -1694,12 +1715,19 @@ func (m *ZoneMap) TickMonsters1s(now time.Time) {
 			m.Broadcast(resetCmd, 0)
 		}
 
-		if dotTotal > 0 {
+		for _, dt := range dotTicks {
 			var killer *ZonePlayer
-			if lastAttackerHandle != 0 {
+			if dt.casterHandle != 0 {
+				killer = m.GetPlayer(dt.casterHandle)
+			}
+			if killer == nil && lastAttackerHandle != 0 {
 				killer = m.GetPlayer(lastAttackerHandle)
 			}
-			m.ApplyDamageToMonster(mob, killer, dotTotal)
+			restHP, isDead := m.ApplyDamageToMonster(mob, killer, dt.dmg)
+			EmitMonsterDotDamage(m, mob, dt.abID, dt.dmg, restHP)
+			if isDead {
+				break
+			}
 		}
 	}
 }
@@ -1776,13 +1804,10 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 		if dist > float64(detectRange) {
 			continue
 		}
-		// Validar sigilo mediante StealthMatrix.json
-		if ds != nil && ds.MiscStore != nil {
-			// Detecta estados de sigilo en jugador si posee Hide/Stealth
-			if _, ok := p.ActiveStates[1]; ok {
-				if !ds.MiscStore.CanSee("Mob", "Hide") {
-					continue
-				}
+		// Validar sigilo (AbnormalStateHide / SAA_HIDEENEMY=65 / Type=60) mediante StealthMatrix.json
+		if p.IsHidden() {
+			if ds == nil || ds.MiscStore == nil || !ds.MiscStore.CanSee("Mob", "Hide") {
+				continue
 			}
 		}
 		// Validar LoS en .shbd
@@ -2618,27 +2643,22 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 		dmg = 0
 		isCrit = false
 	} else {
-		if target.AbDmgDownRate > 0 && target.AbDmgDownRate < 1000 {
-			dmg -= (dmg * target.AbDmgDownRate) / 1000
+		if target.AbDmgDownRate > 0 {
+			dmg = ApplyNormalDamageDown(dmg, target.AbDmgDownRate)
 		}
 		dmg = target.AbsorbDamageWithShield(m, dmg)
 	}
+	var restHP uint32
+	var isDead bool
 	if dmg > 0 {
-		if target.Char.CurHP <= dmg {
-			if target.AbMinHPFloor > 0 {
-				target.Char.CurHP = target.AbMinHPFloor
-			} else {
-				target.Char.CurHP = 0
-				target.State = 3
-				target.IsAutoAttacking = false
-				target.TargetHandle = 0
-			}
-		} else {
-			target.Char.CurHP -= dmg
+		restHP, isDead = ApplyPlayerDamageWithMinHP(target, dmg)
+		if target.IsHidden() {
+			BreakPlayerHide(m, target)
 		}
+	} else {
+		restHP = uint32(target.Char.CurHP)
+		isDead = target.Char.CurHP <= 0
 	}
-	restHP := uint32(target.Char.CurHP)
-	isDead := target.Char.CurHP <= 0
 
 	var attackerH uint16
 	var mobID uint16
@@ -2648,6 +2668,11 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 	}
 
 	emitSwingDamage(m, mob, target, attackerH, target.MapObjectID, uint16(dmg), restHP, isCrit, false, isDead, 1)
+
+	// Reflejo de daño (SAA_REFLECTDAMAGE=61 -> PROTO_NC_BAT_REFLECTIONDAMAGE_CMD 0x245B)
+	if dmg > 0 && mob != nil && target.AbReflectRate > 0 {
+		ApplyReflectionDamage(m, target, mob, dmg)
+	}
 
 	if mob != nil && target.Pet != nil && m.handler != nil {
 		target.Pet.mu.Lock()
