@@ -3084,6 +3084,7 @@ func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
 	}
 	player.ActiveSetEffects = h.evaluateEquippedSetEffects(player, eqItems)
 	player.RecalculatePassiveStats(h.dataStore)
+	h.CheckToggleSkillsWeaponChange(player)
 }
 
 // syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo

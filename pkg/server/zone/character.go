@@ -274,6 +274,7 @@ type PendingSkillCast struct {
 	IsMoving  bool
 	HPCost    int
 	SPCost    int
+	LPCost    int
 	EmpDmg    uint8
 	EmpKeep   uint8
 	EmpCool   uint8
@@ -367,8 +368,14 @@ type ZonePlayer struct {
 	AbShieldBlockRate int
 	AbReflectRate     int
 	AbHealRate      int
-	AbCastTimeMod   int
-	AbMinHPFloor    int
+	AbCastTimeMod     int
+	AbCastDelayMs     int
+	AbDelCastTime     bool
+	AbIgnoreCoolTime  bool
+	AbUseSPRate       int
+	AbUseSPDown       int
+	AbLPAmount        int
+	AbMinHPFloor      int
 	AbSpeedRate     int
 	AbAtkSpeedRate  int
 	AbExpRate       int
@@ -382,6 +389,9 @@ type ZonePlayer struct {
 	BaseLP          int
 	MaxLP           int
 	CurLP           int
+	CurSoul         uint8
+	MaxSoul         uint8
+	SoulTargetHandle uint16
 	LoginTime       time.Time
 	LastWarpTime    time.Time
 
@@ -424,6 +434,8 @@ type ZonePlayer struct {
 	NextCastIndex         uint16
 	LearnedSkills         map[uint16]*database.CharacterSkill
 	ToggleSkills          map[uint16]bool
+	PendingMultiHits      []*PendingMultiHit
+	SkillGroupBonuses     map[uint32]map[uint32]int
 	SkillCooldowns        map[uint16]time.Time
 	SkillGroupCooldowns   map[int]time.Time // Cooldowns compartidos por DlyGroupNum (ActiveSkill.shn)
 	MoverSkillCooldowns   map[uint16]time.Time
@@ -1411,7 +1423,7 @@ func (p *ZonePlayer) WriteDetailedInfo(pw *protocol.PacketWriter) {
 	pw.WriteUint16(uint16(p.StonesSP))                   // CurSPStone
 	pw.WriteUint32(uint32(p.Char.CurHP))                 // CurHP
 	pw.WriteUint32(uint32(p.Char.CurSP))                 // CurSP
-	pw.WriteUint32(0)                                    // CurLP
+	pw.WriteUint32(uint32(p.CurLP))                      // CurLP
 	pw.WriteUint32(uint32(p.Char.TCharacterState.Fame))  // fame
 	pw.WriteUint64(uint64(p.Char.TCharacterState.Money)) // Cen (money)
 

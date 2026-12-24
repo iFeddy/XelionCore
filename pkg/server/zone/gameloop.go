@@ -24,6 +24,11 @@ func NewMapGameLoop(zMap *ZoneMap) *MapGameLoop {
 	}
 }
 
+// Step100ms ejecuta un ciclo de 100ms (movimiento, casteos pendientes, MultiHitType y auto-ataque).
+func (gl *MapGameLoop) Step100ms() {
+	gl.tick100ms()
+}
+
 // Step1s ejecuta un ciclo de 1 segundo (DoT/HoT, expiración de AbState y regeneración pasiva).
 func (gl *MapGameLoop) Step1s() {
 	gl.tick1s()
@@ -106,6 +111,9 @@ func (gl *MapGameLoop) tick100ms() {
 		}
 		if p.PendingCast != nil && !now.Before(p.PendingCast.ExecuteAt) && gl.zMap.handler != nil {
 			gl.zMap.handler.FinishPendingSkillCast(p, now)
+		}
+		if len(p.PendingMultiHits) > 0 && gl.zMap.handler != nil {
+			gl.zMap.handler.TickPendingMultiHits(p, now)
 		}
 		if p.Pet != nil && gl.zMap.handler != nil {
 			gl.zMap.handler.TickPetCombat(p, now)
@@ -257,9 +265,14 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
-		// Desmontar automáticamente si el jugador muere
-		if p.State == 3 && (p.MoverHandle != 0 || p.ActiveRideItemID != 0) && gl.zMap.handler != nil {
-			gl.zMap.handler.dismountPlayerMover(p.Client, p)
+		// Desmontar automáticamente y apagar ToggleSkills si el jugador muere
+		if p.State == 3 && gl.zMap.handler != nil {
+			if p.MoverHandle != 0 || p.ActiveRideItemID != 0 {
+				gl.zMap.handler.dismountPlayerMover(p.Client, p)
+			}
+			gl.zMap.handler.ToggleSkillAllOff(p)
+		} else if gl.zMap.handler != nil && len(p.ToggleSkills) > 0 {
+			gl.zMap.handler.TickToggleSkills1s(p)
 		}
 
 		// Completar o cancelar ítems en casteo diferido (CastingTime > 0) y crafteo activo (Produce)

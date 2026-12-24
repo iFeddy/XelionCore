@@ -3,8 +3,10 @@ package zone
 import (
 	"math"
 	"math/rand"
+	"strings"
 	"time"
 
+	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -479,6 +481,372 @@ func calcOfficialSkillCosts(skill *SkillDef, maxHP, maxSP int, empowerSPLevel ui
 	return hpCost, spCost, lpCost
 }
 
+// EffectiveMaxLP retorna el LP máximo efectivo del jugador (BaseLP + PassiveStats.MaxLP + SAA_LPAMOUNT).
+func (p *ZonePlayer) EffectiveMaxLP() int {
+	if p == nil {
+		return 0
+	}
+	base := p.BaseLP
+	if p.MaxLP > base {
+		base = p.MaxLP
+	}
+	total := base + p.PassiveStats.MaxLP + p.AbLPAmount
+	if total < 0 {
+		total = 0
+	}
+	return total
+}
+
+// SetLP actualiza CurLP del jugador (acotado entre 0 y EffectiveMaxLP si MaxLP > 0)
+// y emite PROTO_NC_BAT_LPCHANGE_CMD (0x245F, 4B: uint32 nLP).
+func (p *ZonePlayer) SetLP(newLP int) {
+	if p == nil {
+		return
+	}
+	if newLP < 0 {
+		newLP = 0
+	}
+	if maxLP := p.EffectiveMaxLP(); maxLP > 0 && newLP > maxLP {
+		newLP = maxLP
+	}
+	p.CurLP = newLP
+	if p.Client != nil {
+		lpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_LPCHANGE_CMD)
+		lpCmd.WriteUint32(uint32(p.CurLP))
+		_ = p.Client.SendPacket(lpCmd)
+	}
+}
+
+// effectiveMaxSoul retorna el tope de Souls del jugador (default 7 según DamageBySoul.json).
+func (p *ZonePlayer) effectiveMaxSoul() uint8 {
+	if p == nil || p.MaxSoul == 0 {
+		return 7
+	}
+	return p.MaxSoul
+}
+
+// GrantSouls incrementa CurSoul (capeado a MaxSoul) y emite PROTO_NC_BAT_SOULCOLLECT_CMD (0x2453, 3B).
+func (p *ZonePlayer) GrantSouls(targetHandle uint16, add uint8) uint8 {
+	if p == nil || add == 0 {
+		return 0
+	}
+	maxS := p.effectiveMaxSoul()
+	next := int(p.CurSoul) + int(add)
+	if next > int(maxS) {
+		next = int(maxS)
+	}
+	p.CurSoul = uint8(next)
+	if targetHandle != 0 {
+		p.SoulTargetHandle = targetHandle
+	}
+	if p.Client != nil {
+		sc := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SOULCOLLECT_CMD)
+		sc.WriteUint16(targetHandle)
+		sc.WriteUint8(p.CurSoul)
+		_ = p.Client.SendPacket(sc)
+	}
+	return p.CurSoul
+}
+
+// ConsumeSouls consume las Souls acumuladas cuando skill.DemandSoul > 0, retorna la cantidad
+// consumida (para indexar DamageBySoul.json) y emite PROTO_NC_BAT_SOULCOLLECT_CMD (0x2453, 3B).
+func (p *ZonePlayer) ConsumeSouls(targetHandle uint16, demand uint8) uint8 {
+	if p == nil || demand == 0 || p.CurSoul < demand {
+		return 0
+	}
+	consumed := p.CurSoul
+	p.CurSoul = 0
+	if p.Client != nil {
+		sc := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SOULCOLLECT_CMD)
+		sc.WriteUint16(targetHandle)
+		sc.WriteUint8(0)
+		_ = p.Client.SendPacket(sc)
+	}
+	return consumed
+}
+
+// calcOfficialSkillCostsForPlayer aplica SAA_USESPRATE (72) y SAA_USESPDOWN (100) sobre calcOfficialSkillCosts.
+func calcOfficialSkillCostsForPlayer(player *ZonePlayer, skill *SkillDef, empSP uint8) (hpCost, spCost, lpCost int) {
+	maxHP, maxSP := 0, 0
+	if player != nil {
+		maxHP = player.MaxHP
+		maxSP = player.MaxSP
+	}
+	hpCost, spCost, lpCost = calcOfficialSkillCosts(skill, maxHP, maxSP, empSP)
+	if player != nil && spCost > 0 {
+		if player.AbUseSPRate != 0 {
+			spCost += (spCost * player.AbUseSPRate) / 1000
+		}
+		if player.AbUseSPDown != 0 {
+			spCost -= (spCost * player.AbUseSPDown) / 1000
+		}
+		if spCost < 0 {
+			spCost = 0
+		}
+	}
+	return hpCost, spCost, lpCost
+}
+
+// calcEffectiveCastTimeMs calcula el tiempo de casteo final en ms aplicando PassiveStats.CastingTime,
+// AbCastTimeMod (SAA_CASTINGTIMEPLUS), AbCastDelayMs y AbDelCastTime.
+func (h *Handler) calcEffectiveCastTimeMs(player *ZonePlayer, skill *SkillDef) int {
+	if skill == nil || skill.CastTimeMs <= 0 {
+		return 0
+	}
+	if player != nil && player.AbDelCastTime {
+		return 0
+	}
+	castMs := skill.CastTimeMs
+	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil && player != nil {
+		if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(player); pb.CastingTimeRate > 0 && pb.CastingTimeRate != 1000 {
+			castMs = (castMs * pb.CastingTimeRate) / 1000
+		}
+	}
+	if player != nil {
+		castMs += player.AbCastTimeMod + player.AbCastDelayMs
+	}
+	if castMs < 0 {
+		castMs = 0
+	}
+	return castMs
+}
+
+// checkWeaponDemandType valida WeaponDemandType (ActiveSkill.shn DemandType 0..14) contra el arma/escudo
+// equipado en ItemInfo.shn. Error oficial en re/XelZone.exe @ 0x0058005A..0x00580081: 0x0FC8.
+func (h *Handler) checkWeaponDemandType(player *ZonePlayer, demandType uint32) bool {
+	switch demandType {
+	case DT_NONE, DT_ALL:
+		return true
+	}
+	if player == nil || player.Char == nil {
+		return false
+	}
+	// Resolver arma principal (Slot_Weapon = 12) y secundaria/escudo (Slot_Weapon2 = 10)
+	var mainID, offID uint16
+	if player.Char.Equips != nil {
+		mainID = player.Char.GetEquip(Slot_Weapon)
+		offID = player.Char.GetEquip(Slot_Weapon2)
+	}
+	hasMain := mainID != 0 && mainID != 0xFFFF
+	hasOff := offID != 0 && offID != 0xFFFF
+
+	if demandType == DT_SHIELD {
+		if !hasOff {
+			return false
+		}
+		if h != nil && h.dataStore != nil && h.dataStore.ItemStore != nil {
+			if info, ok := h.dataStore.ItemStore.GetItemInfo(offID); ok && info != nil {
+				// Shield: Equip == Slot_Weapon2 (10) o Class == 2 (Shield) / WeaponType == 6
+				return info.Equip == Slot_Weapon2 || info.WeaponType == 6 || info.Class == 2
+			}
+		}
+		return true
+	}
+
+	if !hasMain && !hasOff {
+		return false
+	}
+	if demandType == DT_WEAPON {
+		return hasMain || hasOff
+	}
+
+	// Para demandas específicas de tipo de arma, consultar ItemInfo.shn del arma equipada
+	weaponID := mainID
+	if !hasMain {
+		weaponID = offID
+	}
+	if h == nil || h.dataStore == nil || h.dataStore.ItemStore == nil {
+		return true
+	}
+	info, ok := h.dataStore.ItemStore.GetItemInfo(weaponID)
+	if !ok || info == nil {
+		return false
+	}
+	switch demandType {
+	case DT_ONEHAND:
+		return !info.TwoHand
+	case DT_TWOHAND:
+		return info.TwoHand
+	case DT_HAMMER:
+		return info.WeaponType == 13
+	case DT_MACE:
+		return info.WeaponType == 5
+	case DT_BOW:
+		return info.WeaponType == 2
+	case DT_CBOW:
+		return info.WeaponType == 10
+	case DT_STAFF:
+		return info.WeaponType == 3
+	case DT_WAND:
+		return info.WeaponType == 11
+	case DT_CLAW:
+		return info.WeaponType == 18
+	case DT_DSWORD:
+		return info.WeaponType == 17
+	case DT_BLADE:
+		return info.WeaponType == 1 || info.WeaponType == 21
+	default:
+		return true
+	}
+}
+
+// findBox9ItemByID busca en inventario Box 9 (StorageType == 9) un ítem con ItemID y cantidad mínima qty.
+func findBox9ItemByID(player *ZonePlayer, itemID uint16, minQty int) *database.Item {
+	if player == nil || player.Char == nil || itemID == 0 || itemID == 0xFFFF {
+		return nil
+	}
+	if minQty < 1 {
+		minQty = 1
+	}
+	for _, it := range player.Char.Items {
+		if it == nil || it.StorageType != 9 || it.ItemID != itemID {
+			continue
+		}
+		qty := int(it.Flags)
+		if qty <= 0 {
+			qty = 1
+		}
+		if qty >= minQty {
+			return it
+		}
+	}
+	return nil
+}
+
+// checkSkillUseItems valida UseItem/ItemNumber y DemandItem1/DemandItem2 en Box 9 (error oficial 0x0FC8).
+func (h *Handler) checkSkillUseItems(player *ZonePlayer, skill *SkillDef) bool {
+	if skill == nil {
+		return true
+	}
+	if skill.UseItem > 0 && skill.UseItem != 0xFFFF {
+		need := skill.ItemNumber
+		if need < 1 {
+			need = 1
+		}
+		if findBox9ItemByID(player, skill.UseItem, need) == nil {
+			return false
+		}
+	}
+	if skill.DemandItem1 > 0 && skill.DemandItem1 != 0xFFFF {
+		if findBox9ItemByID(player, skill.DemandItem1, 1) == nil {
+			return false
+		}
+	}
+	if skill.DemandItem2 > 0 && skill.DemandItem2 != 0xFFFF {
+		if findBox9ItemByID(player, skill.DemandItem2, 1) == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// consumeSkillUseItems consume UseItem * max(1, ItemNumber) desde Box 9 al completar el casteo.
+func (h *Handler) consumeSkillUseItems(player *ZonePlayer, skill *SkillDef) {
+	if player == nil || skill == nil || skill.UseItem == 0 || skill.UseItem == 0xFFFF {
+		return
+	}
+	need := skill.ItemNumber
+	if need < 1 {
+		need = 1
+	}
+	it := findBox9ItemByID(player, skill.UseItem, need)
+	if it == nil {
+		return
+	}
+	if h != nil && h.charRepo != nil {
+		h.consumeItemUnits(player, it, uint32(need))
+		return
+	}
+	// Fallback en memoria (tests unitarios sin charRepo)
+	curLot := int(it.Flags)
+	if curLot <= 0 {
+		curLot = 1
+	}
+	if curLot <= need {
+		filtered := player.Char.Items[:0]
+		for _, x := range player.Char.Items {
+			if x != it {
+				filtered = append(filtered, x)
+			}
+		}
+		player.Char.Items = filtered
+	} else {
+		it.Flags = int32(curLot - need)
+	}
+}
+
+// checkUsableDegree valida el cono frontal UsableDegree (0 < UsableDegree < 360) verificado en 0x0057FEC0 -> 0x0FD4.
+func checkUsableDegree(player *ZonePlayer, tx, ty int, skill *SkillDef) bool {
+	if player == nil || skill == nil || skill.UsableDegree == 0 || skill.UsableDegree >= 360 {
+		return true
+	}
+	px, py := player.GetPosition()
+	dx := float64(tx - px)
+	dy := float64(ty - py)
+	if dx == 0 && dy == 0 {
+		return true
+	}
+	targetRad := math.Atan2(dy, dx)
+	// En Fiesta player.Rotation va en unidades de 2 grados (0..179)
+	casterRad := float64(player.Rotation) * 2.0 * math.Pi / 180.0
+	diff := math.Abs(targetRad - casterRad)
+	for diff > math.Pi {
+		diff = math.Abs(2*math.Pi - diff)
+	}
+	halfCone := (float64(skill.UsableDegree) / 2.0) * math.Pi / 180.0
+	return diff <= halfCone+1e-6
+}
+
+// mapIsInside indica si el mapa es un interior (para validar SkillDef.CannotInside -> 0x0FD8 en 0x0057FE47).
+func (h *Handler) mapIsInside(zMap *ZoneMap) bool {
+	if zMap == nil {
+		return false
+	}
+	if zMap.IsInside {
+		return true
+	}
+	if h != nil && h.dataStore != nil {
+		if tbl := h.dataStore.GetSHN("MapInfo"); tbl != nil {
+			for i := range tbl.Rows {
+				row := &tbl.Rows[i]
+				if strings.EqualFold(strings.TrimSpace(row.GetString("MapName")), zMap.MapID) {
+					return row.GetInt("IsInside") != 0 || row.GetInt("InSide") != 0
+				}
+			}
+		}
+	}
+	return false
+}
+
+// checkMoverUseSkill valida MoverUseSkill.shn si existen restricciones configuradas para la montura activa.
+func (h *Handler) checkMoverUseSkill(player *ZonePlayer, skill *SkillDef) bool {
+	if h == nil || h.dataStore == nil || h.dataStore.SkillCatalog == nil || skill == nil || player == nil {
+		return true
+	}
+	if len(h.dataStore.SkillCatalog.MoverUseSkills) == 0 || player.ActiveRideItemID == 0 {
+		return true
+	}
+	var moverInx string
+	if h.dataStore.ItemStore != nil {
+		if info, ok := h.dataStore.ItemStore.GetItemInfo(player.ActiveRideItemID); ok && info != nil {
+			moverInx = strings.ToLower(info.InxName)
+		}
+	}
+	if moverInx == "" {
+		return true
+	}
+	allowed, hasEntries := h.dataStore.SkillCatalog.MoverUseSkills[moverInx]
+	if !hasEntries || len(allowed) == 0 {
+		return true
+	}
+	for _, skInx := range allowed {
+		if strings.EqualFold(skInx, skill.InxName) {
+			return true
+		}
+	}
+	return false
+}
+
 // calcOfficialSkillCooldown implementa csl_CoolTimeCheck / smo_ply_SkillCoolTime (Zone.exe 0x0046A420 / 0x0055B6A0).
 func calcOfficialSkillCooldown(skill *SkillDef, empowerCoolLevel uint8) time.Duration {
 	if skill == nil {
@@ -776,30 +1144,74 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		}
 	}
 
-	// 9. Validar cooldown activo individual y de grupo DlyGroupNum (Zone.exe 0x0046A420 -> 0x0FC8)
-	now := time.Now()
-	if player.SkillCooldowns != nil {
-		if cdUntil, onCD := player.SkillCooldowns[skillID]; onCD && now.Before(cdUntil) {
-			sendSkillBashCastFail(client, 0x0FC8)
+	// 8b. Interceptar ToggleSkill.shn (BurnPain01..06): alterna ON/OFF con 0x245C/0x245D
+	if skillDef != nil {
+		if _, isToggle := h.IsToggleSkill(skillDef); isToggle {
+			if !isToggleSkillOn(player, skillDef.ID) {
+				if !h.checkWeaponDemandType(player, skillDef.DemandType) {
+					sendSkillBashCastFail(client, 0x0FC8)
+					return
+				}
+			}
+			_, _, empKeepToggle, _ := player.GetSkillEmpower(skillID)
+			h.HandleToggleSkillCast(player, skillDef, empKeepToggle)
 			return
 		}
 	}
-	if skillDef != nil && skillDef.DlyGroupNum > 0 && player.SkillGroupCooldowns != nil {
-		if grpUntil, onGrpCD := player.SkillGroupCooldowns[skillDef.DlyGroupNum]; onGrpCD && now.Before(grpUntil) {
+
+	// 8c. Validaciones Fase 29D verificadas en re/XelZone.exe (0x0057FE00..0x00580085):
+	//   - CannotInside (0x0057FE47 -> 0x0FD8)
+	//   - UsableDegree (0x0057FEC9 -> 0x0FD4)
+	//   - DemandSoul   (0x0057FF32 -> 0x0FD3)
+	//   - WeaponDemandType + UseItem/DemandItem1/DemandItem2 (0x0057FE74/0x0058007C -> 0x0FC8)
+	if skillDef != nil {
+		if skillDef.CannotInside && h.mapIsInside(player.CurrentMap) {
+			sendSkillBashCastFail(client, 0x0FD8)
+			return
+		}
+		if !checkUsableDegree(player, tx, ty, skillDef) {
+			sendSkillBashCastFail(client, 0x0FD4)
+			return
+		}
+		if skillDef.DemandSoul > 0 && player.CurSoul < skillDef.DemandSoul {
+			sendSkillBashCastFail(client, 0x0FD3)
+			return
+		}
+		if !h.checkWeaponDemandType(player, skillDef.DemandType) {
+			sendSkillBashCastFail(client, 0x0FC8)
+			return
+		}
+		if !h.checkSkillUseItems(player, skillDef) {
 			sendSkillBashCastFail(client, 0x0FC8)
 			return
 		}
 	}
 
+	// 9. Validar cooldown activo individual y de grupo DlyGroupNum (Zone.exe 0x0046A420 -> 0x0FC8)
+	now := time.Now()
+	if !player.AbIgnoreCoolTime {
+		if player.SkillCooldowns != nil {
+			if cdUntil, onCD := player.SkillCooldowns[skillID]; onCD && now.Before(cdUntil) {
+				sendSkillBashCastFail(client, 0x0FC8)
+				return
+			}
+		}
+		if skillDef != nil && skillDef.DlyGroupNum > 0 && player.SkillGroupCooldowns != nil {
+			if grpUntil, onGrpCD := player.SkillGroupCooldowns[skillDef.DlyGroupNum]; onGrpCD && now.Before(grpUntil) {
+				sendSkillBashCastFail(client, 0x0FC8)
+				return
+			}
+		}
+	}
+
 	// 10. Validar costos HP / LP / SP (Zone.exe csl_SPCheck 0x0055B920 + 0x005800D5..0x00580169)
 	_, empSP, _, empCool := player.GetSkillEmpower(skillID)
-	hpCost, spCost, lpCost := calcOfficialSkillCosts(skillDef, player.MaxHP, player.MaxSP, empSP)
+	hpCost, spCost, lpCost := calcOfficialSkillCostsForPlayer(player, skillDef, empSP)
 	if hpCost > 0 && player.Char.CurHP <= hpCost {
 		sendSkillBashCastFail(client, 0x0FD5)
 		return
 	}
-	if lpCost > 0 {
-		// CurLP no implementado en tCharacter aún (0): si skill exige LP > 0 -> 0x0FDC
+	if lpCost > 0 && player.CurLP < lpCost {
 		sendSkillBashCastFail(client, 0x0FDC)
 		return
 	}
@@ -824,15 +1236,7 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 	player.CastingTargetHandle = targetObj
 	empDmg, _, empKeep, _ := player.GetSkillEmpower(skillID)
 
-	castMs := 0
-	if skillDef != nil && skillDef.CastTimeMs > 0 {
-		castMs = skillDef.CastTimeMs
-		if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(player); pb.CastingTimeRate > 0 && pb.CastingTimeRate < 1000 {
-				castMs = (castMs * pb.CastingTimeRate) / 1000
-			}
-		}
-	}
+	castMs := h.calcEffectiveCastTimeMs(player, skillDef)
 
 	// Confirmar inicio de casteo exitoso: PROTO_NC_BAT_SKILLBASH_CAST_SUC_ACK (0x2435, vacío)
 	_ = client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SKILLBASH_CAST_SUC_ACK))
@@ -853,6 +1257,7 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 			IsMoving:  skillDef.IsMovingSkill,
 			HPCost:    hpCost,
 			SPCost:    spCost,
+			LPCost:    lpCost,
 			EmpDmg:    empDmg,
 			EmpKeep:   empKeep,
 			EmpCool:   empCool,
@@ -861,10 +1266,10 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		return
 	}
 
-	h.finishObjSkillCast(player, skillID, targetObj, skillDef, hpCost, spCost, empDmg, empKeep, empCool, now)
+	h.finishObjSkillCast(player, skillID, targetObj, skillDef, hpCost, spCost, lpCost, empDmg, empKeep, empCool, now)
 }
 
-func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint16, skillDef *SkillDef, hpCost, spCost int, empDmg, empKeep, empCool uint8, now time.Time) {
+func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint16, skillDef *SkillDef, hpCost, spCost, lpCost int, empDmg, empKeep, empCool uint8, now time.Time) {
 	if player == nil || player.CurrentMap == nil || player.Char == nil {
 		return
 	}
@@ -891,15 +1296,19 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		player.SkillCooldowns = make(map[uint16]time.Time)
 	}
 	skillCD := calcOfficialSkillCooldown(skillDef, empCool)
-	player.SkillCooldowns[skillID] = now.Add(skillCD)
-	if skillDef != nil && skillDef.DlyGroupNum > 0 && skillDef.DlyTimeGroupMs > 0 {
-		if player.SkillGroupCooldowns == nil {
-			player.SkillGroupCooldowns = make(map[int]time.Time)
+	if player.AbIgnoreCoolTime {
+		skillCD = 0
+	} else {
+		player.SkillCooldowns[skillID] = now.Add(skillCD)
+		if skillDef != nil && skillDef.DlyGroupNum > 0 && skillDef.DlyTimeGroupMs > 0 {
+			if player.SkillGroupCooldowns == nil {
+				player.SkillGroupCooldowns = make(map[int]time.Time)
+			}
+			player.SkillGroupCooldowns[skillDef.DlyGroupNum] = now.Add(time.Duration(skillDef.DlyTimeGroupMs) * time.Millisecond)
 		}
-		player.SkillGroupCooldowns[skillDef.DlyGroupNum] = now.Add(time.Duration(skillDef.DlyTimeGroupMs) * time.Millisecond)
 	}
 
-	// Consumir HP y SP según csl_SPCheck y notificar cambios
+	// Consumir HP, SP, LP, UseItem y DemandSoul según csl_SPCheck y notificar cambios
 	if hpCost > 0 {
 		player.Char.CurHP -= hpCost
 		if player.Char.CurHP < 1 {
@@ -921,6 +1330,17 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 			spCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SPCHANGE_CMD)
 			spCmd.WriteUint32(uint32(player.Char.CurSP))
 			_ = player.Client.SendPacket(spCmd)
+		}
+	}
+	if lpCost > 0 {
+		player.SetLP(player.CurLP - lpCost)
+	}
+	h.consumeSkillUseItems(player, skillDef)
+	soulDmgRate := 1000
+	if skillDef != nil && skillDef.DemandSoul > 0 {
+		consumed := player.ConsumeSouls(targetObj, skillDef.DemandSoul)
+		if consumed > 0 && h.dataStore != nil && h.dataStore.CombatStore != nil {
+			soulDmgRate = h.dataStore.CombatStore.GetSoulDamageRate(int(skillDef.DemandSoul), int(consumed))
 		}
 	}
 
@@ -957,24 +1377,39 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		return
 	}
 
-	// Resolver impacto usando motor oficial smo_SkillBlast (daño físico/mágico, heal, AoE, AbStates)
+	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
+	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, false, targetObj, 0, 0, empDmg, empKeep, soulDmgRate, now) {
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// Resolver impacto usando motor oficial smo_SkillBlast (daño físico/mágico, heal, AreaSkill/AreaBMP, AoE, AbStates)
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
 	var hitTargets []skillDamageTarget
 	var deadEntities []GridEntity
 
-	if skillDef != nil && skillDef.Area > 0 && skillDef.TargetNumber > 1 && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+	if areaMobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0); usedArea && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+		for _, m := range areaMobs {
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, m, skillDef, empDmg, empKeep, soulDmgRate)
+			hitTargets = append(hitTargets, res)
+			if dead {
+				deadEntities = append(deadEntities, m)
+			}
+		}
+	} else if skillDef != nil && skillDef.Area > 0 && skillDef.TargetNumber > 1 && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
 		// Skill objetivo con AoE alrededor del target (sbe_BlastObject 0x00583BC0)
 		mobs := selectAoEMonsters(player.CurrentMap, px, py, tx, ty, skillDef)
 		for _, m := range mobs {
-			res, dead := h.resolveSkillBlastOnEntity(player, m, skillDef, empDmg, empKeep)
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, m, skillDef, empDmg, empKeep, soulDmgRate)
 			hitTargets = append(hitTargets, res)
 			if dead {
 				deadEntities = append(deadEntities, m)
 			}
 		}
 	} else {
-		res, dead := h.resolveSkillBlastOnEntity(player, targetEntity, skillDef, empDmg, empKeep)
+		res, dead := h.resolveSkillBlastOnEntityWithMult(player, targetEntity, skillDef, empDmg, empKeep, soulDmgRate)
 		hitTargets = append(hitTargets, res)
 		if dead {
 			deadEntities = append(deadEntities, targetEntity)
@@ -1090,24 +1525,65 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		}
 	}
 
-	// 9. Cooldown activo (Zone.exe 0x0046A420 -> 0x0FC8)
-	now := time.Now()
-	if player.SkillCooldowns != nil {
-		if cdUntil, onCD := player.SkillCooldowns[skillID]; onCD && now.Before(cdUntil) {
-			sendSkillBashCastFail(client, 0x0FC8)
+	// 8b. Interceptar ToggleSkill.shn en FLD cast
+	if skillDef != nil {
+		if _, isToggle := h.IsToggleSkill(skillDef); isToggle {
+			if !isToggleSkillOn(player, skillDef.ID) {
+				if !h.checkWeaponDemandType(player, skillDef.DemandType) {
+					sendSkillBashCastFail(client, 0x0FC8)
+					return
+				}
+			}
+			_, _, empKeepToggle, _ := player.GetSkillEmpower(skillID)
+			h.HandleToggleSkillCast(player, skillDef, empKeepToggle)
 			return
 		}
 	}
-	if skillDef != nil && skillDef.DlyGroupNum > 0 && player.SkillGroupCooldowns != nil {
-		if grpUntil, onGrpCD := player.SkillGroupCooldowns[skillDef.DlyGroupNum]; onGrpCD && now.Before(grpUntil) {
+
+	// 8c. Validaciones Fase 29D en FLD cast (CannotInside, UsableDegree, DemandSoul, WeaponDemandType, UseItem)
+	if skillDef != nil {
+		if skillDef.CannotInside && h.mapIsInside(player.CurrentMap) {
+			sendSkillBashCastFail(client, 0x0FD8)
+			return
+		}
+		if !checkUsableDegree(player, int(fldX), int(fldY), skillDef) {
+			sendSkillBashCastFail(client, 0x0FD4)
+			return
+		}
+		if skillDef.DemandSoul > 0 && player.CurSoul < skillDef.DemandSoul {
+			sendSkillBashCastFail(client, 0x0FD3)
+			return
+		}
+		if !h.checkWeaponDemandType(player, skillDef.DemandType) {
+			sendSkillBashCastFail(client, 0x0FC8)
+			return
+		}
+		if !h.checkSkillUseItems(player, skillDef) {
 			sendSkillBashCastFail(client, 0x0FC8)
 			return
 		}
 	}
 
+	// 9. Cooldown activo (Zone.exe 0x0046A420 -> 0x0FC8)
+	now := time.Now()
+	if !player.AbIgnoreCoolTime {
+		if player.SkillCooldowns != nil {
+			if cdUntil, onCD := player.SkillCooldowns[skillID]; onCD && now.Before(cdUntil) {
+				sendSkillBashCastFail(client, 0x0FC8)
+				return
+			}
+		}
+		if skillDef != nil && skillDef.DlyGroupNum > 0 && player.SkillGroupCooldowns != nil {
+			if grpUntil, onGrpCD := player.SkillGroupCooldowns[skillDef.DlyGroupNum]; onGrpCD && now.Before(grpUntil) {
+				sendSkillBashCastFail(client, 0x0FC8)
+				return
+			}
+		}
+	}
+
 	// 10. Costos HP / LP / SP (Zone.exe 0x0057F869..0x0057F8E9)
 	_, empSP, _, empCool := player.GetSkillEmpower(skillID)
-	hpCost, spCost, lpCost := calcOfficialSkillCosts(skillDef, player.MaxHP, player.MaxSP, empSP)
+	hpCost, spCost, lpCost := calcOfficialSkillCostsForPlayer(player, skillDef, empSP)
 	if skillDef == nil {
 		spCost = 15
 	}
@@ -1115,7 +1591,7 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		sendSkillBashCastFail(client, 0x0FD5)
 		return
 	}
-	if lpCost > 0 {
+	if lpCost > 0 && player.CurLP < lpCost {
 		sendSkillBashCastFail(client, 0x0FDC)
 		return
 	}
@@ -1139,15 +1615,7 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 	player.CastingSkillID = skillID
 	empDmg, _, empKeep, _ := player.GetSkillEmpower(skillID)
 
-	castMs := 0
-	if skillDef != nil && skillDef.CastTimeMs > 0 {
-		castMs = skillDef.CastTimeMs
-		if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(player); pb.CastingTimeRate > 0 && pb.CastingTimeRate < 1000 {
-				castMs = (castMs * pb.CastingTimeRate) / 1000
-			}
-		}
-	}
+	castMs := h.calcEffectiveCastTimeMs(player, skillDef)
 
 	_ = client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SKILLBASH_CAST_SUC_ACK))
 
@@ -1169,6 +1637,7 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 			IsMoving:  skillDef.IsMovingSkill,
 			HPCost:    hpCost,
 			SPCost:    spCost,
+			LPCost:    lpCost,
 			EmpDmg:    empDmg,
 			EmpKeep:   empKeep,
 			EmpCool:   empCool,
@@ -1177,10 +1646,10 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		return
 	}
 
-	h.finishFldSkillCast(player, skillID, fldX, fldY, skillDef, hpCost, spCost, empDmg, empKeep, empCool, now)
+	h.finishFldSkillCast(player, skillID, fldX, fldY, skillDef, hpCost, spCost, lpCost, empDmg, empKeep, empCool, now)
 }
 
-func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, fldY int32, skillDef *SkillDef, hpCost, spCost int, empDmg, empKeep, empCool uint8, now time.Time) {
+func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, fldY int32, skillDef *SkillDef, hpCost, spCost, lpCost int, empDmg, empKeep, empCool uint8, now time.Time) {
 	if player == nil || player.CurrentMap == nil || player.Char == nil {
 		return
 	}
@@ -1194,12 +1663,16 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 		player.SkillCooldowns = make(map[uint16]time.Time)
 	}
 	skillCD := calcOfficialSkillCooldown(skillDef, empCool)
-	player.SkillCooldowns[skillID] = now.Add(skillCD)
-	if skillDef != nil && skillDef.DlyGroupNum > 0 && skillDef.DlyTimeGroupMs > 0 {
-		if player.SkillGroupCooldowns == nil {
-			player.SkillGroupCooldowns = make(map[int]time.Time)
+	if player.AbIgnoreCoolTime {
+		skillCD = 0
+	} else {
+		player.SkillCooldowns[skillID] = now.Add(skillCD)
+		if skillDef != nil && skillDef.DlyGroupNum > 0 && skillDef.DlyTimeGroupMs > 0 {
+			if player.SkillGroupCooldowns == nil {
+				player.SkillGroupCooldowns = make(map[int]time.Time)
+			}
+			player.SkillGroupCooldowns[skillDef.DlyGroupNum] = now.Add(time.Duration(skillDef.DlyTimeGroupMs) * time.Millisecond)
 		}
-		player.SkillGroupCooldowns[skillDef.DlyGroupNum] = now.Add(time.Duration(skillDef.DlyTimeGroupMs) * time.Millisecond)
 	}
 
 	if hpCost > 0 {
@@ -1225,6 +1698,17 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 			_ = player.Client.SendPacket(spCmd)
 		}
 	}
+	if lpCost > 0 {
+		player.SetLP(player.CurLP - lpCost)
+	}
+	h.consumeSkillUseItems(player, skillDef)
+	soulDmgRate := 1000
+	if skillDef != nil && skillDef.DemandSoul > 0 {
+		consumed := player.ConsumeSouls(0, skillDef.DemandSoul)
+		if consumed > 0 && h.dataStore != nil && h.dataStore.CombatStore != nil {
+			soulDmgRate = h.dataStore.CombatStore.GetSoulDamageRate(int(skillDef.DemandSoul), int(consumed))
+		}
+	}
 
 	castIndex := player.NextSkillCastIndex()
 
@@ -1247,17 +1731,27 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 	someoneFld.WriteUint16(castIndex)
 	player.CurrentMap.broadcastSkillAOI(someoneFld, player.MapObjectID, player.MapObjectID)
 
-	// Selección oficial AoE (sbe_BlastLocate 0x00584160): Area/2, cono SkillDegree, qsort por distancia, cap TargetNumber
+	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
+	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, true, 0, fldX, fldY, empDmg, empKeep, soulDmgRate, now) {
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// Selección oficial AoE: AreaSkill.shn + AreaBMP/ si existe, sino sbe_BlastLocate (Area/2, cono, qsort, TargetNumber)
 	px, py := player.GetPosition()
 	var hitTargets []skillDamageTarget
 	var deadHandles []uint16
 	if skillDef != nil && skillDef.IsPureBuff() {
-		res, _ := h.resolveSkillBlastOnEntity(player, player, skillDef, empDmg, empKeep)
+		res, _ := h.resolveSkillBlastOnEntityWithMult(player, player, skillDef, empDmg, empKeep, soulDmgRate)
 		hitTargets = append(hitTargets, res)
 	} else {
-		mobs := selectAoEMonsters(player.CurrentMap, px, py, int(fldX), int(fldY), skillDef)
+		mobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, int(fldX), int(fldY), player.Rotation, skillDef, 0)
+		if !usedArea {
+			mobs = selectAoEMonsters(player.CurrentMap, px, py, int(fldX), int(fldY), skillDef)
+		}
 		for _, mob := range mobs {
-			res, isDead := h.resolveSkillBlastOnEntity(player, mob, skillDef, empDmg, empKeep)
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, empDmg, empKeep, soulDmgRate)
 			hitTargets = append(hitTargets, res)
 			if isDead {
 				deadHandles = append(deadHandles, mob.Handle)
@@ -1304,9 +1798,9 @@ func (h *Handler) FinishPendingSkillCast(player *ZonePlayer, now time.Time) {
 		return
 	}
 	if pc.IsField {
-		h.finishFldSkillCast(player, pc.SkillID, pc.FldX, pc.FldY, pc.SkillDef, pc.HPCost, pc.SPCost, pc.EmpDmg, pc.EmpKeep, pc.EmpCool, now)
+		h.finishFldSkillCast(player, pc.SkillID, pc.FldX, pc.FldY, pc.SkillDef, pc.HPCost, pc.SPCost, pc.LPCost, pc.EmpDmg, pc.EmpKeep, pc.EmpCool, now)
 	} else {
-		h.finishObjSkillCast(player, pc.SkillID, pc.TargetObj, pc.SkillDef, pc.HPCost, pc.SPCost, pc.EmpDmg, pc.EmpKeep, pc.EmpCool, now)
+		h.finishObjSkillCast(player, pc.SkillID, pc.TargetObj, pc.SkillDef, pc.HPCost, pc.SPCost, pc.LPCost, pc.EmpDmg, pc.EmpKeep, pc.EmpCool, now)
 	}
 }
 
@@ -1470,6 +1964,10 @@ func (h *Handler) handleMoverSkillBashObjCastReq(client *network.Client, pkt *pr
 			sendSkillBashCastFail(client, 0x0FC6)
 			return
 		}
+		if !h.checkMoverUseSkill(player, skillDef) {
+			sendSkillBashCastFail(client, 0x0FC6)
+			return
+		}
 	}
 
 	// MoverSkillList::msl_CoolTimeCheck (0x00580C52) — sin consumo de SP del jugador
@@ -1587,6 +2085,10 @@ func (h *Handler) handleMoverSkillBashFldCastReq(client *network.Client, pkt *pr
 		}
 		skillDef = h.dataStore.SkillCatalog.Get(skillID)
 		if skillDef == nil {
+			sendSkillBashCastFail(client, 0x0FC6)
+			return
+		}
+		if !h.checkMoverUseSkill(player, skillDef) {
 			sendSkillBashCastFail(client, 0x0FC6)
 			return
 		}

@@ -75,9 +75,15 @@ type ActiveAbState struct {
 	ShieldBlockRate int
 	ReflectRate     int
 	HealRate      int
-	CastTimeModMs int
-	MinHPFloor    int
-	PolymorphID   uint16
+	CastTimeModMs   int
+	CastDelayMs     int
+	DelCastTime     bool
+	IgnoreCoolTime  bool
+	UseSPRate       int
+	UseSPDown       int
+	LPAmount        int
+	MinHPFloor      int
+	PolymorphID     uint16
 }
 
 // applySubAbStateActions traduce los 4 pares ActionIndex/ActionArg oficiales de SubAbstate.shn
@@ -255,8 +261,12 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.WCMod -= a.Arg
 		case SAA_WCDOWNRATE:
 			st.WCRate -= a.Arg
+		case SAA_USESPRATE:
+			st.UseSPRate += a.Arg
+		case SAA_USESPDOWN:
+			st.UseSPDown += a.Arg
 		case SAA_LPAMOUNT:
-			// Modificador de LP (implementado en Fase 29D/29F-1)
+			st.LPAmount += a.Arg
 		case SAA_MINHP:
 			if a.Arg > st.MinHPFloor {
 				st.MinHPFloor = a.Arg
@@ -336,7 +346,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	}
 	var str, strR, con, conR, dex, dexR, intel, intelR, men, menR int
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, mh, mhR, mb, mbR, maxHP, maxHPR, maxSP, maxSPR int
-	var critR, dmgR, dmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, castMod, minHP int
+	var critR, dmgR, dmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, castMod, castDelay, useSPR, useSPDown, lpAmt, minHP int
+	var delCast, ignoreCD bool
 	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur int
 	var polyID uint16
 	for _, st := range p.ActiveStates {
@@ -383,6 +394,16 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		reflR += st.ReflectRate
 		healR += st.HealRate
 		castMod += st.CastTimeModMs
+		castDelay += st.CastDelayMs
+		useSPR += st.UseSPRate
+		useSPDown += st.UseSPDown
+		lpAmt += st.LPAmount
+		if st.DelCastTime {
+			delCast = true
+		}
+		if st.IgnoreCoolTime {
+			ignoreCD = true
+		}
 		spdR += st.SpeedRate - st.SpeedDownRate
 		atkSpdR += st.AtkSpeedRate
 		expR += st.ExpRate
@@ -422,6 +443,12 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbReflectRate = reflR
 	p.AbHealRate = healR
 	p.AbCastTimeMod = castMod
+	p.AbCastDelayMs = castDelay
+	p.AbDelCastTime = delCast
+	p.AbIgnoreCoolTime = ignoreCD
+	p.AbUseSPRate = useSPR
+	p.AbUseSPDown = useSPDown
+	p.AbLPAmount = lpAmt
 	p.AbMinHPFloor = minHP
 	oldWalk := p.GetMoveSpeed(true)
 	oldRun := p.GetMoveSpeed(false)

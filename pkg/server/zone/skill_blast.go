@@ -151,10 +151,98 @@ func selectAoEMonsters(zMap *ZoneMap, casterX, casterY, centerX, centerY int, sk
 	return out
 }
 
+// calcOfficialSkillAggro calcula el aggro oficial de ActiveSkillInfoServer.shn:
+// aggro = (dmg * AggroPerDmg) / 1000 + AbsoluteAggro.
+func calcOfficialSkillAggro(skill *SkillDef, dmg int) int {
+	if skill == nil {
+		if dmg > 0 {
+			return dmg
+		}
+		return 10
+	}
+	aggro := (dmg*skill.AggroPerDmg)/1000 + skill.AbsoluteAggro
+	if skill.AggroPerDmg == 0 && skill.AbsoluteAggro == 0 && dmg > 0 {
+		aggro = dmg
+	}
+	if aggro < 1 && (dmg > 0 || skill.AbsoluteAggro > 0) {
+		aggro = 1
+	}
+	return aggro
+}
+
+// applyOfficialSkillAggro aplica el aggro oficial de ActiveSkillInfoServer.shn (AggroPerDmg, AbsoluteAggro)
+// y los especiales SS_WHOLEAGGRORATE (24), SS_WHOLEAGGRORANGE (28) y SS_TOPAGGRONO (62).
+// alreadyAddedDmg indica cuánto aggro ya registró RecordDamage(dmg) para evitar doble conteo.
+func applyOfficialSkillAggro(zMap *ZoneMap, caster *ZonePlayer, mob *ZoneMonster, skill *SkillDef, dmg int, alreadyAddedDmg int) {
+	if caster == nil || mob == nil {
+		return
+	}
+	if skill != nil && skill.HasSpecial(SS_TOPAGGRONO) {
+		// SS_TOPAGGRONO (62): no genera amenaza adicional si el caster ya lidera el aggro del mob
+		mob.mu.RLock()
+		isTop := mob.TargetHandle == caster.MapObjectID
+		mob.mu.RUnlock()
+		if isTop {
+			return
+		}
+	}
+	officialAggro := calcOfficialSkillAggro(skill, dmg)
+	delta := officialAggro - alreadyAddedDmg
+	if delta > 0 {
+		mob.AddAggro(caster.MapObjectID, delta)
+	}
+
+	// SS_WHOLEAGGRORATE (24) / SS_WHOLEAGGRORANGE (28): multiplica aggro en todos los mobs cercanos
+	if skill != nil && zMap != nil && skill.HasSpecial(SS_WHOLEAGGRORATE) {
+		rate := skill.SpecialVal(SS_WHOLEAGGRORATE)
+		aggroRange := skill.SpecialVal(SS_WHOLEAGGRORANGE)
+		if aggroRange <= 0 && skill.Area > 0 {
+			aggroRange = skill.Area / 2
+		}
+		if aggroRange <= 0 {
+			aggroRange = 300
+		}
+		rangeSq := int64(aggroRange) * int64(aggroRange)
+		cx, cy := caster.GetPosition()
+		for _, other := range zMap.GetAllMonsters() {
+			if other == nil {
+				continue
+			}
+			other.mu.RLock()
+			dead := other.IsDead || other.CurHP <= 0
+			cur := other.Aggro[caster.MapObjectID]
+			other.mu.RUnlock()
+			if dead {
+				continue
+			}
+			mx, my := other.GetPosition()
+			dx := int64(mx - cx)
+			dy := int64(my - cy)
+			if dx*dx+dy*dy > rangeSq {
+				continue
+			}
+			base := cur
+			if base < officialAggro {
+				base = officialAggro
+			}
+			extra := (base * rate) / 1000
+			if extra > 0 {
+				other.AddAggro(caster.MapObjectID, extra)
+			}
+		}
+	}
+}
+
 // resolveSkillBlastOnEntity resuelve un impacto individual de smo_SkillBlast (0x00581160):
 // soporta curación (isHeal=1), daño físico/mágico (RulesOfEngagement), AbState 0x16D (1-dmg),
 // absorción 0xC9/0xCA y aplicación de hasta 4 AbStates (StaNameA..D) con empower de duración.
 func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntity, skill *SkillDef, empDmg, empKeep uint8) (skillDamageTarget, bool) {
+	return h.resolveSkillBlastOnEntityWithMult(caster, target, skill, empDmg, empKeep, 1000)
+}
+
+// resolveSkillBlastOnEntityWithMult extiende resolveSkillBlastOnEntity con DmgMultiplier en permille
+// (para DamageBySoul.json, MultiHitType.DmgRate y ActiveSkillGroup.shn).
+func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target GridEntity, skill *SkillDef, empDmg, empKeep uint8, dmgMult int) (skillDamageTarget, bool) {
 	if caster == nil || target == nil {
 		return skillDamageTarget{}, false
 	}
@@ -220,7 +308,7 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		case *ZoneMonster:
 			appliedAb := h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
 			if caster != nil && caster.CurrentMap != nil {
-				te.AddAggro(caster.MapObjectID, 10)
+				applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, 0, 0)
 				caster.CurrentMap.stopMonsterMovement(te)
 				cx, cy := caster.GetPosition()
 				caster.CurrentMap.faceMonsterToward(te, int32(cx), int32(cy), true)
@@ -256,13 +344,20 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		ds = h.dataStore
 	}
 
+	if dmgMult <= 0 {
+		dmgMult = 1000
+	}
+	if grpBonus := GetSkillGroupBonus(caster, skill, SEIT_DAMAGE_RATE_INCREASE, ds); grpBonus != 0 {
+		dmgMult += grpBonus
+	}
+
 	res := ROEEvaluate(ruleKind, ROEArg{
 		Attacker:      caster,
 		Defender:      target,
 		Skill:         skill,
 		EmpDmg:        empDmg,
 		SkillRate:     1000,
-		DmgMultiplier: 1000,
+		DmgMultiplier: dmgMult,
 		AngleDeg:      -1,
 		ForceHit:      staticDmg > 0 || forceCrit,
 		ForceCrit:     forceCrit,
@@ -337,11 +432,15 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 	case *ZoneMonster:
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
 		if !isDead {
+			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
 			appliedAb = h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
 			h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
 			if skill != nil && skill.Area > 0 {
 				h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
 			}
+		}
+		if skill != nil && skill.AddSoul > 0 {
+			caster.GrantSouls(te.Handle, skill.AddSoul)
 		}
 		h.TriggerPassiveSetAbstate(caster, PS_SKILLSPUSEDOWN, caster, true, nil)
 		return skillDamageTarget{
@@ -386,6 +485,9 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 				if skill != nil && skill.Area > 0 {
 					h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
 				}
+			}
+			if skill != nil && skill.AddSoul > 0 {
+				caster.GrantSouls(te.MapObjectID, skill.AddSoul)
 			}
 			h.TriggerPassiveSetAbstate(caster, PS_SKILLSPUSEDOWN, caster, true, nil)
 		}

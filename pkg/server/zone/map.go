@@ -351,6 +351,7 @@ type ZoneMap struct {
 	ShortName          string
 	Width              int
 	Height             int
+	IsInside           bool
 	nextObjID          uint16
 	nextDropHandle     uint16
 	nextMoverHandle    uint16
