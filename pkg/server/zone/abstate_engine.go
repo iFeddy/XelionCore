@@ -7,97 +7,6 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
-// Constantes oficiales de enum SubAbstateAction (0..120) extraídas directamente de re/pdo/Zone.pdb (TPI LF_ENUMERATE).
-const (
-	SAA_NONE                = 0
-	SAA_STRRATE             = 1
-	SAA_STRPLUS             = 2
-	SAA_WCPLUS              = 3
-	SAA_WCRATE              = 4
-	SAA_ACPLUS              = 5
-	SAA_ACRATE              = 6
-	SAA_DEXPLUS             = 7
-	SAA_TBPLUS              = 8
-	SAA_TBRATE              = 9
-	SAA_THPLUS              = 10
-	SAA_THRATE              = 11
-	SAA_INTPLUS             = 12
-	SAA_MAPLUS              = 13
-	SAA_MENTALPLUS          = 14
-	SAA_MRPLUS              = 15
-	SAA_MRRATE              = 16
-	SAA_SHIELDAMOUNT        = 17
-	SAA_SHIELDACRATE        = 18
-	SAA_NOMOVE              = 19
-	SAA_SPEEDRATE           = 20
-	SAA_ATTACKSPEEDRATE     = 21
-	SAA_MAXHPRATE           = 22
-	SAA_MAXSPRATE           = 23
-	SAA_DEADHPSPRECOVRATE   = 24
-	SAA_NOATTACK            = 25
-	SAA_TICK                = 26
-	SAA_DOTDAMAGE           = 27
-	SAA_CONHEAL             = 28
-	SAA_CASTINGTIMEPLUS     = 29
-	SAA_HEALAMOUNT          = 30
-	SAA_POISONRESISTRATE    = 31
-	SAA_DISEASERESISTRATE   = 32
-	SAA_CURSERESISTRATE     = 33
-	SAA_CRITICALRATE        = 34
-	SAA_MAXHPPLUS           = 35
-	SAA_MAXSPPLUS           = 36
-	SAA_INTRATE             = 37
-	SAA_FEAR                = 38
-	SAA_ALLSTATEPLUS        = 39
-	SAA_REVIVEHEALRATE      = 40
-	SAA_COUNT               = 41
-	SAA_SILIENCE            = 42
-	SAA_DEADLYBLESSING      = 43
-	SAA_DAMAGERATE          = 44
-	SAA_MARATE              = 46
-	SAA_HEALRATE            = 47
-	SAA_KNOCKBACK           = 49
-	SAA_TOTALDAMAGERATE     = 50
-	SAA_POLYMORPH           = 59
-	SAA_REFLECTDAMAGE       = 61
-	SAA_HIDEENEMY           = 65
-	SAA_EVASIONAMOUNT       = 71
-	SAA_USESPRATE           = 72
-	SAA_ACMINUS             = 73
-	SAA_ACDOWNRATE          = 74
-	SAA_ATKSPEEDDOWNRATE    = 78
-	SAA_CRITICALDOWNRATE    = 80
-	SAA_DEXMINUS            = 81
-	SAA_HEALAMOUNTMINUS     = 82
-	SAA_MAMINUS             = 83
-	SAA_MADOWNRATE          = 84
-	SAA_MAXHPDOWNRATE       = 85
-	SAA_MRMINUS             = 86
-	SAA_MRDOWNRATE          = 87
-	SAA_SPEEDDOWNRATE       = 88
-	SAA_STRMINUS            = 89
-	SAA_TBMINUS             = 90
-	SAA_TBDOWNRATE          = 91
-	SAA_THMINUS             = 92
-	SAA_THDOWNRATE          = 93
-	SAA_WCMINUS             = 94
-	SAA_WCDOWNRATE          = 95
-	SAA_CORRUPTIONDEBUFF    = 98
-	SAA_MENDOWNRATE         = 99
-	SAA_USESPDOWN           = 100
-	SAA_CRIUPRATE           = 101
-	SAA_MRSHIELDRATE        = 102
-	SAA_ACSHIELDRATE        = 103
-	SAA_EXPRATE             = 107
-	SAA_SHIELDRATE          = 112
-	SAA_MAGICSAFEGUARD      = 113
-	SAA_MINHP               = 114
-	SAA_DMGDOWNRATE         = 115
-	SAA_LIGHTARMOR          = 116
-	SAA_ALLSTATPLUS         = 119
-	SAA_IGNOREHITS          = 122 // Nuevo en 9.7.7 (SubStaSpellProtect): ignora N golpes entrantes
-)
-
 // ActiveAbState modela una instancia de estado anormal activo con sus atributos oficiales de combate.
 type ActiveAbState struct {
 	ID            uint16
@@ -121,11 +30,22 @@ type ActiveAbState struct {
 	SpeedDownRate int
 	AtkSpeedRate  int
 	ExpRate       int
+	DropRate      int
 	ResistPoison  int
 	ResistDisease int
 	ResistCurse   int
 	AtkMod        int
 	DefMod        int
+	StrMod        int
+	StrRate       int
+	ConMod        int
+	ConRate       int
+	DexMod        int
+	DexRate       int
+	IntMod        int
+	IntRate       int
+	MenMod        int
+	MenRate       int
 	WCMod         int
 	WCRate        int
 	ACMod         int
@@ -157,7 +77,7 @@ type ActiveAbState struct {
 }
 
 // applySubAbStateActions traduce los 4 pares ActionIndex/ActionArg oficiales de SubAbstate.shn
-// usando el enum oficial SubAbstateAction (SAA_*, 0..120) extraído de re/pdo/Zone.pdb.
+// usando el enum oficial SubAbstateAction (SAA_*, 0..122) extraído de re/pdo/Zone.pdb (skill_enums.go).
 func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targetMaxHP int) {
 	if st == nil {
 		return
@@ -169,9 +89,9 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_NONE:
 			continue
 		case SAA_STRRATE:
-			st.WCRate += a.Arg
+			st.StrRate += a.Arg
 		case SAA_STRPLUS:
-			st.WCMod += a.Arg
+			st.StrMod += a.Arg
 		case SAA_WCPLUS:
 			st.WCMod += a.Arg
 		case SAA_WCRATE:
@@ -181,8 +101,7 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_ACRATE, SAA_SHIELDACRATE, SAA_ACSHIELDRATE:
 			st.ACRate += a.Arg
 		case SAA_DEXPLUS:
-			st.TBMod += a.Arg
-			st.THMod += a.Arg
+			st.DexMod += a.Arg
 		case SAA_TBPLUS, SAA_EVASIONAMOUNT:
 			st.TBMod += a.Arg
 		case SAA_TBRATE:
@@ -192,16 +111,16 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_THRATE:
 			st.THRate += a.Arg
 		case SAA_INTPLUS:
-			st.MAMod += a.Arg
+			st.IntMod += a.Arg
 		case SAA_MAPLUS:
 			st.MAMod += a.Arg
 		case SAA_MENTALPLUS:
-			st.MRMod += a.Arg
+			st.MenMod += a.Arg
 		case SAA_MRPLUS:
 			st.MRMod += a.Arg
 		case SAA_MRRATE, SAA_MRSHIELDRATE:
 			st.MRRate += a.Arg
-		case SAA_SHIELDAMOUNT, SAA_MAGICSAFEGUARD:
+		case SAA_SHIELDAMOUNT:
 			st.ShieldHP += a.Arg
 		case SAA_IGNOREHITS:
 			if a.Arg > 0 {
@@ -216,8 +135,10 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			hasNoMove = true
 		case SAA_SPEEDRATE:
 			st.SpeedRate += a.Arg
-		case SAA_ATTACKSPEEDRATE, SAA_ATKSPEEDDOWNRATE:
+		case SAA_ATTACKSPEEDRATE:
 			st.AtkSpeedRate += a.Arg
+		case SAA_ATKSPEEDDOWNRATE:
+			st.AtkSpeedRate -= a.Arg
 		case SAA_SPEEDDOWNRATE:
 			st.SpeedDownRate += a.Arg
 		case SAA_POISONRESISTRATE:
@@ -226,18 +147,19 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.ResistDisease += a.Arg
 		case SAA_CURSERESISTRATE:
 			st.ResistCurse += a.Arg
-		case SAA_KNOCKBACK:
+		case SAA_AWAY:
 			st.IsStun = true
 			st.IsRoot = true
-		case SAA_POLYMORPH:
+		case SAA_METAABILITY, SAA_METASKIN:
 			if a.Arg > 0 {
 				st.PolymorphID = uint16(a.Arg)
 			}
-		case SAA_CORRUPTIONDEBUFF:
-			st.ACRate -= a.Arg
-			st.MRRate -= a.Arg
+		case SAA_DOTMARATE:
+			// Escalado mágico de DoT (implementado en Fase 29F-1)
 		case SAA_EXPRATE:
 			st.ExpRate += a.Arg
+		case SAA_DROPRATE:
+			st.DropRate += a.Arg
 		case SAA_MAXHPRATE:
 			st.MaxHPRate += a.Arg
 		case SAA_MAXSPRATE:
@@ -272,16 +194,15 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_MAXSPPLUS:
 			st.MaxSPMod += a.Arg
 		case SAA_INTRATE:
-			st.MARate += a.Arg
+			st.IntRate += a.Arg
 		case SAA_FEAR:
 			st.IsStun = true
 		case SAA_ALLSTATEPLUS, SAA_ALLSTATPLUS:
-			st.WCMod += a.Arg
-			st.ACMod += a.Arg
-			st.MAMod += a.Arg
-			st.MRMod += a.Arg
-			st.THMod += a.Arg
-			st.TBMod += a.Arg
+			st.StrMod += a.Arg
+			st.ConMod += a.Arg
+			st.DexMod += a.Arg
+			st.IntMod += a.Arg
+			st.MenMod += a.Arg
 		case SAA_SILIENCE:
 			st.IsSilence = true
 		case SAA_DAMAGERATE, SAA_TOTALDAMAGERATE:
@@ -301,8 +222,7 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_CRITICALDOWNRATE:
 			st.CritRate -= a.Arg
 		case SAA_DEXMINUS:
-			st.TBMod -= a.Arg
-			st.THMod -= a.Arg
+			st.DexMod -= a.Arg
 		case SAA_MAMINUS:
 			st.MAMod -= a.Arg
 		case SAA_MADOWNRATE:
@@ -311,10 +231,12 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.MaxHPRate -= a.Arg
 		case SAA_MRMINUS:
 			st.MRMod -= a.Arg
-		case SAA_MRDOWNRATE, SAA_MENDOWNRATE:
+		case SAA_MRDOWNRATE:
 			st.MRRate -= a.Arg
+		case SAA_MENDOWNRATE:
+			st.MenRate -= a.Arg
 		case SAA_STRMINUS:
-			st.WCMod -= a.Arg
+			st.StrMod -= a.Arg
 		case SAA_TBMINUS:
 			st.TBMod -= a.Arg
 		case SAA_TBDOWNRATE:
@@ -327,12 +249,16 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.WCMod -= a.Arg
 		case SAA_WCDOWNRATE:
 			st.WCRate -= a.Arg
+		case SAA_LPAMOUNT:
+			// Modificador de LP (implementado en Fase 29D/29F-1)
 		case SAA_MINHP:
 			if a.Arg > st.MinHPFloor {
 				st.MinHPFloor = a.Arg
 			}
-		case SAA_DMGDOWNRATE, SAA_LIGHTARMOR:
+		case SAA_DMGDOWNRATE:
 			st.DmgDownRate += a.Arg
+		case SAA_SPEEDRESISTRATE:
+			// Resistencia a reducción de velocidad (implementado en Fase 29E)
 		}
 	}
 	if hasNoMove && hasNoAttack {
@@ -402,14 +328,25 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	if p == nil {
 		return
 	}
+	var str, strR, con, conR, dex, dexR, intel, intelR, men, menR int
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, mh, mhR, mb, mbR, maxHP, maxHPR, maxSP, maxSPR int
 	var critR, dmgR, dmgDownR, reflR, healR, castMod, minHP int
-	var spdR, atkSpdR, expR, resPsn, resDss, resCur int
+	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur int
 	var polyID uint16
 	for _, st := range p.ActiveStates {
 		if st == nil {
 			continue
 		}
+		str += st.StrMod
+		strR += st.StrRate
+		con += st.ConMod
+		conR += st.ConRate
+		dex += st.DexMod
+		dexR += st.DexRate
+		intel += st.IntMod
+		intelR += st.IntRate
+		men += st.MenMod
+		menR += st.MenRate
 		wc += st.WCMod
 		wcR += st.WCRate
 		ac += st.ACMod
@@ -439,6 +376,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		spdR += st.SpeedRate - st.SpeedDownRate
 		atkSpdR += st.AtkSpeedRate
 		expR += st.ExpRate
+		dropR += st.DropRate
 		resPsn += st.ResistPoison
 		resDss += st.ResistDisease
 		resCur += st.ResistCurse
@@ -449,6 +387,11 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 			minHP = st.MinHPFloor
 		}
 	}
+	p.AbStr, p.AbStrRate = str, strR
+	p.AbCon, p.AbConRate = con, conR
+	p.AbDex, p.AbDexRate = dex, dexR
+	p.AbInt, p.AbIntRate = intel, intelR
+	p.AbMen, p.AbMenRate = men, menR
 	p.AbWC, p.AbWCRate = wc, wcR
 	p.AbAC, p.AbACRate = ac, acR
 	p.AbMA, p.AbMARate = ma, maR
@@ -471,6 +414,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbSpeedRate = spdR
 	p.AbAtkSpeedRate = atkSpdR
 	p.AbExpRate = expR
+	p.AbDropRate = dropR
 	p.AbResistPoison = resPsn
 	p.AbResistDisease = resDss
 	p.AbResistCurse = resCur
@@ -711,13 +655,13 @@ func (p *ZonePlayer) CanMove() bool {
 	return true
 }
 
-// CanAttack verifica si el jugador puede ejecutar golpes físicos (falso si está aturdido).
+// CanAttack verifica si el jugador puede ejecutar golpes físicos (falso si está aturdido o bajo SAA_NOATTACK).
 func (p *ZonePlayer) CanAttack() bool {
 	if p.State == 3 {
 		return false
 	}
 	for _, st := range p.ActiveStates {
-		if st.IsStun {
+		if st.IsStun || st.IsNoAttack {
 			return false
 		}
 	}

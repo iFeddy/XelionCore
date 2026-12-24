@@ -308,7 +308,10 @@ func TestRuntime6_MagicFieldGroundTicks(t *testing.T) {
 					TargetNumber: 10,
 					MinMA:        40,
 					MaxMA:        50,
-					Specials:     [5]SkillSpecialEntry{{Index: 13, Value: 3000}},
+					Specials: [5]SkillSpecialEntry{
+						{Index: SS_MAGICFIELD_TICK, Value: 1000},
+						{Index: SS_MAGICFIELD_KEEP, Value: 3000},
+					},
 				},
 			},
 		},
@@ -446,28 +449,28 @@ func TestRuntime8_Imported977AbStateActions(t *testing.T) {
 		t.Errorf("Sin escudo, el 4to golpe debería pasar completo (got %d)", rem)
 	}
 
-	// 2. ActionIndex=113 (MagicSafeGuard), 116 (LightArmor), 20 (Speed), 78 (AtkSpeed), 31 (PoisonResist), 59 (Polymorph), 107 (ExpRate), 49 (Knockback)
+	// 2. ActionIndex oficiales Zone.pdb: 17 (ShieldAmount), 115 (DmgDownRate), 20 (SpeedRate), 107 (ExpRate), 78 (AtkSpeedDownRate), 31 (PoisonResist), 59 (MetaSkin), 49 (Away)
 	combo := &ActiveAbState{ID: 642, Name: "StaCombo977", IsBuff: true, ExpiresAt: time.Now().Add(time.Minute)}
 	applySubAbStateActions(combo, [4]SubAbStateAction{
-		{Index: SAA_MAGICSAFEGUARD, Arg: 2000},
-		{Index: SAA_LIGHTARMOR, Arg: 500},
+		{Index: SAA_SHIELDAMOUNT, Arg: 2000},
+		{Index: SAA_DMGDOWNRATE, Arg: 500},
 		{Index: SAA_SPEEDRATE, Arg: 300},
 		{Index: SAA_EXPRATE, Arg: 100},
 	}, 1000)
 	applySubAbStateActions(combo, [4]SubAbStateAction{
 		{Index: SAA_ATKSPEEDDOWNRATE, Arg: 200},
 		{Index: SAA_POISONRESISTRATE, Arg: 200},
-		{Index: SAA_POLYMORPH, Arg: 9326},
-		{Index: SAA_KNOCKBACK, Arg: 200},
+		{Index: SAA_METASKIN, Arg: 9326},
+		{Index: SAA_AWAY, Arg: 200},
 	}, 1000)
 	player.AddAbState(combo)
 	player.RecalculateAbStateStats()
 
 	if combo.ShieldHP != 2000 || player.AbDmgDownRate != 500 || player.AbSpeedRate != 300 || player.AbExpRate != 100 {
-		t.Errorf("Efectos 113/116/20/107 incorrectos: shield=%d dmgDown=%d spd=%d exp=%d",
+		t.Errorf("Efectos 17/115/20/107 incorrectos: shield=%d dmgDown=%d spd=%d exp=%d",
 			combo.ShieldHP, player.AbDmgDownRate, player.AbSpeedRate, player.AbExpRate)
 	}
-	if player.AbAtkSpeedRate != 200 || player.AbResistPoison != 200 || player.AbPolymorphID != 9326 || !combo.IsStun || !combo.IsRoot {
+	if player.AbAtkSpeedRate != -200 || player.AbResistPoison != 200 || player.AbPolymorphID != 9326 || !combo.IsStun || !combo.IsRoot {
 		t.Errorf("Efectos 78/31/59/49 incorrectos: atkSpd=%d psn=%d poly=%d stun=%v root=%v",
 			player.AbAtkSpeedRate, player.AbResistPoison, player.AbPolymorphID, combo.IsStun, combo.IsRoot)
 	}

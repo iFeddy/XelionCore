@@ -26,7 +26,16 @@ type SkillDef struct {
 	ID               uint16
 	InxName          string
 	Name             string
+	Grade            int
+	Step             int
+	MaxStep          int
 	DemandType       uint32
+	DemandSk         string
+	UseItem          uint16
+	ItemNumber       int
+	ItemOption       int
+	DemandItem1      uint16
+	DemandItem2      uint16
 	SP               int
 	SPRate           int
 	HP               int
@@ -57,6 +66,8 @@ type SkillDef struct {
 	MaxMA     int
 	MaxMARate int
 
+	AC           int
+	MR           int
 	Area         int
 	TargetNumber int
 	UseClass     uint32
@@ -65,29 +76,42 @@ type SkillDef struct {
 
 	AbStates [4]SkillAbStateEntry
 
-	// Tablas de empoderamiento (ActiveSkill.shn nT0..nT3, 5 niveles: índice 0..4 => empower 1..5)
+	// Tablas de empoderamiento (ActiveSkill.shn nIMPT y nT0..nT3)
+	// nIMPT: 4 columnas consecutivas de peso/importancia de empoderamiento
 	// Track 0 (nT0): Damage / Heal bonus (Zone.exe +0x1BB)
 	// Track 1 (nT1): SP reduction (Zone.exe +0x1CF)
 	// Track 2 (nT2): AbState duration bonus in ms (Zone.exe +0x1E3)
 	// Track 3 (nT3): Cooldown reduction in ms (Zone.exe +0x1F7)
+	NIMPT           [4]int
 	EmpowerDamage   [5]int
 	EmpowerSP       [5]int
 	EmpowerKeepTime [5]int
 	EmpowerCoolTime [5]int
 
-	EffectType   uint32
-	Specials     [5]SkillSpecialEntry
-	CannotInside bool
-	DemandSoul   uint8
-	HitID        uint16
+	EffectType       uint32
+	Specials         [5]SkillSpecialEntry
+	SkillClassifiers [3]string
+	CannotInside     bool
+	DemandSoul       uint8
+	HitID            uint16
 
 	// Campos de ActiveSkillInfoServer.shn
+	UsualAttack   bool
 	PyHitRate     int
 	MaHitRate     int
+	PsySucRate    int
+	MagSucRate    int
+	StaLevel      uint8
+	DmgIncRate    int
+	DmgIncValue   uint16
 	SkillHitType  uint32
 	ItemUseSkill  bool
 	AggroPerDmg   int
 	AbsoluteAggro int
+	AttackStart   uint8
+	AttackEnd     uint8
+	SwingTime     uint16
+	HitTime       uint16
 	AddSoul       uint8
 }
 
@@ -144,25 +168,33 @@ func (s *SkillDef) EmpowerCoolTimeReduction(level uint8) int {
 }
 
 // HealAmount retorna el valor base de curación de HP si la skill tiene efecto de curación.
-// En ActiveSkill.shn, SpecialIndex == 1 corresponde a HP Heal (SpecialValue = cantidad base).
+// En ActiveSkill.shn, SS_HEALAMOUNT (1) corresponde a HP Heal (SpecialValue = cantidad base).
 func (s *SkillDef) HealAmount() int {
 	if s == nil {
 		return 0
 	}
 	for _, sp := range s.Specials {
-		if sp.Index == 1 && sp.Value > 0 {
+		if sp.Index == SS_HEALAMOUNT && sp.Value > 0 {
 			return sp.Value
 		}
 	}
 	return 0
 }
 
-// IsReviveSkill indica si la skill apunta a jugadores muertos (SkillTargetState == 1, ej. Revival01 ID 1620).
+// IsReviveSkill indica si la skill apunta a jugadores muertos (SkillTargetState == 1 o EffectType == SE_REVIVAL / SS_REVIVAL).
 func (s *SkillDef) IsReviveSkill() bool {
 	if s == nil {
 		return false
 	}
-	return s.SkillTargetState == 1
+	if s.SkillTargetState == 1 || s.EffectType == SE_REVIVAL {
+		return true
+	}
+	for _, sp := range s.Specials {
+		if sp.Index == SS_REVIVAL {
+			return true
+		}
+	}
+	return false
 }
 
 // IsTeleportSkill indica si la skill desplaza/teletransporta al lanzador hacia el objetivo o coordenada.
@@ -170,9 +202,12 @@ func (s *SkillDef) IsTeleportSkill() bool {
 	if s == nil {
 		return false
 	}
+	if s.EffectType == SE_TELEPORT {
+		return true
+	}
 	for _, sp := range s.Specials {
-		// En Fiesta SHN: índices de teleport/blink/charge (ej. 12 = MoveToTarget / Teleport)
-		if sp.Index == 12 {
+		switch sp.Index {
+		case SS_TELEPORT, SS_WARPING, SS_DASH, SS_DASH2, SS_JUMP, SS_MOVE_CHR:
 			return true
 		}
 	}
@@ -193,38 +228,59 @@ func (s *SkillDef) HasAnyAbState() bool {
 }
 
 // MagicFieldDurationMs retorna la duración en ms si la skill crea una zona persistente en el suelo
-// (ActiveSkill.shn: SpecialIndex == 13 con duración en Value, o EffectType == 1 como Inferno01/FrostNova01).
+// (ActiveSkill.shn: SS_MAGICFIELD_KEEP == 14).
 func (s *SkillDef) MagicFieldDurationMs() int {
 	if s == nil {
 		return 0
 	}
 	for _, sp := range s.Specials {
-		if sp.Index == 13 && sp.Value > 0 {
+		if sp.Index == SS_MAGICFIELD_KEEP && sp.Value > 0 {
 			return sp.Value
 		}
-	}
-	if s.EffectType == 1 {
-		return 3000
 	}
 	return 0
 }
 
-// CureDispelSpec retorna si la skill cura debuffs en aliados (SpecialIndex 2 o 9, EffectType 8)
-// o disipa buffs en enemigos (SpecialIndex 8 o 26), junto con el máximo de estados a remover (0 = todos).
+// MagicFieldTickMs retorna el intervalo de tick en ms de una MagicField
+// (ActiveSkill.shn: SS_MAGICFIELD_TICK == 13).
+func (s *SkillDef) MagicFieldTickMs() int {
+	if s == nil {
+		return 0
+	}
+	for _, sp := range s.Specials {
+		if sp.Index == SS_MAGICFIELD_TICK && sp.Value > 0 {
+			return sp.Value
+		}
+	}
+	return 0
+}
+
+// CureDispelSpec retorna si la skill cura debuffs en aliados (SS_CURE, SS_DISPELDEBUFF/CURSE/POISON/DISEASE/DEEPER,
+// SS_BOMBDISPELALL, SE_CURE) o disipa buffs en enemigos (SS_DISPEL, SS_DISPELALL, SS_DISPELONE, SS_DISPELRANDOM,
+// SS_DISPELBUFF, SS_DISPELABSTATE, SE_DISPEL), junto con el máximo de estados a remover (0 = todos).
 func (s *SkillDef) CureDispelSpec() (isCure bool, isDispelEnemy bool, maxRemove int) {
 	if s == nil {
 		return false, false, 0
 	}
 	for _, sp := range s.Specials {
 		switch sp.Index {
-		case 2, 9:
+		case SS_CURE, SS_DISPELDEBUFF, SS_DISPELCURSE, SS_DISPELPOISON, SS_DISPELDISEASE, SS_DISPELDEEPER, SS_BOMBDISPELALL:
 			return true, false, sp.Value
-		case 8, 26:
+		case SS_DISPEL, SS_DISPELALL, SS_DISPELRANDOM, SS_DISPELBUFF, SS_DISPELABSTATE:
 			return false, true, sp.Value
+		case SS_DISPELONE:
+			maxR := sp.Value
+			if maxR == 0 {
+				maxR = 1
+			}
+			return false, true, maxR
 		}
 	}
-	if s.EffectType == 8 {
+	if s.EffectType == SE_CURE {
 		return true, false, 1
+	}
+	if s.EffectType == SE_DISPEL {
+		return false, true, 1
 	}
 	return false, false, 0
 }
@@ -246,15 +302,21 @@ func (s *SkillDef) IsPureBuff() bool {
 // En Fiesta Online, el índice oficial de protocolo (enum ABSTATEINDEX en 0x2426/0x2428/0x2429 y bitfield 99B)
 // es la columna AbStataIndex (0..791), NO la columna ID (que llega a 8880+).
 type AbStateDef struct {
-	ID          uint16 // Abstate.shn AbStataIndex (0..791, enum ABSTATEINDEX oficial)
-	RawID       uint16 // Abstate.shn ID (identificador interno de fila SHN)
-	InxName     string
-	SubAbState  string
-	PartyStates [5]string
-	PartyRange  int
-	DispelIndex    int // 1 = buff removible, 2 = debuff
-	SubDispelIndex int // Abstate.shn +0xF8 SubDispelIndex (1..12, usado por ShineMob::so_AbnormalState_Resist)
-	SaveType       int // Abstate.shn AbStateSaveType (clave de AbStateSaveTypeInfo.shn: 0..3)
+	ID                 uint16 // Abstate.shn AbStataIndex (0..791, enum ABSTATEINDEX oficial)
+	RawID              uint16 // Abstate.shn ID (identificador interno de fila SHN)
+	InxName            string
+	KeepTimeRatio      int
+	KeepTimePower      uint8
+	StateGrade         uint8
+	SubAbState         string
+	PartyStates        [5]string
+	PartyRange         int
+	PartyEnchantNumber int
+	DispelIndex        int // DispelAttr (0..11)
+	SubDispelIndex     int // SubDispelAttr (0..13, usado por ShineMob::so_AbnormalState_Resist)
+	SaveType           int // Abstate.shn AbStateSaveType (clave de AbStateSaveTypeInfo.shn: 0..3)
+	MainStateInx       string
+	Duplicate          uint8
 }
 
 // AbStateSaveTypeRule representa una fila oficial de AbStateSaveTypeInfo.shn.
@@ -273,30 +335,127 @@ type SubAbStateAction struct {
 
 // SubAbStateDef representa una fila de SubAbstate.shn indexada por (InxName, Strength).
 type SubAbStateDef struct {
+	ID         uint16
 	InxName    string
 	Strength   int
+	Type       uint32
+	SubType    uint8
 	KeepTimeMs int
 	Actions    [4]SubAbStateAction
 }
 
 // PassiveSkillDef representa una habilidad pasiva oficial cargada desde PassiveSkill.shn + PassiveSkillView.shn + ItemInfo.shn.
 type PassiveSkillDef struct {
-	ID              uint16 // ID base de PassiveSkill.shn (0..842, enviado al cliente en 0x103E / 0x4804 / 0x4827)
-	DBID            uint16 // ID almacenado en tSkill.nSkillNo = PassiveSkillIDOffset + ID (>= 30000)
-	InxName         string
-	Name            string
-	UseClass        uint32
-	DemandLv        int
-	HasScroll       bool
-	MstRt           [12]int // Permille de maestría por tipo de arma (1..11)
-	MstPl           [12]int // Bono plano de ataque por tipo de arma (1..11)
-	TB              int
-	MaxSP           int
-	WCRateUp        int
-	MARateUp        int
-	HealUpRate      int
-	DMGMinusRate    int
-	CastingTimeRate int // Permille (1000 = 100%)
+	ID                  uint16 // ID base de PassiveSkill.shn (0..842, enviado al cliente en 0x103E / 0x4804 / 0x4827)
+	DBID                uint16 // ID almacenado en tSkill.nSkillNo = PassiveSkillIDOffset + ID (>= 30000)
+	InxName             string
+	Name                string
+	WeaponMastery       int
+	DemandSk            string
+	UseClass            uint32
+	DemandLv            int
+	HasScroll           bool
+	MstRtTmp            int
+	MstRt               [12]int // Permille de maestría por tipo de arma (1..11)
+	MstPlTmp            int
+	MstPl               [12]int // Bono plano de ataque por tipo de arma (1..11)
+	SPRecover           int
+	TB                  int
+	MaxSP               int
+	MaxLP               int
+	Intel               int
+	CastingTimeRate     int // Permille (1000 = 100%)
+	MACriRate           int
+	WCRateUp            int
+	MARateUp            int
+	HpDownDamegeUp      int
+	DownDamegeHp        int
+	HpDownAcUp          int
+	DownAcHp            int
+	MoveTBUpPlus        int
+	HealUpRate          int
+	KeepTimeBuffUPRate  int
+	CriDmgUpRate        int
+	ActiveSkillGroupInx uint32
+	DMGMinusRate        int
+}
+
+// PSkillSetAbstateDef representa una fila oficial de PSkillSetAbstate.shn (16 filas).
+type PSkillSetAbstateDef struct {
+	PSInxName     string
+	Condition     uint32 // PS_ConditionEnum
+	ConditionRate uint16 // PS_ConditioRate
+	AbStateInx    string // PS_AbStateInx
+	Strength      uint8
+}
+
+// ToggleSkillDef representa una fila oficial de ToggleSkill.shn (6 filas).
+type ToggleSkillDef struct {
+	SkillInx  string // TS_SkillInx
+	Condition uint32 // ToggleSkillEnum
+	Value     uint16 // TS_Value
+}
+
+// AreaSkillDef representa una fila oficial de AreaSkill.shn (92 filas).
+type AreaSkillDef struct {
+	SkillInx    string // AS_SkillInx
+	Step        uint8  // AS_Step
+	BMPIndex    string // AS_BMPIndex
+	ImagePin    uint32 // AS_ImagePin
+	IsDirection bool   // AS_IsDirection
+}
+
+// MultiHitElementDef representa una fila oficial de MultiHitType.shn (182 filas).
+type MultiHitElementDef struct {
+	ID      uint16
+	HitTime uint16
+	AbIndex string
+	ASStep  uint8
+	AbStr   uint8
+	AbRate  uint16
+	DmgRate uint16
+}
+
+// DamageLvGapEntry representa una fila oficial de DamageLvGapPVE.shn / DamageLvGapEVP.shn (24 filas c/u).
+type DamageLvGapEntry struct {
+	LvGap      int16
+	DamageRate uint16
+}
+
+// GroupAbStateEntry representa una fila oficial de GroupAbState.shn (9 filas).
+type GroupAbStateEntry struct {
+	GroupIDX   string // GroupAbStateIDX
+	AbStateIDX string // AbstateIDX
+	Strength   uint8
+}
+
+// StateFieldEntry representa una fila oficial de StateField.shn (6 filas).
+type StateFieldEntry struct {
+	AbStateInx string
+	MapName    string
+	StateSet   uint32
+}
+
+// StateMobEntry representa una fila oficial de StateMob.shn (6 filas).
+type StateMobEntry struct {
+	TargetMobInx    string
+	ConditionMobInx string
+	AbStateInx      string
+	Strength        int
+}
+
+// MapBuffEntry representa una fila oficial de MapBuff.shn (5 filas).
+type MapBuffEntry struct {
+	MapName    string
+	ModeIDLv   uint32
+	AbStateIDX string
+}
+
+// ActionEffectAbStateEntry representa una fila oficial de ActionEffectAbState.shn.
+type ActionEffectAbStateEntry struct {
+	InxName      string
+	Strength     int
+	ItemActionID uint16
 }
 
 // PassiveBonusSummary resume los bonificadores efectivos de todas las pasivas aprendidas por un jugador.
@@ -341,18 +500,34 @@ func weaponTypeToMasterySlot(wt uint8) int {
 	}
 }
 
-// SkillCatalog indexa en memoria todas las skills activas y pasivas desde ActiveSkill.shn, ActiveSkillInfoServer.shn,
-// ActiveSkillView.shn, PassiveSkill.shn, PassiveSkillView.shn, ItemInfo.shn y UseClassTypeInfo.shn.
+// SkillCatalog indexa en memoria todas las skills activas, pasivas, AbStates y las 28 tablas SHN relacionadas.
 type SkillCatalog struct {
-	ByID            map[uint16]*SkillDef
-	ByInx           map[string]*SkillDef
-	PassivesByID    map[uint16]*PassiveSkillDef // índice: ID base de PassiveSkill.shn (0..842)
-	ItemWeaponType  map[uint16]uint8            // índice: ItemInfo.shn ID -> WeaponType
-	UseClassMatrix  map[uint32][28]bool         // índice 1..27 = Job ID oficial (Fig=1 .. Sav=27)
+	ByID             map[uint16]*SkillDef
+	ByInx            map[string]*SkillDef
+	PassivesByID     map[uint16]*PassiveSkillDef // índice: ID base de PassiveSkill.shn (0..842)
+	ItemWeaponType   map[uint16]uint8            // índice: ItemInfo.shn ID -> WeaponType
+	UseClassMatrix   map[uint32][28]bool         // índice 1..27 = Job ID oficial (Fig=1 .. Sav=27)
 	AbStateByInx     map[string]*AbStateDef      // índice: lower(InxName) desde Abstate.shn
 	AbStateByIndex   map[uint16]*AbStateDef      // índice: AbStataIndex (0..791) desde Abstate.shn
 	SubAbStateByKey  map[string]*SubAbStateDef   // índice: lower(InxName)#Strength desde SubAbstate.shn
 	AbStateSaveTypes map[int]AbStateSaveTypeRule // índice: AbStateSaveType (0..3) desde AbStateSaveTypeInfo.shn
+
+	// 13 SHNs adicionales indexados en Fase 29A
+	ActiveSkillGroupByInx  map[string]uint32                    // ActiveSkillGroup.shn (1.380 skills únicas)
+	ActiveSkillGroupsByInx map[string][]uint32                  // ActiveSkillGroup.shn (todas las 2.288 filas, multi-grupo sin pérdida)
+	PSkillSetAbstates     map[string][]PSkillSetAbstateDef     // PSkillSetAbstate.shn (16 filas)
+	ToggleSkillsByInx     map[string]*ToggleSkillDef           // ToggleSkill.shn (6 filas)
+	AreaSkillsByInx       map[string][]AreaSkillDef            // AreaSkill.shn (92 filas)
+	MultiHitsByID         map[uint16][]MultiHitElementDef      // MultiHitType.shn (182 filas)
+	DamageLvGapPVE        []DamageLvGapEntry                   // DamageLvGapPVE.shn (24 filas)
+	DamageLvGapEVP        []DamageLvGapEntry                   // DamageLvGapEVP.shn (24 filas)
+	DamageLvGapPVP        [152][152]uint16                     // DamageLvGapPVP.shn (151 filas)
+	GroupAbStates         map[string][]GroupAbStateEntry       // GroupAbState.shn (9 filas)
+	StateFieldsByMap      map[string][]StateFieldEntry         // StateField.shn (6 filas)
+	StateMobsByTarget     map[string][]StateMobEntry           // StateMob.shn (6 filas)
+	MapBuffsByMap         map[string][]MapBuffEntry            // MapBuff.shn (5 filas)
+	MoverUseSkills        map[string][]string                  // MoverUseSkill.shn
+	ActionEffectAbStates  map[string][]ActionEffectAbStateEntry // ActionEffectAbState.shn
 }
 
 // ComputePassiveBonuses calcula los bonificadores efectivos de las skills pasivas aprendidas por el jugador
@@ -561,15 +736,27 @@ func readSHNIntAt(row *shn.Row, idx int) int {
 // BuildSkillCatalog construye SkillCatalog reutilizando los *shn.File ya cargados en DataStore.
 func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 	cat := &SkillCatalog{
-		ByID:            make(map[uint16]*SkillDef),
-		ByInx:           make(map[string]*SkillDef),
-		PassivesByID:    make(map[uint16]*PassiveSkillDef),
-		ItemWeaponType:  make(map[uint16]uint8),
-		UseClassMatrix:  make(map[uint32][28]bool),
-		AbStateByInx:     make(map[string]*AbStateDef),
-		AbStateByIndex:   make(map[uint16]*AbStateDef),
-		SubAbStateByKey:  make(map[string]*SubAbStateDef),
-		AbStateSaveTypes: make(map[int]AbStateSaveTypeRule),
+		ByID:                  make(map[uint16]*SkillDef),
+		ByInx:                 make(map[string]*SkillDef),
+		PassivesByID:          make(map[uint16]*PassiveSkillDef),
+		ItemWeaponType:        make(map[uint16]uint8),
+		UseClassMatrix:        make(map[uint32][28]bool),
+		AbStateByInx:          make(map[string]*AbStateDef),
+		AbStateByIndex:        make(map[uint16]*AbStateDef),
+		SubAbStateByKey:       make(map[string]*SubAbStateDef),
+		AbStateSaveTypes:      make(map[int]AbStateSaveTypeRule),
+		ActiveSkillGroupByInx:  make(map[string]uint32),
+		ActiveSkillGroupsByInx: make(map[string][]uint32),
+		PSkillSetAbstates:     make(map[string][]PSkillSetAbstateDef),
+		ToggleSkillsByInx:     make(map[string]*ToggleSkillDef),
+		AreaSkillsByInx:       make(map[string][]AreaSkillDef),
+		MultiHitsByID:         make(map[uint16][]MultiHitElementDef),
+		GroupAbStates:         make(map[string][]GroupAbStateEntry),
+		StateFieldsByMap:      make(map[string][]StateFieldEntry),
+		StateMobsByTarget:     make(map[string][]StateMobEntry),
+		MapBuffsByMap:         make(map[string][]MapBuffEntry),
+		MoverUseSkills:        make(map[string][]string),
+		ActionEffectAbStates:  make(map[string][]ActionEffectAbStateEntry),
 	}
 	if ds == nil {
 		return cat
@@ -582,7 +769,8 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 		return cat
 	}
 
-	// Localizar índices base de las tablas de empower (nT0, nT1, nT2, nT3: 5 columnas consecutivas cada una)
+	// Localizar índices base de nIMPT (4 cols) y tablas de empower (nT0, nT1, nT2, nT3: 5 columnas consecutivas cada una)
+	idxIMPT := activeSHN.ColumnIndex("nIMPT")
 	idxT0 := activeSHN.ColumnIndex("nT0")
 	idxT1 := activeSHN.ColumnIndex("nT1")
 	idxT2 := activeSHN.ColumnIndex("nT2")
@@ -600,7 +788,16 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			ID:               id,
 			InxName:          inx,
 			Name:             strings.TrimSpace(row.GetString("Name")),
+			Grade:            row.GetInt("Grade"),
+			Step:             row.GetInt("Step"),
+			MaxStep:          row.GetInt("MaxStep"),
 			DemandType:       row.GetUint32("DemandType"),
+			DemandSk:         strings.TrimSpace(row.GetString("DemandSk")),
+			UseItem:          row.GetUint16("UseItem"),
+			ItemNumber:       row.GetInt("ItemNumber"),
+			ItemOption:       row.GetInt("ItemOption"),
+			DemandItem1:      row.GetUint16("DemandItem1"),
+			DemandItem2:      row.GetUint16("DemandItem2"),
 			SP:               row.GetInt("SP"),
 			SPRate:           row.GetInt("SPRate"),
 			HP:               row.GetInt("HP"),
@@ -626,15 +823,22 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			MinMARate:        row.GetInt("MinMARate"),
 			MaxMA:            row.GetInt("MaxMA"),
 			MaxMARate:        row.GetInt("MaxMARate"),
+			AC:               row.GetInt("AC"),
+			MR:               row.GetInt("MR"),
 			Area:             row.GetInt("Area"),
 			TargetNumber:     row.GetInt("TargetNumber"),
 			UseClass:         row.GetUint32("UseClass"),
 			EffectType:       row.GetUint32("EffectType"),
-			CannotInside:     row.GetByte("CannotInside") != 0,
-			DemandSoul:       row.GetByte("DemandSoul"),
-			HitID:            row.GetUint16("HitID"),
-			PyHitRate:        950,
-			MaHitRate:        950,
+			SkillClassifiers: [3]string{
+				strings.TrimSpace(row.GetString("SkillClassifierA")),
+				strings.TrimSpace(row.GetString("SkillClassifierB")),
+				strings.TrimSpace(row.GetString("SkillClassifierC")),
+			},
+			CannotInside: row.GetByte("CannotInside") != 0,
+			DemandSoul:   row.GetByte("DemandSoul"),
+			HitID:        row.GetUint16("HitID"),
+			PyHitRate:    950,
+			MaHitRate:    950,
 		}
 
 		def.AbStates = [4]SkillAbStateEntry{
@@ -652,6 +856,11 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			{Index: row.GetUint32("SpecialIndexE"), Value: row.GetInt("SpecialValueE")},
 		}
 
+		if idxIMPT >= 0 {
+			for k := 0; k < 4; k++ {
+				def.NIMPT[k] = readSHNIntAt(row, idxIMPT+k)
+			}
+		}
 		if idxT0 >= 0 {
 			for k := 0; k < 5; k++ {
 				def.EmpowerDamage[k] = readSHNIntAt(row, idxT0+k)
@@ -691,16 +900,26 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			if def == nil {
 				continue
 			}
+			def.UsualAttack = row.GetByte("UsualAttack") != 0
 			if p := row.GetInt("SkilPyHitRate"); p > 0 {
 				def.PyHitRate = p
 			}
 			if m := row.GetInt("SkilMaHitRate"); m > 0 {
 				def.MaHitRate = m
 			}
+			def.PsySucRate = row.GetInt("PsySucRate")
+			def.MagSucRate = row.GetInt("MagSucRate")
+			def.StaLevel = row.GetByte("StaLevel")
+			def.DmgIncRate = row.GetInt("DmgIncRate")
+			def.DmgIncValue = row.GetUint16("DmgIncValue")
 			def.SkillHitType = row.GetUint32("SkillHitType")
 			def.ItemUseSkill = row.GetByte("ItremUseSkill") != 0
 			def.AggroPerDmg = row.GetInt("AggroPerDamage")
 			def.AbsoluteAggro = row.GetInt("AbsoluteAggro")
+			def.AttackStart = row.GetByte("AttackStart")
+			def.AttackEnd = row.GetByte("AttackEnd")
+			def.SwingTime = row.GetUint16("SwingTime")
+			def.HitTime = row.GetUint16("HitTime")
 			def.AddSoul = row.GetByte("AddSoul")
 		}
 	}
@@ -780,17 +999,33 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 				continue
 			}
 			pdef := &PassiveSkillDef{
-				ID:              id,
-				DBID:            PassiveSkillIDOffset + id,
-				InxName:         inx,
-				Name:            strings.TrimSpace(row.GetString("Name")),
-				TB:              row.GetInt("TB"),
-				MaxSP:           row.GetInt("MaxSP"),
-				WCRateUp:        row.GetInt("WCRateUp"),
-				MARateUp:        row.GetInt("MARateUp"),
-				HealUpRate:      row.GetInt("HealUPRate"),
-				DMGMinusRate:    row.GetInt("DMG_MinusRate"),
-				CastingTimeRate: row.GetInt("CastingTime"),
+				ID:                  id,
+				DBID:                PassiveSkillIDOffset + id,
+				InxName:             inx,
+				Name:                strings.TrimSpace(row.GetString("Name")),
+				WeaponMastery:       row.GetInt("WeaponMastery"),
+				DemandSk:            strings.TrimSpace(row.GetString("DemandSk")),
+				MstRtTmp:            row.GetInt("MstRtTmp"),
+				MstPlTmp:            row.GetInt("MstPlTmp"),
+				SPRecover:           row.GetInt("SPRecover"),
+				TB:                  row.GetInt("TB"),
+				MaxSP:               row.GetInt("MaxSP"),
+				MaxLP:               row.GetInt("MaxLP"),
+				Intel:               row.GetInt("Intel"),
+				CastingTimeRate:     row.GetInt("CastingTime"),
+				MACriRate:           row.GetInt("MACriRate"),
+				WCRateUp:            row.GetInt("WCRateUp"),
+				MARateUp:            row.GetInt("MARateUp"),
+				HpDownDamegeUp:      row.GetInt("HpDownDamegeUp"),
+				DownDamegeHp:        row.GetInt("DownDamegeHp"),
+				HpDownAcUp:          row.GetInt("HpDownAcUp"),
+				DownAcHp:            row.GetInt("DownAcHp"),
+				MoveTBUpPlus:        row.GetInt("MoveTBUpPlus"),
+				HealUpRate:          row.GetInt("HealUPRate"),
+				KeepTimeBuffUPRate:  row.GetInt("KeepTimeBuffUPRate"),
+				CriDmgUpRate:        row.GetInt("CriDmgUpRate"),
+				ActiveSkillGroupInx: row.GetUint32("ActiveSkillGroupInx"),
+				DMGMinusRate:        row.GetInt("DMG_MinusRate"),
 				MstRt: [12]int{
 					0,
 					row.GetInt("MstRtSword1"),
@@ -851,14 +1086,20 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 				continue
 			}
 			def := &AbStateDef{
-				ID:          row.GetUint16("AbStataIndex"),
-				RawID:       row.GetUint16("ID"),
-				InxName:     inx,
-				SubAbState:  strings.TrimSpace(row.GetString("SubAbState")),
-				PartyRange:  row.GetInt("PartyRange"),
-				DispelIndex:    row.GetInt("DispelIndex"),
-				SubDispelIndex: row.GetInt("SubDispelIndex"),
-				SaveType:       row.GetInt("AbStateSaveType"),
+				ID:                 row.GetUint16("AbStataIndex"),
+				RawID:              row.GetUint16("ID"),
+				InxName:            inx,
+				KeepTimeRatio:      row.GetInt("KeepTimeRatio"),
+				KeepTimePower:      row.GetByte("KeepTimePower"),
+				StateGrade:         row.GetByte("StateGrade"),
+				SubAbState:         strings.TrimSpace(row.GetString("SubAbState")),
+				PartyRange:         row.GetInt("PartyRange"),
+				PartyEnchantNumber: row.GetInt("PartyEnchantNumber"),
+				DispelIndex:        row.GetInt("DispelIndex"),
+				SubDispelIndex:     row.GetInt("SubDispelIndex"),
+				SaveType:           row.GetInt("AbStateSaveType"),
+				MainStateInx:       strings.TrimSpace(row.GetString("MainStateInx")),
+				Duplicate:          row.GetByte("Duplicate"),
 				PartyStates: [5]string{
 					strings.TrimSpace(row.GetString("PartyState1")),
 					strings.TrimSpace(row.GetString("PartyState2")),
@@ -880,8 +1121,11 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			}
 			str := row.GetInt("Strength")
 			cat.SubAbStateByKey[subAbStateKey(inx, str)] = &SubAbStateDef{
+				ID:         row.GetUint16("ID"),
 				InxName:    inx,
 				Strength:   str,
+				Type:       row.GetUint32("Type"),
+				SubType:    row.GetByte("SubType"),
 				KeepTimeMs: row.GetInt("KeepTime"),
 				Actions: [4]SubAbStateAction{
 					{Index: row.GetInt("ActionIndexA"), Arg: row.GetInt("ActionArgA")},
@@ -903,6 +1147,242 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 				IsSaveDie:    row.GetInt("IsSaveDie") != 0,
 				IsSaveLogoff: row.GetInt("IsSaveLogoff") != 0,
 			}
+		}
+	}
+
+	// 1. ActiveSkillGroup.shn (2.288 filas, 1.380 skills únicas)
+	if f := ds.GetSHN("ActiveSkillGroup"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			inx := strings.TrimSpace(row.GetString("InxName"))
+			if inx == "" {
+				continue
+			}
+			k := strings.ToLower(inx)
+			grp := row.GetUint32("ActiveSkillGroupIndex")
+			cat.ActiveSkillGroupByInx[k] = grp
+			cat.ActiveSkillGroupsByInx[k] = append(cat.ActiveSkillGroupsByInx[k], grp)
+		}
+	}
+
+	// 2. PSkillSetAbstate.shn (16 filas)
+	if f := ds.GetSHN("PSkillSetAbstate"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			psInx := strings.TrimSpace(row.GetString("PS_InxName"))
+			if psInx == "" {
+				continue
+			}
+			entry := PSkillSetAbstateDef{
+				PSInxName:     psInx,
+				Condition:     row.GetUint32("PS_Condition"),
+				ConditionRate: row.GetUint16("PS_ConditioRate"),
+				AbStateInx:    strings.TrimSpace(row.GetString("PS_AbStateInx")),
+				Strength:      row.GetByte("Strength"),
+			}
+			k := strings.ToLower(psInx)
+			cat.PSkillSetAbstates[k] = append(cat.PSkillSetAbstates[k], entry)
+		}
+	}
+
+	// 3. ToggleSkill.shn (6 filas)
+	if f := ds.GetSHN("ToggleSkill"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			skInx := strings.TrimSpace(row.GetString("TS_SkillInx"))
+			if skInx == "" {
+				continue
+			}
+			cat.ToggleSkillsByInx[strings.ToLower(skInx)] = &ToggleSkillDef{
+				SkillInx:  skInx,
+				Condition: row.GetUint32("TS_Condition"),
+				Value:     row.GetUint16("TS_Value"),
+			}
+		}
+	}
+
+	// 4. AreaSkill.shn (92 filas)
+	if f := ds.GetSHN("AreaSkill"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			skInx := strings.TrimSpace(row.GetString("AS_SkillInx"))
+			if skInx == "" {
+				continue
+			}
+			entry := AreaSkillDef{
+				SkillInx:    skInx,
+				Step:        row.GetByte("AS_Step"),
+				BMPIndex:    strings.TrimSpace(row.GetString("AS_BMPIndex")),
+				ImagePin:    row.GetUint32("AS_ImagePin"),
+				IsDirection: row.GetByte("AS_IsDirection") != 0,
+			}
+			k := strings.ToLower(skInx)
+			cat.AreaSkillsByInx[k] = append(cat.AreaSkillsByInx[k], entry)
+		}
+	}
+
+	// 5. MultiHitType.shn (182 filas)
+	if f := ds.GetSHN("MultiHitType"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			id := row.GetUint16("ID")
+			entry := MultiHitElementDef{
+				ID:      id,
+				HitTime: row.GetUint16("HitTime"),
+				AbIndex: strings.TrimSpace(row.GetString("AbIndex")),
+				ASStep:  row.GetByte("AS_Step"),
+				AbStr:   row.GetByte("AbStr"),
+				AbRate:  row.GetUint16("AbRate"),
+				DmgRate: row.GetUint16("DmgRate"),
+			}
+			cat.MultiHitsByID[id] = append(cat.MultiHitsByID[id], entry)
+		}
+	}
+
+	// 6. DamageLvGapPVE.shn (24 filas)
+	if f := ds.GetSHN("DamageLvGapPVE"); f != nil {
+		cat.DamageLvGapPVE = make([]DamageLvGapEntry, 0, len(f.Rows))
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			cat.DamageLvGapPVE = append(cat.DamageLvGapPVE, DamageLvGapEntry{
+				LvGap:      int16(row.GetUint16("LvGap")),
+				DamageRate: row.GetUint16("DamageRate"),
+			})
+		}
+	}
+
+	// 7. DamageLvGapEVP.shn (24 filas)
+	if f := ds.GetSHN("DamageLvGapEVP"); f != nil {
+		cat.DamageLvGapEVP = make([]DamageLvGapEntry, 0, len(f.Rows))
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			cat.DamageLvGapEVP = append(cat.DamageLvGapEVP, DamageLvGapEntry{
+				LvGap:      int16(row.GetUint16("LvGap")),
+				DamageRate: row.GetUint16("DamageRate"),
+			})
+		}
+	}
+
+	// 8. DamageLvGapPVP.shn (151 filas: MyLv 0..150 x TargetLv1..TargetLv150)
+	if f := ds.GetSHN("DamageLvGapPVP"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			myLv := int(row.GetByte("MyLv"))
+			if myLv < 0 || myLv >= len(cat.DamageLvGapPVP) {
+				continue
+			}
+			cols := row.ColumnCount()
+			for col := 1; col < cols && col < len(cat.DamageLvGapPVP[myLv]); col++ {
+				b := row.GetBytesAt(col)
+				if len(b) >= 2 {
+					cat.DamageLvGapPVP[myLv][col] = binary.LittleEndian.Uint16(b)
+				}
+			}
+		}
+	}
+
+	// 9. GroupAbState.shn (9 filas)
+	if f := ds.GetSHN("GroupAbState"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			grp := strings.TrimSpace(row.GetString("GroupAbStateIDX"))
+			if grp == "" {
+				continue
+			}
+			entry := GroupAbStateEntry{
+				GroupIDX:   grp,
+				AbStateIDX: strings.TrimSpace(row.GetString("AbstateIDX")),
+				Strength:   row.GetByte("Strength"),
+			}
+			k := strings.ToLower(grp)
+			cat.GroupAbStates[k] = append(cat.GroupAbStates[k], entry)
+		}
+	}
+
+	// 10. StateField.shn (6 filas)
+	if f := ds.GetSHN("StateField"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			mapName := strings.TrimSpace(row.GetString("MapName"))
+			if mapName == "" {
+				continue
+			}
+			entry := StateFieldEntry{
+				AbStateInx: strings.TrimSpace(row.GetString("AbStateInx")),
+				MapName:    mapName,
+				StateSet:   row.GetUint32("StateSet"),
+			}
+			k := strings.ToLower(mapName)
+			cat.StateFieldsByMap[k] = append(cat.StateFieldsByMap[k], entry)
+		}
+	}
+
+	// 11. StateMob.shn (6 filas)
+	if f := ds.GetSHN("StateMob"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			targetMob := strings.TrimSpace(row.GetString("TargetMobInx"))
+			if targetMob == "" {
+				continue
+			}
+			entry := StateMobEntry{
+				TargetMobInx:    targetMob,
+				ConditionMobInx: strings.TrimSpace(row.GetString("ConditionMobInx")),
+				AbStateInx:      strings.TrimSpace(row.GetString("AbStateInx")),
+				Strength:        row.GetInt("Strength"),
+			}
+			k := strings.ToLower(targetMob)
+			cat.StateMobsByTarget[k] = append(cat.StateMobsByTarget[k], entry)
+		}
+	}
+
+	// 12. MapBuff.shn (5 filas)
+	if f := ds.GetSHN("MapBuff"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			mapName := strings.TrimSpace(row.GetString("MapName"))
+			if mapName == "" {
+				continue
+			}
+			entry := MapBuffEntry{
+				MapName:    mapName,
+				ModeIDLv:   row.GetUint32("ModeIDLv"),
+				AbStateIDX: strings.TrimSpace(row.GetString("AbStateIDX")),
+			}
+			k := strings.ToLower(mapName)
+			cat.MapBuffsByMap[k] = append(cat.MapBuffsByMap[k], entry)
+		}
+	}
+
+	// 13a. MoverUseSkill.shn
+	if f := ds.GetSHN("MoverUseSkill"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			mover := strings.TrimSpace(row.GetString("MoverIDX"))
+			sk := strings.TrimSpace(row.GetString("ActiveSkillIDX"))
+			if mover == "" || sk == "" {
+				continue
+			}
+			k := strings.ToLower(mover)
+			cat.MoverUseSkills[k] = append(cat.MoverUseSkills[k], sk)
+		}
+	}
+
+	// 13b. ActionEffectAbState.shn
+	if f := ds.GetSHN("ActionEffectAbState"); f != nil {
+		for i := range f.Rows {
+			row := &f.Rows[i]
+			inx := strings.TrimSpace(row.GetString("InxName"))
+			if inx == "" {
+				continue
+			}
+			entry := ActionEffectAbStateEntry{
+				InxName:      inx,
+				Strength:     row.GetInt("Strength"),
+				ItemActionID: row.GetUint16("ItemActionID"),
+			}
+			k := strings.ToLower(inx)
+			cat.ActionEffectAbStates[k] = append(cat.ActionEffectAbStates[k], entry)
 		}
 	}
 
