@@ -2,6 +2,7 @@ package zone
 
 import (
 	"encoding/binary"
+	"sort"
 	"strings"
 
 	"github.com/iFeddy/XelionCore/pkg/data/shn"
@@ -534,7 +535,9 @@ type SkillCatalog struct {
 	ByID             map[uint16]*SkillDef
 	ByInx            map[string]*SkillDef
 	PassivesByID     map[uint16]*PassiveSkillDef // índice: ID base de PassiveSkill.shn (0..842)
+	PassivesByInx    map[string]*PassiveSkillDef // índice: lower(InxName) de PassiveSkill.shn
 	ItemWeaponType   map[uint16]uint8            // índice: ItemInfo.shn ID -> WeaponType
+	ItemTwoHand      map[uint16]bool             // índice: ItemInfo.shn ID -> TwoHand
 	UseClassMatrix   map[uint32][28]bool         // índice 1..27 = Job ID oficial (Fig=1 .. Sav=27)
 	AbStateByInx     map[string]*AbStateDef      // índice: lower(InxName) desde Abstate.shn
 	AbStateByIndex   map[uint16]*AbStateDef      // índice: AbStataIndex (0..791) desde Abstate.shn
@@ -559,74 +562,137 @@ type SkillCatalog struct {
 	ActionEffectAbStates  map[string][]ActionEffectAbStateEntry // ActionEffectAbState.shn
 }
 
+// GetPassiveByInx devuelve una PassiveSkillDef por InxName (insensible a mayúsculas/minúsculas).
+func (c *SkillCatalog) GetPassiveByInx(inx string) *PassiveSkillDef {
+	if c == nil || inx == "" {
+		return nil
+	}
+	k := strings.ToLower(strings.TrimSpace(inx))
+	if ps := c.PassivesByInx[k]; ps != nil {
+		return ps
+	}
+	for _, ps := range c.PassivesByID {
+		if ps != nil && strings.EqualFold(ps.InxName, inx) {
+			return ps
+		}
+	}
+	return nil
+}
+
 // ComputePassiveBonuses calcula los bonificadores efectivos de las skills pasivas aprendidas por el jugador
-// cruzando el tipo de arma equipada en ItemInfo.shn con PassiveSkill.shn.
+// cruzando el tipo de arma equipada en ItemInfo.shn con PassiveSkill.shn usando las tablas oficiales 0x008BEA40/0x008BEA98.
 func (c *SkillCatalog) ComputePassiveBonuses(p *ZonePlayer) PassiveBonusSummary {
 	out := PassiveBonusSummary{CastingTimeRate: 1000}
 	if c == nil || p == nil || len(p.LearnedSkills) == 0 || len(c.PassivesByID) == 0 {
 		return out
 	}
 
-	// Determinar el slot de maestría del arma equipada
-	masterySlot := 0
+	if p.PassiveStats.Computed {
+		ps := &p.PassiveStats
+		out.WeaponRatePermille = ps.WeaponWCRate
+		out.WeaponFlatPlus = ps.WeaponWCFlat
+		if ps.WeaponMARate > out.WeaponRatePermille {
+			out.WeaponRatePermille = ps.WeaponMARate
+		}
+		if ps.WeaponMAFlat > out.WeaponFlatPlus {
+			out.WeaponFlatPlus = ps.WeaponMAFlat
+		}
+		out.WCRateUp = ps.WCRateUp
+		out.MARateUp = ps.MARateUp
+		out.HealUpRate = ps.HealUpRate
+		out.DMGMinusRate = ps.DMGMinusRate
+		out.TB = ps.TB
+		out.MaxSP = ps.MaxSP
+		out.CastingTimeRate = ps.CastingTimeRate
+		out.MACriRate = ps.MACriRate
+		out.CriDmgUpRate = ps.CriDmgUpRate
+		out.MoveTBUpPlus = ps.CondMoveTBBonus()
+		return out
+	}
+
+	var wt uint8
+	var twoHand bool
+	hasWeapon := false
 	if p.Char != nil && p.Char.Equips != nil && len(c.ItemWeaponType) > 0 {
-		for _, itemID := range p.Char.Equips {
-			if itemID == 0 || itemID == 0xFFFF {
-				continue
+		checkSlot := func(slot byte) bool {
+			id := p.Char.GetEquip(slot)
+			if id == 0 || id == 0xFFFF {
+				return false
 			}
-			if wt := c.ItemWeaponType[itemID]; wt > 0 {
-				if slot := weaponTypeToMasterySlot(wt); slot > 0 {
-					masterySlot = slot
+			if w := c.ItemWeaponType[id]; w > 0 {
+				wt = w
+				twoHand = c.ItemTwoHand[id]
+				hasWeapon = true
+				return true
+			}
+			return false
+		}
+		if !checkSlot(Slot_Weapon) && !checkSlot(Slot_Weapon2) {
+			for _, itemID := range p.Char.Equips {
+				if itemID == 0 || itemID == 0xFFFF {
+					continue
+				}
+				if w := c.ItemWeaponType[itemID]; w > 0 {
+					wt = w
+					twoHand = c.ItemTwoHand[itemID]
+					hasWeapon = true
 					break
 				}
 			}
 		}
 	}
 
+	passiveIDs := make([]uint16, 0, len(p.LearnedSkills))
 	for skillNo := range p.LearnedSkills {
 		if skillNo < PassiveSkillIDOffset {
 			continue
 		}
-		ps := c.PassivesByID[skillNo-PassiveSkillIDOffset]
+		passiveIDs = append(passiveIDs, skillNo-PassiveSkillIDOffset)
+	}
+	sort.Slice(passiveIDs, func(i, j int) bool { return passiveIDs[i] < passiveIDs[j] })
+
+	for _, rawID := range passiveIDs {
+		ps := c.PassivesByID[rawID]
 		if ps == nil {
 			continue
 		}
-		if masterySlot > 0 {
-			if ps.MstRt[masterySlot] > out.WeaponRatePermille {
-				out.WeaponRatePermille = ps.MstRt[masterySlot]
+		if hasWeapon && ps.WeaponMastery != 0 {
+			rtVal, plVal := ResolvePassiveMasteryValues(ps, wt, twoHand)
+			if rtVal != 0 {
+				out.WeaponRatePermille = rtVal
 			}
-			if ps.MstPl[masterySlot] > out.WeaponFlatPlus {
-				out.WeaponFlatPlus = ps.MstPl[masterySlot]
+			if plVal != 0 {
+				out.WeaponFlatPlus = plVal
 			}
 		}
-		if ps.WCRateUp > out.WCRateUp {
+		if ps.WCRateUp > 0 {
 			out.WCRateUp = ps.WCRateUp
 		}
-		if ps.MARateUp > out.MARateUp {
+		if ps.MARateUp > 0 {
 			out.MARateUp = ps.MARateUp
 		}
-		if ps.HealUpRate > out.HealUpRate {
+		if ps.HealUpRate != 0 {
 			out.HealUpRate = ps.HealUpRate
 		}
-		if ps.DMGMinusRate > out.DMGMinusRate {
+		if ps.DMGMinusRate != 0 {
 			out.DMGMinusRate = ps.DMGMinusRate
 		}
-		if ps.TB > out.TB {
+		if ps.TB != 0 {
 			out.TB = ps.TB
 		}
-		if ps.MaxSP > out.MaxSP {
+		if ps.MaxSP != 0 {
 			out.MaxSP = ps.MaxSP
 		}
-		if ps.CastingTimeRate > 0 && ps.CastingTimeRate < out.CastingTimeRate {
+		if ps.CastingTimeRate != 0 && ps.CastingTimeRate != 1000 {
 			out.CastingTimeRate = ps.CastingTimeRate
 		}
-		if ps.MACriRate > out.MACriRate {
+		if ps.MACriRate != 0 {
 			out.MACriRate = ps.MACriRate
 		}
-		if ps.CriDmgUpRate > out.CriDmgUpRate {
+		if ps.CriDmgUpRate != 0 {
 			out.CriDmgUpRate = ps.CriDmgUpRate
 		}
-		if ps.MoveTBUpPlus > out.MoveTBUpPlus {
+		if ps.MoveTBUpPlus != 0 {
 			out.MoveTBUpPlus = ps.MoveTBUpPlus
 		}
 	}
@@ -777,7 +843,9 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 		ByID:                  make(map[uint16]*SkillDef),
 		ByInx:                 make(map[string]*SkillDef),
 		PassivesByID:          make(map[uint16]*PassiveSkillDef),
+		PassivesByInx:         make(map[string]*PassiveSkillDef),
 		ItemWeaponType:        make(map[uint16]uint8),
+		ItemTwoHand:           make(map[uint16]bool),
 		UseClassMatrix:        make(map[uint32][28]bool),
 		AbStateByInx:          make(map[string]*AbStateDef),
 		AbStateByIndex:        make(map[uint16]*AbStateDef),
@@ -997,7 +1065,9 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 		for i := range itemSHN.Rows {
 			row := &itemSHN.Rows[i]
 			if wt := row.GetByte("WeaponType"); wt > 0 {
-				cat.ItemWeaponType[row.GetUint16("ID")] = wt
+				itemID := row.GetUint16("ID")
+				cat.ItemWeaponType[itemID] = wt
+				cat.ItemTwoHand[itemID] = row.GetByte("TwoHand") != 0
 			}
 			if row.GetInt("Class") != 11 {
 				continue
@@ -1098,6 +1168,9 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 				pdef.DemandLv = dlv
 			}
 			cat.PassivesByID[id] = pdef
+			if inx != "" {
+				cat.PassivesByInx[strings.ToLower(inx)] = pdef
+			}
 		}
 	}
 	if pvSHN := ds.GetSHN("PassiveSkillView"); pvSHN != nil {

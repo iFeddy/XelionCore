@@ -1035,6 +1035,10 @@ func init() {
 			// Envía PROTO_NC_SKILL_SKILL_LEARNSUC_CMD (0x4804, 3B payload: uint16 skillid + byte ispassive)
 			// Verificado en Zone.exe gds_NC_SKILL_SKILLTEACHSUC_ACK (VA 0x0044ED60..0x0044ED82).
 			learnSkill := func(dbSkillNo uint16, clientSkillID uint16, isPassive byte) {
+				var oldSnap playerParamSnapshot
+				if isPassive != 0 {
+					oldSnap = snapshotPlayerParams(player)
+				}
 				newSkill := &database.CharacterSkill{
 					CharNo:     player.Char.ID,
 					SkillNo:    dbSkillNo,
@@ -1043,6 +1047,10 @@ func init() {
 				player.SetLearnedSkill(newSkill)
 				if ctx.Handler.charRepo != nil {
 					_ = ctx.Handler.charRepo.SaveCharacterSkill(player.Char.ID, newSkill)
+				}
+				if isPassive != 0 {
+					player.RecalculatePassiveStats(ctx.Handler.dataStore)
+					sendPlayerParamDiffs(player, oldSnap)
 				}
 				if player.Client != nil {
 					sucCmd := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SKILL_LEARNSUC_CMD)

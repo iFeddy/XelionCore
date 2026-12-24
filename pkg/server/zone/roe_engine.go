@@ -524,9 +524,15 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 	}
 
 	// MoveTBUpPlus (PassiveSkill.shn, 0x00501546 / 0x0050303D / 0x005037EC): suma bono si el defensor está moviéndose
-	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP.IsMoving && ds != nil && ds.SkillCatalog != nil {
-		if pb := ds.SkillCatalog.ComputePassiveBonuses(defP); pb.MoveTBUpPlus > 0 {
-			defEva += float64(pb.MoveTBUpPlus)
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP.IsMoving {
+		if defP.PassiveStats.Computed {
+			if bonus := defP.PassiveStats.CondMoveTBBonus(); bonus > 0 {
+				defEva += float64(bonus)
+			}
+		} else if ds != nil && ds.SkillCatalog != nil {
+			if pb := ds.SkillCatalog.ComputePassiveBonuses(defP); pb.MoveTBUpPlus > 0 {
+				defEva += float64(pb.MoveTBUpPlus)
+			}
 		}
 	}
 
@@ -592,7 +598,21 @@ func roeCalcAttackPower(kind ROERuleKind, arg ROEArg, ds *DataStore) float64 {
 			minBase = float64(a.ROERawMinWC())
 			maxBase = float64(a.ROERawMaxWC())
 		}
-		if ds != nil && ds.SkillCatalog != nil {
+		if a.PassiveStats.Computed {
+			// ChangeByConditionParam (HpDownDamegeUp / DownDamegeHp, 0x0050672F / 0x0050699F)
+			curHP := a.MaxHP
+			if a.Char != nil {
+				curHP = a.Char.CurHP
+			}
+			maxHP := int(a.EffectiveMaxHP())
+			if isMag {
+				minBase += float64(a.PassiveStats.CondMinMABonus(curHP, maxHP))
+				maxBase += float64(a.PassiveStats.CondMaxMABonus(curHP, maxHP))
+			} else {
+				minBase += float64(a.PassiveStats.CondMinWCBonus(curHP, maxHP))
+				maxBase += float64(a.PassiveStats.CondMaxWCBonus(curHP, maxHP))
+			}
+		} else if ds != nil && ds.SkillCatalog != nil {
 			pb := ds.SkillCatalog.ComputePassiveBonuses(a)
 			if pb.WeaponFlatPlus > 0 {
 				minBase += float64(pb.WeaponFlatPlus)
@@ -664,6 +684,19 @@ func roeCalcDefendPower(kind ROERuleKind, arg ROEArg) float64 {
 			def = float64(d.ROERawMR())
 		} else {
 			def = float64(d.ROERawAC())
+		}
+		if d.PassiveStats.Computed {
+			// ChangeByConditionParam (HpDownAcUp / DownAcHp, 0x0050206A / 0x00502CEA)
+			curHP := d.MaxHP
+			if d.Char != nil {
+				curHP = d.Char.CurHP
+			}
+			maxHP := int(d.EffectiveMaxHP())
+			if isMag {
+				def += float64(d.PassiveStats.CondMRBonus(curHP, maxHP))
+			} else {
+				def += float64(d.PassiveStats.CondACBonus(curHP, maxHP))
+			}
 		}
 	case *ZoneMonster:
 		if isMag {
@@ -878,10 +911,11 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 	dmgInt := int(((dmgFloat * float64(angleRate)) / 1000.0) * float64(dmgMult) / 1000.0)
 
 	// Paso 8: defender.so_ply_DecreaseDmgPassiveSkill (0x005651E0)
-	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil && ds != nil && ds.SkillCatalog != nil {
-		if pb := ds.SkillCatalog.ComputePassiveBonuses(defP); pb.DMGMinusRate > 0 && pb.DMGMinusRate < 1000 {
-			dmgInt -= (dmgInt * pb.DMGMinusRate) / 1000
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
+		if !defP.PassiveStats.Computed && ds != nil && ds.SkillCatalog != nil && len(defP.LearnedSkills) > 0 {
+			defP.RecalculatePassiveStats(ds)
 		}
+		dmgInt = DecreaseDmgPassiveSkill(defP, arg.Attacker, dmgInt, ds)
 	}
 
 	// Paso 9: roe_LevelGapDamageRevision (0x00500180)

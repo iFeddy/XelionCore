@@ -71,6 +71,28 @@ type DataStore struct {
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog
+	SingleData         map[string]uint16 // SingleData.shn (CSingleDataMap: DMG_MinusArea, SenMaxLP, etc.)
+}
+
+// GetSingleData consulta una clave oficial de SingleData.shn (insensible a mayúsculas/minúsculas).
+func (ds *DataStore) GetSingleData(key string) (uint16, bool) {
+	if ds == nil || key == "" {
+		return 0, false
+	}
+	if ds.SingleData != nil {
+		if v, ok := ds.SingleData[strings.ToLower(strings.TrimSpace(key))]; ok {
+			return v, true
+		}
+	}
+	if f := ds.GetSHN("SingleData"); f != nil {
+		for i := range f.Rows {
+			r := &f.Rows[i]
+			if strings.EqualFold(strings.TrimSpace(r.GetString("SingleDataIDX")), key) {
+				return r.GetUint16("SingleDataValue"), true
+			}
+		}
+	}
+	return 0, false
 }
 
 // GetSHN retorna una tabla .shn por nombre o nombre base (búsqueda O(1) insensible a mayúsculas/minúsculas).
@@ -385,6 +407,17 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	}
 	ds.AdminLvCatalog = BuildAdminLvCatalog(ds)
 	ds.LoadKQOfficialData(dataDir)
+
+	if sdSHN := ds.GetSHN("SingleData"); sdSHN != nil {
+		ds.SingleData = make(map[string]uint16, len(sdSHN.Rows))
+		for i := range sdSHN.Rows {
+			r := &sdSHN.Rows[i]
+			k := strings.ToLower(strings.TrimSpace(r.GetString("SingleDataIDX")))
+			if k != "" {
+				ds.SingleData[k] = r.GetUint16("SingleDataValue")
+			}
+		}
+	}
 
 	return ds, nil
 }

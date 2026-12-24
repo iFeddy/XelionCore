@@ -1746,6 +1746,8 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 			}
 		}
 		emitSwingDamage(player.CurrentMap, player, targetEntity, player.MapObjectID, player.TargetHandle, 0, curHP, false, true, false, 1)
+		// PSkillSetAbstate: PS_MEDMGMISSCRIUPRATE (3) al fallar ataque (Shame01..04)
+		h.TriggerPassiveSetAbstate(player, PS_MEDMGMISSCRIUPRATE, player, true, nil)
 		return
 	}
 
@@ -1799,6 +1801,11 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		wireDmg = 0xFFFF
 	}
 	emitSwingDamage(player.CurrentMap, player, targetEntity, player.MapObjectID, player.TargetHandle, wireDmg, restHP, isCrit, false, isDead, 1)
+
+	// PSkillSetAbstate: PS_CBOWATKRATEKNOCKBACK (0, Zone.exe @ 0x004334C3) al acertar auto-ataque con CrossBow
+	if !isDead {
+		h.TriggerPassiveSetAbstate(player, PS_CBOWATKRATEKNOCKBACK, targetEntity, true, nil)
+	}
 
 	if isDead {
 		player.IsAutoAttacking = false

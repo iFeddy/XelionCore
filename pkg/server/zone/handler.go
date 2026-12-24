@@ -931,7 +931,13 @@ func (h *Handler) handleTransferKey(client *network.Client, pkt *protocol.Packet
 // 16. 0x3801/0x3802/0x3803 (Card Regist)                 - Solo si tiene cartas registradas
 // 17. 0x1802 (PROTO_NC_MAP_LOGIN_ACK)                    - Siempre (último paquete del bloque)
 func (h *Handler) sendInGameChunk(p *ZonePlayer) {
-	// Recalcular equipo/opciones y acotar CurHP/CurSP a MaxHP/MaxSP reales antes de emitir 0x1038 y 0x1802
+	// Cargar skills aprendidas antes de recalcular equipo/pasivas para que 0x1038 y MaxSP reflejen pasivas (cpl_RecalcParam)
+	if h.charRepo != nil && p.Char != nil {
+		if preSkills, err := h.charRepo.GetCharacterSkills(p.Char.ID); err == nil {
+			p.SyncLearnedSkills(preSkills)
+		}
+	}
+	// Recalcular equipo/opciones/pasivas y acotar CurHP/CurSP a MaxHP/MaxSP reales antes de emitir 0x1038 y 0x1802
 	h.recalcPlayerEquipStatsFromDB(p)
 	if p.Char != nil {
 		if maxHP := int(p.EffectiveMaxHP()); maxHP > 0 && p.Char.CurHP > maxHP {
@@ -3077,6 +3083,7 @@ func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
 		}
 	}
 	player.ActiveSetEffects = h.evaluateEquippedSetEffects(player, eqItems)
+	player.RecalculatePassiveStats(h.dataStore)
 }
 
 // syncPlayerEquipsAndStats actualiza el mapa de equipos del jugador, recalcula stats de equipo

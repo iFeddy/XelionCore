@@ -347,6 +347,9 @@ func (gl *MapGameLoop) tick1s() {
 				if regenSP < 5 {
 					regenSP = 5
 				}
+				if p.PassiveStats.SPRecover > 0 {
+					regenSP += p.PassiveStats.SPRecover
+				}
 				if p.Char.CurSP < p.MaxSP {
 					p.Char.CurSP += regenSP
 					if p.Char.CurSP > p.MaxSP {
@@ -368,6 +371,9 @@ func (gl *MapGameLoop) tick1s() {
 					regenSP := (p.MaxSP * 5) / 100
 					if regenSP < 5 {
 						regenSP = 5
+					}
+					if p.PassiveStats.SPRecover > 0 {
+						regenSP += p.PassiveStats.SPRecover
 					}
 					if p.Char.CurHP > 0 && p.Char.CurHP < p.MaxHP {
 						p.Char.CurHP += regenHP

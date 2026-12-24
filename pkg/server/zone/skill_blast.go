@@ -186,7 +186,7 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 				hpCmd.WriteUint16(tp.NextHPChangeOrder())
 				_ = tp.Client.SendPacket(hpCmd)
 			}
-			appliedAb := h.applySkillAbStatesToPlayer(tp, skill, empKeep)
+			appliedAb := h.applySkillAbStatesToPlayerWithCaster(caster, tp, skill, empKeep)
 			return skillDamageTarget{
 				Handle:    tp.MapObjectID,
 				Damage:    uint32(actualHealed),
@@ -206,7 +206,7 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 			if isCure || isDispelEnemy {
 				dispelled = h.applyCureOrDispel(te, isCure, isDispelEnemy, maxRemove)
 			}
-			appliedAb := h.applySkillAbStatesToPlayer(te, skill, empKeep)
+			appliedAb := h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
 			var restHP uint32
 			if te.Char != nil {
 				restHP = uint32(te.Char.CurHP)
@@ -289,6 +289,8 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 				curHP = uint32(te.Char.CurHP)
 			}
 		}
+		// PSkillSetAbstate: PS_MEDMGMISSCRIUPRATE (3) al fallar ataque con skill (Shame01..04)
+		h.TriggerPassiveSetAbstate(caster, PS_MEDMGMISSCRIUPRATE, caster, true, nil)
 		return skillDamageTarget{
 			Handle:   targetHandle,
 			Damage:   0,
@@ -336,7 +338,12 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
 		if !isDead {
 			appliedAb = h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+			h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
+			if skill != nil && skill.Area > 0 {
+				h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
+			}
 		}
+		h.TriggerPassiveSetAbstate(caster, PS_SKILLSPUSEDOWN, caster, true, nil)
 		return skillDamageTarget{
 			Handle:    te.Handle,
 			Damage:    uint32(dmg),
@@ -374,8 +381,13 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 				_ = te.Client.SendPacket(hpCmd)
 			}
 			if !isDead {
-				appliedAb = h.applySkillAbStatesToPlayer(te, skill, empKeep)
+				appliedAb = h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
+				h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
+				if skill != nil && skill.Area > 0 {
+					h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
+				}
 			}
+			h.TriggerPassiveSetAbstate(caster, PS_SKILLSPUSEDOWN, caster, true, nil)
 		}
 		return skillDamageTarget{
 			Handle:    te.MapObjectID,
@@ -493,15 +505,24 @@ func (h *Handler) applyOneAbStateToPlayer(target *ZonePlayer, abID uint16, name 
 	}
 }
 
-// applySkillAbStatesToPlayer aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill
-// sumando el bono de duración de empower track 2 (Zone.exe 0x005824A7..0x00582791),
-// enviando 0x2429 + 0x2427 y propagando PartyState1 a miembros de party en rango sin duplicar el aura Main.
+// applySkillAbStatesToPlayer aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill.
 func (h *Handler) applySkillAbStatesToPlayer(target *ZonePlayer, skill *SkillDef, empKeep uint8) bool {
+	return h.applySkillAbStatesToPlayerWithCaster(target, target, skill, empKeep)
+}
+
+// applySkillAbStatesToPlayerWithCaster aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill
+// sumando el bono de duración de empower track 2 (Zone.exe 0x005824A7..0x00582791) y PassiveStats.KeepTimeBuffUPRate,
+// enviando 0x2429 + 0x2427 y propagando PartyState1 a miembros de party en rango sin duplicar el aura Main.
+func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlayer, skill *SkillDef, empKeep uint8) bool {
 	if target == nil || skill == nil || h.dataStore == nil {
 		return false
 	}
 	applied := false
 	extraDur := time.Duration(skill.EmpowerKeepTimeBonus(empKeep)) * time.Millisecond
+	keepTimeUpRate := 0
+	if caster != nil {
+		keepTimeUpRate = caster.PassiveStats.KeepTimeBuffUPRate
+	}
 	for _, entry := range skill.AbStates {
 		if entry.Name == "" || entry.Name == "-" || entry.SucRate <= 0 {
 			continue
@@ -514,6 +535,9 @@ func (h *Handler) applySkillAbStatesToPlayer(target *ZonePlayer, skill *SkillDef
 			continue
 		}
 		dur += extraDur
+		if keepTimeUpRate > 0 && (def == nil || def.DispelIndex != DA_DEBUFF) {
+			dur += time.Duration((int64(dur) * int64(keepTimeUpRate)) / 1000)
+		}
 
 		// Si el estado es un portador de aura de party (ej. StaMentalShoutMain con PartyState1 = StaMentalShout),
 		// aplicar únicamente PartyState1 visible al lanzador y a los miembros de la party en PartyRange

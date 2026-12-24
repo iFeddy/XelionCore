@@ -300,17 +300,49 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 12. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): aprende skill por InxName (excluyendo Class 13 SilverWings)
+	// 12. UseItemSkillScroll::uib_Effect (Zone.exe VA 0x00599D30): aprende skill activa o pasiva por InxName
+	// validando prerrequisitos csl_PreSkillCheck / cpl_PreSkillCheck (0x00447110 / 0x00445810) (excluyendo Class 13 SilverWings)
 	if info.Class != 13 && h.dataStore != nil && h.dataStore.SkillCatalog != nil && h.charRepo != nil {
 		if skDef := h.dataStore.SkillCatalog.GetByInx(inxName); skDef != nil && skDef.ID > 0 {
-			_ = h.charRepo.SaveCharacterSkill(player.Char.ID, &database.CharacterSkill{
+			if !CheckActivePreSkill(player, skDef, h.dataStore.SkillCatalog) {
+				res.skipConsume = true
+				res.errCode = 0x070C
+				return res
+			}
+			newSk := &database.CharacterSkill{
 				CharNo:     player.Char.ID,
 				SkillNo:    skDef.ID,
 				SkillLevel: 1,
-			})
+			}
+			player.SetLearnedSkill(newSk)
+			_ = h.charRepo.SaveCharacterSkill(player.Char.ID, newSk)
 			if player.Client != nil {
 				pw := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SKILLTEACHSUC_ACK)
 				pw.WriteUint16(skDef.ID)
+				_ = player.Client.SendPacket(pw)
+			}
+			return res
+		}
+		if psDef := h.dataStore.SkillCatalog.GetPassiveByInx(inxName); psDef != nil {
+			if !CheckPassivePreSkill(player, psDef, h.dataStore.SkillCatalog) {
+				res.skipConsume = true
+				res.errCode = 0x070C
+				return res
+			}
+			oldSnap := snapshotPlayerParams(player)
+			newSk := &database.CharacterSkill{
+				CharNo:     player.Char.ID,
+				SkillNo:    psDef.DBID,
+				SkillLevel: 1,
+			}
+			player.SetLearnedSkill(newSk)
+			_ = h.charRepo.SaveCharacterSkill(player.Char.ID, newSk)
+			player.RecalculatePassiveStats(h.dataStore)
+			sendPlayerParamDiffs(player, oldSnap)
+			if player.Client != nil {
+				pw := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SKILL_LEARNSUC_CMD)
+				pw.WriteUint16(psDef.ID)
+				pw.WriteByte(1)
 				_ = player.Client.SendPacket(pw)
 			}
 			return res

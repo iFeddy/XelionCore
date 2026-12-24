@@ -377,6 +377,11 @@ type ZonePlayer struct {
 	AbResistDisease int
 	AbResistCurse   int
 	AbPolymorphID   uint16
+	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
+	PassiveStats    PassiveParamContainer
+	BaseLP          int
+	MaxLP           int
+	CurLP           int
 	LoginTime       time.Time
 	LastWarpTime    time.Time
 
@@ -852,7 +857,7 @@ func (p *ZonePlayer) EffectiveInt() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt, p.AbInt+p.ChargedBonuses.AllStatsBonus, p.AbIntRate)
+	v := applyStatWithRate(uint32(p.LevelParam.Intelligence)+uint32(p.Int)+p.EquipInt+uint32(p.PassiveStats.Intel), p.AbInt+p.ChargedBonuses.AllStatsBonus, p.AbIntRate)
 	if v < 1 {
 		return 1
 	}
@@ -876,7 +881,8 @@ func (p *ZonePlayer) ROERawMinWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
+	base := p.EffectiveStr() + p.EquipMinWC + uint32(p.PassiveStats.WeaponWCFlat)
+	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
 	if v < 1 {
 		return 1
 	}
@@ -896,7 +902,8 @@ func (p *ZonePlayer) ROERawMaxWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
+	base := p.EffectiveStr() + p.EquipMaxWC + uint32(p.PassiveStats.WeaponWCFlat)
+	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
 	if v < 1 {
 		return 1
 	}
@@ -944,7 +951,7 @@ func (p *ZonePlayer) EffectiveTB() uint32 {
 	if p == nil {
 		return 1
 	}
-	return p.EffectiveDex() + applyStatWithRate(p.EquipTB, p.AbTB, p.AbTBRate) + uint32(p.FreeBonus.EvasionRate)
+	return p.EffectiveDex() + applyStatWithRate(p.EquipTB+uint32(p.PassiveStats.TB), p.AbTB, p.AbTBRate) + uint32(p.FreeBonus.EvasionRate)
 }
 
 // ROERawMinMA devuelve MinMA de Parameter::Container (ROE::CalcMAlow @ 0x004FD640) SIN FreeStatTable[Int].
@@ -952,7 +959,8 @@ func (p *ZonePlayer) ROERawMinMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
+	base := p.EffectiveInt() + p.EquipMinMA + uint32(p.PassiveStats.WeaponMAFlat)
+	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
 		return 1
 	}
@@ -972,7 +980,8 @@ func (p *ZonePlayer) ROERawMaxMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
+	base := p.EffectiveInt() + p.EquipMaxMA + uint32(p.PassiveStats.WeaponMAFlat)
+	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
 		return 1
 	}
@@ -1064,7 +1073,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 		return uint32(p.GMMaxSP)
 	}
 	if p.LevelParam.MaxSP <= 0 {
-		v := applyStatWithRate(uint32(p.MaxSP), p.AbMaxSP, p.AbMaxSPRate+p.ChargedBonuses.MaxSPRatePermille)
+		v := applyStatWithRate(uint32(p.MaxSP)+uint32(p.PassiveStats.MaxSP), p.AbMaxSP, p.AbMaxSPRate+p.ChargedBonuses.MaxSPRatePermille)
 		if v < 1 {
 			return 1
 		}
@@ -1076,7 +1085,7 @@ func (p *ZonePlayer) EffectiveMaxSP() uint32 {
 		baseSP = 1
 	}
 	scaled := (baseSP * (1000 + p.AbMaxSPRate + p.ChargedBonuses.MaxSPRatePermille)) / 1000
-	total := scaled + int(p.EquipMaxSP) + p.AbMaxSP
+	total := scaled + int(p.EquipMaxSP) + p.AbMaxSP + p.PassiveStats.MaxSP
 	if total < 1 {
 		return 1
 	}

@@ -353,6 +353,7 @@ func (h *Handler) handleSkillUnlearnReq(client *network.Client, pkt *protocol.Pa
 		}
 	}
 
+	oldSnap := snapshotPlayerParams(player)
 	player.RemoveLearnedSkill(skillIndex)
 	_ = h.charRepo.DeleteCharacterSkill(player.Char.ID, int16(skillIndex))
 
@@ -361,6 +362,8 @@ func (h *Handler) handleSkillUnlearnReq(client *network.Client, pkt *protocol.Pa
 	if skillIndex >= PassiveSkillIDOffset {
 		errCode = 0x1505 // Passive skill unlearn (Zone.exe VA 0x0057F2A6)
 		ackSkillID = skillIndex - PassiveSkillIDOffset
+		player.RecalculatePassiveStats(h.dataStore)
+		sendPlayerParamDiffs(player, oldSnap)
 	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_UNLEARN_ACK)
