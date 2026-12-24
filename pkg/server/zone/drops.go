@@ -320,14 +320,17 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 	looterOwnerCharID, looterPlayer := h.resolveTopDamageLooter(zMap, dmgSnap, killer)
 	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
 
-	// 2b. MobAbStateDropSetting.shn (Zone.exe BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck @ 0x005D3880)
+	// 2b. MobAbStateDropSetting.shn + GroupAbState.shn (Zone.exe BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck @ 0x005D3880)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
-		if bonusDrops := mob.EvalAbStateDropBonus(h.dataStore.MobCatalog); bonusDrops > 0 {
+		if bonusDrops := mob.EvalAbStateDropBonusWithSkillCatalog(h.dataStore.MobCatalog, h.dataStore.SkillCatalog); bonusDrops > 0 {
 			for i := 0; i < bonusDrops; i++ {
 				h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
 			}
 		}
 	}
+
+	// 2c. StateMob.shn: al morir un ConditionMobInx, limpiar AbStates vinculados en TargetMobInx vivos
+	h.EvaluateStateMobOnDeath(zMap, mob)
 
 	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458), MobKillLog.shn y BroadAtDead (0x244C)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {

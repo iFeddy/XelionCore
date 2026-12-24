@@ -449,6 +449,11 @@ func (gl *MapGameLoop) tick1s() {
 	// Tick de zonas persistentes en el suelo (MagicField: Inferno, FrostNova, etc.)
 	gl.tickMagicFields(now)
 
+	// Tick de proximidad para auras Party/GldAca/WedCpl (AbnormalStateElement*)
+	if gl.zMap.handler != nil {
+		gl.zMap.handler.TickAuraProximity(gl.zMap, now)
+	}
+
 	// Tick de script Lua KQ activo (1 Hz, Zone.exe CinemaComplex @ 0x005089A0)
 	if gl.zMap.KQScriptActive {
 		gl.zMap.TickKQScript()

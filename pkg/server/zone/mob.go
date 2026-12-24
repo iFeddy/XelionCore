@@ -1062,6 +1062,10 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	if broadcast {
 		m.BroadcastMobSpawn(mob, true)
 	}
+	// StateMob.shn: evaluar estados dependientes de monstruos vivos en el mapa
+	if m.handler != nil {
+		m.handler.EvaluateStateMobOnSpawn(m, mob)
+	}
 	return mob
 }
 

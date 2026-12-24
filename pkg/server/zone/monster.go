@@ -267,6 +267,12 @@ func (m *ZoneMonster) IsSameSpecies(other *ZoneMonster) bool {
 // (Zone.exe @ 0x005D3880): evalúa MobAbStateDropSetting.shn al morir el mob y retorna
 // la cantidad de drops extra ganados (acotada por MaxCount).
 func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
+	return m.EvalAbStateDropBonusWithSkillCatalog(cat, nil)
+}
+
+// EvalAbStateDropBonusWithSkillCatalog evalúa MobAbStateDropSetting.shn resolviendo tanto
+// ABStateInx directos como GroupAbStateIDX de GroupAbState.shn.
+func (m *ZoneMonster) EvalAbStateDropBonusWithSkillCatalog(cat *MobCatalog, skillCat *SkillCatalog) int {
 	if m == nil || cat == nil {
 		return 0
 	}
@@ -279,16 +285,30 @@ func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
 	if len(m.ActiveStates) == 0 {
 		return 0
 	}
+	matchRule := func(r MobAbStateDropEntry) (bool, int) {
+		for _, st := range m.ActiveStates {
+			if st == nil {
+				continue
+			}
+			if strings.EqualFold(st.Name, r.ABStateInx) {
+				return true, st.Level
+			}
+		}
+		if skillCat != nil && r.ABStateInx != "" {
+			if ok, lvl := HasGroupAbState(m.ActiveStates, skillCat, r.ABStateInx); ok {
+				return true, lvl
+			}
+		}
+		return false, 0
+	}
+
 	dropType := rules[0].DropType
 	maxCnt := int(rules[0].MaxCount)
 	if dropType == 0 {
 		matched := 0
 		for _, r := range rules {
-			for _, st := range m.ActiveStates {
-				if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
-					matched++
-					break
-				}
+			if ok, _ := matchRule(r); ok {
+				matched++
 			}
 		}
 		if maxCnt > 0 && matched > maxCnt {
@@ -298,17 +318,14 @@ func (m *ZoneMonster) EvalAbStateDropBonus(cat *MobCatalog) int {
 	}
 	// DropType == 1: retornar fuerza/nivel del primer AbState coincidente (acotado por MaxCount)
 	for _, r := range rules {
-		for _, st := range m.ActiveStates {
-			if st != nil && strings.EqualFold(st.Name, r.ABStateInx) {
-				lvl := st.Level
-				if lvl <= 0 {
-					lvl = 1
-				}
-				if maxCnt > 0 && lvl > maxCnt {
-					lvl = maxCnt
-				}
-				return lvl
+		if ok, lvl := matchRule(r); ok {
+			if lvl <= 0 {
+				lvl = 1
 			}
+			if maxCnt > 0 && lvl > maxCnt {
+				lvl = maxCnt
+			}
+			return lvl
 		}
 	}
 	return 0

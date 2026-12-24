@@ -84,6 +84,24 @@ type ActiveAbState struct {
 	LPAmount        int
 	MinHPFloor      int
 	PolymorphID     uint16
+
+	// Metadatos oficiales de AbstateElement (Zone.exe @ 0x0040D020 / 0x0040A340 / 0x00875228)
+	StateType         uint16                   // SubAbState.Type (0x875230)
+	SubType           uint16                   // SubAbState.SubType (0x875232)
+	StateGrade        int                      // AbState.StateGrade
+	Actions           [4]SubAbStateAction      // 4 pares (ActionIndex, ActionArg) para bp_AbStateChange
+	ElementKind       AbnormalStateElementKind // Uno de los 12 ciclos de vida AbnormalStateElement*
+	EnchantFrom       int                      // AbnormalStateContainer::EnchantFrom (EF_*)
+	CasterHandle      uint16                   // Handle del caster (aeo_GetCaster)
+	CasterLevel       uint8                    // Nivel del caster al aplicar (aeo_GetCasterLevel @ 0x00401260)
+	CasterAttackPower int                      // Poder de ataque WC/MA al aplicar (aeo_GetCasterAttackPower @ 0x00401270)
+	RestCount         int                      // Cargas restantes (AbnormalStateRestCount / RestCountHPRate)
+	ResistGTI         int                      // SAA_GTIRESISTRATE (56)
+	ResistSpeed       int                      // SAA_SPEEDRESISTRATE (116)
+	AuraSourceHandle  uint16                   // Handle del portador de aura Party/GldAca/WedCpl (0 si directo)
+	FromMapBuff       bool                     // Aplicado por MapBuff.shn (mbdb_SetAbstate @ 0x004645C0)
+	FromStateField    bool                     // Aplicado por StateField.shn con StateSet==1
+	FromStateMob      bool                     // Aplicado por StateMob.shn
 }
 
 // applySubAbStateActions traduce los 4 pares ActionIndex/ActionArg oficiales de SubAbstate.shn
@@ -273,8 +291,14 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			}
 		case SAA_DMGDOWNRATE:
 			st.DmgDownRate += a.Arg
+		case SAA_COUNT:
+			if a.Arg > 0 {
+				st.RestCount = a.Arg
+			}
+		case SAA_GTIRESISTRATE:
+			st.ResistGTI += a.Arg
 		case SAA_SPEEDRESISTRATE:
-			// Resistencia a reducción de velocidad (implementado en Fase 29E)
+			st.ResistSpeed += a.Arg
 		}
 	}
 	if hasNoMove && hasNoAttack {
@@ -348,7 +372,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, mh, mhR, mb, mbR, maxHP, maxHPR, maxSP, maxSPR int
 	var critR, dmgR, dmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, castMod, castDelay, useSPR, useSPDown, lpAmt, minHP int
 	var delCast, ignoreCD bool
-	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur int
+	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur, resGTI, resSpd int
 	var polyID uint16
 	for _, st := range p.ActiveStates {
 		if st == nil {
@@ -411,6 +435,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		resPsn += st.ResistPoison
 		resDss += st.ResistDisease
 		resCur += st.ResistCurse
+		resGTI += st.ResistGTI
+		resSpd += st.ResistSpeed
 		if st.PolymorphID != 0 {
 			polyID = st.PolymorphID
 		}
@@ -459,6 +485,8 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbResistPoison = resPsn
 	p.AbResistDisease = resDss
 	p.AbResistCurse = resCur
+	p.AbResistGTI = resGTI
+	p.AbResistSpeed = resSpd
 	p.AbPolymorphID = polyID
 	if p.GetMoveSpeed(true) != oldWalk || p.GetMoveSpeed(false) != oldRun {
 		p.SendMoveSpeed()

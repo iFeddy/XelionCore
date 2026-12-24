@@ -383,7 +383,12 @@ type ZonePlayer struct {
 	AbResistPoison  int
 	AbResistDisease int
 	AbResistCurse   int
+	AbResistGTI     int
+	AbResistSpeed   int
 	AbPolymorphID   uint16
+	// Identificadores sociales usados por auras GldAca / WedCpl (AbnormalStateElement*)
+	GuildAcademyID      int64
+	CouplePartnerCharID int64
 	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
 	PassiveStats    PassiveParamContainer
 	BaseLP          int

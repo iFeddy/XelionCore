@@ -306,7 +306,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				IsAbState: appliedAb || dispelled,
 			}, false
 		case *ZoneMonster:
-			appliedAb := h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+			appliedAb := h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
 			if caster != nil && caster.CurrentMap != nil {
 				applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, 0, 0)
 				caster.CurrentMap.stopMonsterMovement(te)
@@ -433,7 +433,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
 		if !isDead {
 			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
-			appliedAb = h.applySkillAbStatesToMonster(caster.CurrentMap, te, skill, empKeep)
+			appliedAb = h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
 			h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
 			if skill != nil && skill.Area > 0 {
 				h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
@@ -570,21 +570,106 @@ func (h *Handler) resolveAbStateInfo(name string, strength int) (id uint16, dur 
 // sincroniza stats en cliente y envía los paquetes oficiales S2C:
 // PROTO_NC_BAT_ABSTATEINFORM_CMD (0x2429, 8B) al jugador y PROTO_NC_BAT_ABSTATESET_CMD (0x2426, 6B) al AOI.
 func (h *Handler) applyOneAbStateToPlayer(target *ZonePlayer, abID uint16, name string, strength int, dur time.Duration, isBuff bool, sub *SubAbStateDef) {
-	if target == nil {
-		return
+	var abDef *AbStateDef
+	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		abDef = h.dataStore.SkillCatalog.LookupAbStateByIndex(abID)
 	}
+	h.applyOneAbStateToPlayerWithContext(target, target, abID, name, strength, dur, isBuff, abDef, sub, EF_JUSTENCHANTBATTLEOBJECT, 0)
+}
+
+// applyOneAbStateToPlayerWithContext porta el pipeline completo so_AbnormalState_Set (0x004161C0) ->
+// fm_IsRefuseAbstate (0x00464540) -> resistencias del jugador -> asl_AbstateSet (0x0040D020) /
+// bp_AbStateChange (0x00591CE0) -> 12 AbnormalStateElement* lifecycles.
+func (h *Handler) applyOneAbStateToPlayerWithContext(
+	caster, target *ZonePlayer,
+	abID uint16,
+	name string,
+	strength int,
+	dur time.Duration,
+	isBuff bool,
+	abDef *AbStateDef,
+	sub *SubAbStateDef,
+	enchantFrom int,
+	auraSourceHandle uint16,
+) bool {
+	if target == nil {
+		return false
+	}
+	var cat *SkillCatalog
+	if h != nil && h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
+	if abDef == nil && cat != nil {
+		abDef = cat.LookupAbStateByIndex(abID)
+	}
+
+	// 1. StateField.shn (FieldMap::fm_IsRefuseAbstate @ 0x00464540): rechazar si StateSet == 0 en el mapa
+	if cat != nil && target.CurrentMap != nil {
+		if IsRefuseAbStateOnMap(cat, target.CurrentMap, target.CurrentMap.MapID, name) {
+			return false
+		}
+	}
+
+	// 2. Resistencias del jugador por DispelAttr / SubDispelAttr (Poison, Disease, Curse, GTI, Speed)
+	if !isBuff && abDef != nil && CheckPlayerAbStateResist(target, abDef, nil) {
+		return false
+	}
+
+	// 3. Prioridad, sobreescritura y Duplicate stacking (asl_AbstateSet @ 0x0040D020 + bp_AbStateChange @ 0x00591CE0)
+	decision := CheckAndResolveAbStateSet(target.ActiveStates, cat, abDef, sub, strength)
+	if decision.Result == SAP_VANISH {
+		return false
+	}
+	resolvedStrength := decision.ResolvedStrength
+	// Si Duplicate incrementó la fuerza, re-resolver SubAbStateDef para la fuerza nueva
+	if resolvedStrength != strength && cat != nil {
+		if upgradedSub := cat.LookupSubAbState(name, resolvedStrength); upgradedSub != nil {
+			sub = upgradedSub
+		}
+	}
+
+	// Remover estados existentes más débiles reemplazados por SAP_SUBSCRIPT
+	for _, rid := range decision.ReplaceIDs {
+		h.removeAndNotifyPlayerAbState(target, target.CurrentMap, rid)
+	}
+
 	st := &ActiveAbState{
-		ID:        abID,
-		Name:      name,
-		Level:     strength,
-		Duration:  dur,
-		ExpiresAt: time.Now().Add(dur),
-		IsBuff:    isBuff,
-		IsDebuff:  !isBuff,
+		ID:               abID,
+		Name:             name,
+		Level:            resolvedStrength,
+		Duration:         dur,
+		ExpiresAt:        time.Now().Add(dur),
+		IsBuff:           isBuff,
+		IsDebuff:         !isBuff,
+		EnchantFrom:      enchantFrom,
+		AuraSourceHandle: auraSourceHandle,
+	}
+	if caster != nil {
+		st.CasterHandle = caster.MapObjectID
+		if caster.Char != nil {
+			st.CasterLevel = uint8(caster.Char.Level)
+		}
+		// Snapshot de ataque del caster (aeo_GetCasterAttackPower @ 0x00401270)
+		maxWC := int(caster.EffectiveMaxWC())
+		maxMA := int(caster.EffectiveMaxMA())
+		if maxMA > maxWC {
+			st.CasterAttackPower = maxMA
+		} else {
+			st.CasterAttackPower = maxWC
+		}
+	}
+	if abDef != nil {
+		st.StateGrade = int(abDef.StateGrade)
 	}
 	if sub != nil {
+		st.StateType = uint16(sub.Type)
+		st.SubType = uint16(sub.SubType)
+		st.Actions = sub.Actions
 		applySubAbStateActions(st, sub.Actions, target.MaxHP)
 	}
+	elemKind := ResolveAbnormalStateElementKind(abDef, sub)
+	AbnormalStateElementLifecycle{Kind: elemKind}.OnSet(st, target.MaxHP)
+
 	target.AddAbState(st)
 	h.syncPlayerAbStateParams(target)
 
@@ -605,6 +690,7 @@ func (h *Handler) applyOneAbStateToPlayer(target *ZonePlayer, abID uint16, name 
 			broadcastPolymorph(target.CurrentMap, target.MapObjectID, st.PolymorphID, abID)
 		}
 	}
+	return true
 }
 
 // applySkillAbStatesToPlayer aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill.
@@ -614,13 +700,13 @@ func (h *Handler) applySkillAbStatesToPlayer(target *ZonePlayer, skill *SkillDef
 
 // applySkillAbStatesToPlayerWithCaster aplica los hasta 4 AbStates (StaNameA..D) definidos en la skill
 // sumando el bono de duración de empower track 2 (Zone.exe 0x005824A7..0x00582791) y PassiveStats.KeepTimeBuffUPRate,
-// enviando 0x2429 + 0x2427 y propagando PartyState1 a miembros de party en rango sin duplicar el aura Main.
+// enviando 0x2429 + 0x2427 y propagando los hasta 5 PartyState1..5 según PartyRange y PartyEnchantNumber.
 func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlayer, skill *SkillDef, empKeep uint8) bool {
 	if target == nil || skill == nil || h.dataStore == nil {
 		return false
 	}
 	applied := false
-	extraDur := time.Duration(skill.EmpowerKeepTimeBonus(empKeep)) * time.Millisecond
+	extraMs := skill.EmpowerKeepTimeBonus(empKeep)
 	keepTimeUpRate := 0
 	if caster != nil {
 		keepTimeUpRate = caster.PassiveStats.KeepTimeBuffUPRate
@@ -632,67 +718,45 @@ func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlaye
 		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
 			continue
 		}
-		abID, dur, def, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		abID, baseDur, def, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
 		if !ok {
 			continue
 		}
-		dur += extraDur
-		if keepTimeUpRate > 0 && (def == nil || def.DispelIndex != DA_DEBUFF) {
-			dur += time.Duration((int64(dur) * int64(keepTimeUpRate)) / 1000)
-		}
+		isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+		dur := ComputeOfficialAbStateDuration(baseDur, def, extraMs, keepTimeUpRate, isBuff)
 
-		// Si el estado es un portador de aura de party (ej. StaMentalShoutMain con PartyState1 = StaMentalShout),
-		// aplicar únicamente PartyState1 visible al lanzador y a los miembros de la party en PartyRange
-		// para evitar duplicar el ícono con descripción "-".
-		if def != nil && def.PartyStates[0] != "" && def.PartyStates[0] != "-" {
-			if pAbID, _, pDef, pSub, pOK := h.resolveAbStateInfo(def.PartyStates[0], entry.Strength); pOK {
-				pIsBuff := pDef == nil || pDef.DispelIndex != 2
-				h.applyOneAbStateToPlayer(target, pAbID, def.PartyStates[0], entry.Strength, dur, pIsBuff, pSub)
+		// Si el estado es un portador de aura (Party/GldAca/WedCpl con PartyState1..5),
+		// propagar todos los PartyState1..5 válidos al portador y aliados elegibles en rango.
+		if def != nil && def.HasPartyAura() {
+			if h.ApplyAuraAbStates(caster, target, def, entry.Strength, dur) {
 				applied = true
-
-				if h.charRepo != nil && target.Char != nil && target.CurrentMap != nil {
-					if partyNo, _, _, err := h.charRepo.GetPartyByChar(target.Char.ID); err == nil && partyNo > 0 {
-						if members, err := h.charRepo.GetPartyMembers(partyNo); err == nil {
-							tx, ty := target.GetPosition()
-							maxRange := float64(def.PartyRange)
-							if maxRange <= 0 {
-								maxRange = 1600
-							}
-							for _, m := range members {
-								if m == nil || m.CharNo == target.Char.ID {
-									continue
-								}
-								mp := h.findPlayerInMapByCharID(target.CurrentMap, m.CharNo)
-								if mp == nil || mp.Char == nil || mp.State == 3 {
-									continue
-								}
-								mx, my := mp.GetPosition()
-								if math.Hypot(float64(mx-tx), float64(my-ty)) <= maxRange {
-									h.applyOneAbStateToPlayer(mp, pAbID, def.PartyStates[0], entry.Strength, dur, pIsBuff, pSub)
-								}
-							}
-						}
-					}
-				}
-				continue
 			}
+			continue
 		}
 
-		isBuff := def == nil || def.DispelIndex != 2
-		h.applyOneAbStateToPlayer(target, abID, entry.Name, entry.Strength, dur, isBuff, sub)
-		applied = true
+		if h.applyOneAbStateToPlayerWithContext(caster, target, abID, entry.Name, entry.Strength, dur, isBuff, def, sub, EF_JUSTENCHANTBATTLEOBJECT, 0) {
+			applied = true
+		}
 	}
 	return applied
 }
 
 // applySkillAbStatesToMonster aplica los hasta 4 AbStates de la skill a un monstruo vivo
-// y difunde PROTO_NC_BAT_ABSTATESET_CMD (0x2426, 6B) al AOI.
+// aplicando MobResist.shn, asl_AbstateSet/bp_AbStateChange y difunde PROTO_NC_BAT_ABSTATESET_CMD (0x2426, 6B) al AOI.
 func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, skill *SkillDef, empKeep uint8) bool {
+	return h.applySkillAbStatesToMonsterWithCaster(zMap, nil, mob, skill, empKeep)
+}
+
+func (h *Handler) applySkillAbStatesToMonsterWithCaster(zMap *ZoneMap, caster *ZonePlayer, mob *ZoneMonster, skill *SkillDef, empKeep uint8) bool {
 	if mob == nil || skill == nil || h.dataStore == nil {
 		return false
 	}
+	var cat *SkillCatalog
+	if h.dataStore != nil {
+		cat = h.dataStore.SkillCatalog
+	}
 	applied := false
-	extraDur := time.Duration(skill.EmpowerKeepTimeBonus(empKeep)) * time.Millisecond
+	extraMs := skill.EmpowerKeepTimeBonus(empKeep)
 	for _, entry := range skill.AbStates {
 		if entry.Name == "" || entry.Name == "-" || entry.SucRate <= 0 {
 			continue
@@ -700,33 +764,84 @@ func (h *Handler) applySkillAbStatesToMonster(zMap *ZoneMap, mob *ZoneMonster, s
 		if entry.SucRate < 1000 && rand.Intn(1000) >= entry.SucRate {
 			continue
 		}
-		abID, dur, abDef, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
+		abID, baseDur, abDef, sub, ok := h.resolveAbStateInfo(entry.Name, entry.Strength)
 		if !ok {
+			continue
+		}
+		// StateField.shn: rechazar si el mapa prohíbe este estado
+		if cat != nil && zMap != nil && IsRefuseAbStateOnMap(cat, zMap, zMap.MapID, entry.Name) {
 			continue
 		}
 		// Zone.exe ShineMob::so_AbnormalState_Resist (0x00416660): evaluar MobResist.shn por SubDispelIndex
 		if abDef != nil && mob.CheckAbStateResist(abDef.SubDispelIndex) {
 			continue
 		}
-		dur += extraDur
+
+		mob.mu.RLock()
+		decision := CheckAndResolveAbStateSet(mob.ActiveStates, cat, abDef, sub, entry.Strength)
+		mob.mu.RUnlock()
+		if decision.Result == SAP_VANISH {
+			continue
+		}
+		resolvedStr := decision.ResolvedStrength
+		if resolvedStr != entry.Strength && cat != nil {
+			if upgradedSub := cat.LookupSubAbState(entry.Name, resolvedStr); upgradedSub != nil {
+				sub = upgradedSub
+			}
+		}
+
+		dur := ComputeOfficialAbStateDuration(baseDur, abDef, extraMs, 0, false)
 		st := &ActiveAbState{
-			ID:        abID,
-			Name:      entry.Name,
-			Level:     entry.Strength,
-			Duration:  dur,
-			ExpiresAt: time.Now().Add(dur),
-			IsDebuff:  true,
+			ID:          abID,
+			Name:        entry.Name,
+			Level:       resolvedStr,
+			Duration:    dur,
+			ExpiresAt:   time.Now().Add(dur),
+			IsDebuff:    true,
+			EnchantFrom: EF_JUSTENCHANTBATTLEOBJECT,
+		}
+		if caster != nil {
+			st.CasterHandle = caster.MapObjectID
+			if caster.Char != nil {
+				st.CasterLevel = uint8(caster.Char.Level)
+			}
+			maxWC := int(caster.EffectiveMaxWC())
+			maxMA := int(caster.EffectiveMaxMA())
+			if maxMA > maxWC {
+				st.CasterAttackPower = maxMA
+			} else {
+				st.CasterAttackPower = maxWC
+			}
+		}
+		if abDef != nil {
+			st.StateGrade = int(abDef.StateGrade)
 		}
 		if sub != nil {
+			st.StateType = uint16(sub.Type)
+			st.SubType = uint16(sub.SubType)
+			st.Actions = sub.Actions
 			applySubAbStateActions(st, sub.Actions, int(mob.MaxHP))
 		}
+		elemKind := ResolveAbnormalStateElementKind(abDef, sub)
+		AbnormalStateElementLifecycle{Kind: elemKind}.OnSet(st, int(mob.MaxHP))
+
 		mob.mu.Lock()
 		if mob.ActiveStates == nil {
 			mob.ActiveStates = make(map[uint16]*ActiveAbState)
 		}
+		for _, rid := range decision.ReplaceIDs {
+			delete(mob.ActiveStates, rid)
+		}
 		mob.ActiveStates[abID] = st
 		mob.mu.Unlock()
+
 		if zMap != nil {
+			for _, rid := range decision.ReplaceIDs {
+				resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+				resetCmd.WriteUint16(mob.Handle)
+				resetCmd.WriteUint32(uint32(rid))
+				zMap.Broadcast(resetCmd, 0)
+			}
 			setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
 			setCmd.WriteUint16(mob.Handle)
 			setCmd.WriteUint32(uint32(abID))

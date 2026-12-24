@@ -922,6 +922,12 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 
 	// 6. Hook oficial FieldScript "MapLogin" en instancias Lua (Zone.exe cFieldScriptFunc)
 	m.NotifyPlayerMapLogin(p)
+
+	// 7. StateField.shn (StateSet == 1) y MapBuff.shn (mbdb_SetAbstate @ 0x004645C0)
+	if m.handler != nil {
+		m.handler.ApplyStateFieldOnMapEnter(p, m, m.MapID)
+		m.handler.ApplyMapBuffsOnMapEnter(p, m, m.MapID, 0)
+	}
 }
 
 // DropItemHandleMin..DropItemHandleMax define el rango oficial de handles de ítems tirados en el suelo
@@ -1292,6 +1298,12 @@ func (m *ZoneMap) FindGateNear(x, y int, maxDist float64) (*ZoneNPC, bool) {
 func (m *ZoneMap) RemovePlayer(p *ZonePlayer) {
 	// Limpiar mascota activa del jugador antes de abandonar el mapa (preservar DuringPetSummon si es LINK_RESUMMON).
 	m.CleanupPlayerPetOnLeave(p, p != nil && p.PetLinkTransfer)
+
+	// Limpiar AbStates exclusivos de mapa (StateField.shn / MapBuff.shn)
+	if m.handler != nil && p != nil {
+		m.handler.ClearStateFieldOnMapLeave(p, m)
+		m.handler.ClearMapBuffsOnMapLeave(p, m)
+	}
 
 	m.mu.Lock()
 	delete(m.players, p.MapObjectID)
