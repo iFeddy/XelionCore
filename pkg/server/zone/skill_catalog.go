@@ -115,6 +115,32 @@ type SkillDef struct {
 	AddSoul       uint8
 }
 
+// HasSpecial verifica si alguno de los 5 slots SpecialIndex de ActiveSkill.shn coincide con idx.
+func (s *SkillDef) HasSpecial(idx int) bool {
+	if s == nil {
+		return false
+	}
+	for _, sp := range s.Specials {
+		if int(sp.Index) == idx {
+			return true
+		}
+	}
+	return false
+}
+
+// SpecialVal devuelve el SpecialValue asociado al primer slot SpecialIndex == idx (o 0 si no existe).
+func (s *SkillDef) SpecialVal(idx int) int {
+	if s == nil {
+		return 0
+	}
+	for _, sp := range s.Specials {
+		if int(sp.Index) == idx {
+			return sp.Value
+		}
+	}
+	return 0
+}
+
 // IsMagical indica si la skill utiliza escala mágica (MinMA/MaxMA o MinMARate/MaxMARate).
 func (s *SkillDef) IsMagical() bool {
 	if s == nil {
@@ -469,6 +495,9 @@ type PassiveBonusSummary struct {
 	TB                 int
 	MaxSP              int
 	CastingTimeRate    int // Permille (1000 = sin reducción)
+	MACriRate          int // Bono crítico mágico en permille (PassiveSkill.MACriRate)
+	CriDmgUpRate       int // Bono daño crítico en permille (PassiveSkill.CriDmgUpRate)
+	MoveTBUpPlus       int // Bono TB al moverse (PassiveSkill.MoveTBUpPlus)
 }
 
 func weaponTypeToMasterySlot(wt uint8) int {
@@ -590,6 +619,15 @@ func (c *SkillCatalog) ComputePassiveBonuses(p *ZonePlayer) PassiveBonusSummary 
 		}
 		if ps.CastingTimeRate > 0 && ps.CastingTimeRate < out.CastingTimeRate {
 			out.CastingTimeRate = ps.CastingTimeRate
+		}
+		if ps.MACriRate > out.MACriRate {
+			out.MACriRate = ps.MACriRate
+		}
+		if ps.CriDmgUpRate > out.CriDmgUpRate {
+			out.CriDmgUpRate = ps.CriDmgUpRate
+		}
+		if ps.MoveTBUpPlus > out.MoveTBUpPlus {
+			out.MoveTBUpPlus = ps.MoveTBUpPlus
 		}
 	}
 	return out

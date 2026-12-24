@@ -11,8 +11,8 @@ func TestFase4_MoverSkillBashObjAndFld(t *testing.T) {
 	h.dataStore = &DataStore{
 		SkillCatalog: &SkillCatalog{
 			ByID: map[uint16]*SkillDef{
-				401: {ID: 401, SP: 50, Range: 200, DlyTimeMs: 3000, MinWC: 40, MaxWC: 40},
-				402: {ID: 402, SP: 60, Range: 250, Area: 200, TargetNumber: 3, DlyTimeMs: 2000, MinWC: 30, MaxWC: 30},
+				401: {ID: 401, SP: 50, Range: 200, DlyTimeMs: 3000, MinWC: 40, MaxWC: 40, SkillHitType: SHT_ALWAYHIT},
+				402: {ID: 402, SP: 60, Range: 250, Area: 200, TargetNumber: 3, DlyTimeMs: 2000, MinWC: 30, MaxWC: 30, SkillHitType: SHT_ALWAYHIT},
 			},
 		},
 	}
@@ -21,7 +21,7 @@ func TestFase4_MoverSkillBashObjAndFld(t *testing.T) {
 	player.MoverHandle = 777
 	player.Char.CurSP = 5 // Menor que SP de la skill (50/60): Mover NO debe cobrar SP del jugador!
 
-	mob := NewZoneMonster(60, 102, "MoverTarget", "Rou", 50, 0, 0, 5, 200, 50, 0, 0, 0, 0, 0, 0, 50)
+	mob := NewZoneMonster(60, 102, "MoverTarget", "Rou", 50, 0, 0, 5, 2000, 50, 20, 0, 0, 0, 0, 0, 50)
 	mob.IsKillableByUser = true
 	zMap.AddMonster(mob)
 
@@ -34,7 +34,7 @@ func TestFase4_MoverSkillBashObjAndFld(t *testing.T) {
 	if player.Char.CurSP != 5 {
 		t.Errorf("Mover skill no debería consumir SP del jugador, CurSP=%d", player.Char.CurSP)
 	}
-	if mob.CurHP >= 200 {
+	if mob.CurHP >= 2000 {
 		t.Errorf("Mover skill OBJ debería dañar al mob, CurHP=%d", mob.CurHP)
 	}
 	if _, hasCD := player.MoverSkillCooldowns[401]; !hasCD {

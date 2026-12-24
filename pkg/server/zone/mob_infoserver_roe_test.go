@@ -104,21 +104,23 @@ func TestMobInfoServer_ROEPrimaryStatsParity(t *testing.T) {
 		mobLow := &ZoneMonster{Handle: 101, CurHP: 5000, MaxHP: 5000, AC: 20, Con: 1, MR: 20, Men: 1}
 		mobHigh := &ZoneMonster{Handle: 102, CurHP: 5000, MaxHP: 5000, AC: 20, Con: 80, MR: 20, Men: 80}
 
-		physSkill := &SkillDef{ID: 1, MinWC: 50, MaxWC: 50}
-		magSkill := &SkillDef{ID: 2, MinMA: 50, MaxMA: 50}
+		physSkill := &SkillDef{ID: 1, MinWC: 50, MaxWC: 50, SkillHitType: SHT_ALWAYHIT}
+		magSkill := &SkillDef{ID: 2, MinMA: 50, MaxMA: 50, SkillHitType: SHT_ALWAYHIT}
 
 		resLowPhys, _ := h.resolveSkillBlastOnEntity(caster, mobLow, physSkill, 0, 0)
 		resHighPhys, _ := h.resolveSkillBlastOnEntity(caster, mobHigh, physSkill, 0, 0)
-		if int(resLowPhys.Damage)-int(resHighPhys.Damage) != 79 {
-			t.Fatalf("physical skill Con mitigation diff = %d (low=%d high=%d), want 79",
-				int(resLowPhys.Damage)-int(resHighPhys.Damage), resLowPhys.Damage, resHighPhys.Damage)
+		// Fórmula oficial multiplicativa roe_Damage (0x00500510): (atk * (lv + 1)) / def
+		// Con=1 -> def=21 (dmg=25, crit=51); Con=80 -> def=100 (dmg=5, crit=10).
+		if resLowPhys.Damage <= resHighPhys.Damage || resHighPhys.Damage == 0 {
+			t.Fatalf("physical skill Con mitigation unexpected: low=%d high=%d (expected low > high > 0)",
+				resLowPhys.Damage, resHighPhys.Damage)
 		}
 
 		resLowMag, _ := h.resolveSkillBlastOnEntity(caster, mobLow, magSkill, 0, 0)
 		resHighMag, _ := h.resolveSkillBlastOnEntity(caster, mobHigh, magSkill, 0, 0)
-		if int(resLowMag.Damage)-int(resHighMag.Damage) != 79 {
-			t.Fatalf("magic skill Men mitigation diff = %d (low=%d high=%d), want 79",
-				int(resLowMag.Damage)-int(resHighMag.Damage), resLowMag.Damage, resHighMag.Damage)
+		if resLowMag.Damage <= resHighMag.Damage || resHighMag.Damage == 0 {
+			t.Fatalf("magic skill Men mitigation unexpected: low=%d high=%d (expected low > high > 0)",
+				resLowMag.Damage, resHighMag.Damage)
 		}
 	})
 }

@@ -27,11 +27,13 @@ func CalculateAngleDeg(attX, attY, defX, defY float64, defDirect int16) int {
 	return int(diffRad * 180.0 / math.Pi)
 }
 
-// CalculatePhysicalDamage evalúa el daño físico usando fórmulas de combate oficiales gobernadas por data/.
+// CalculatePhysicalDamage evalúa el daño físico usando la fórmula multiplicativa oficial de RulesOfEngagement
+// (roe_Damage 0x00500510 + crítico 2.0x 0x005060BC + DamageByAngle.json).
 func CalculatePhysicalDamage(attackerAtk, defenderDef, angleDeg int, isMonster bool, lvGap int, soulRate int, isCrit bool, combatStore interface{ GetAngleDamageRate(bool, int) int }) int {
-	baseDmg := attackerAtk - defenderDef
-	if baseDmg < 1 {
-		baseDmg = 1
+	dmg := ROEDamageBase(float64(attackerAtk), float64(defenderDef), 1, 1000)
+
+	if isCrit {
+		dmg = ROEApplyCritMultiplier(dmg, 0)
 	}
 
 	angleMult := 1000
@@ -39,24 +41,11 @@ func CalculatePhysicalDamage(attackerAtk, defenderDef, angleDeg int, isMonster b
 		angleMult = combatStore.GetAngleDamageRate(isMonster, angleDeg)
 	}
 
-	// Multiplicador por diferencia de nivel (DamageLvGap)
-	lvGapMult := 1000
-	if lvGap < -5 {
-		lvGapMult = 1500
-	} else if lvGap < 0 {
-		lvGapMult = 1000 + (-lvGap)*100
-	}
-
 	if soulRate <= 0 {
 		soulRate = 1000
 	}
 
-	critMult := 1000
-	if isCrit {
-		critMult = 1500
-	}
-
-	total := float64(baseDmg) * (float64(angleMult) / 1000.0) * (float64(lvGapMult) / 1000.0) * (float64(soulRate) / 1000.0) * (float64(critMult) / 1000.0)
+	total := ((dmg * float64(angleMult)) / 1000.0) * (float64(soulRate) / 1000.0)
 	if total < 1.0 {
 		return 1
 	}
@@ -1677,7 +1666,8 @@ func (h *Handler) handleMoverSkillBashFldCastReq(client *network.Client, pkt *pr
 	player.CastingSkillID = 0
 }
 
-// ExecuteAutoAttack realiza un golpe del bucle de auto-ataque contra el objetivo actual.
+// ExecuteAutoAttack realiza un golpe del bucle de auto-ataque contra el objetivo actual
+// delegando íntegramente el cálculo al motor oficial RulesOfEngagement (roe_engine.go).
 func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	if player == nil || player.CurrentMap == nil || player.TargetHandle == 0 || !player.IsAutoAttacking || !player.CanAttack() {
 		return
@@ -1690,11 +1680,12 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		return
 	}
 
-	// Validar distancia de ataque (rango cuerpo a cuerpo: ~150 unidades)
+	// Validar distancia de ataque real según el arma equipada (ItemInfo.shn) + BodySize del objetivo
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
 	dist := math.Hypot(float64(px-tx), float64(py-ty))
-	if dist > 250.0 {
+	maxRange := PlayerAutoAttackRange(player, targetEntity, h.dataStore)
+	if dist > maxRange {
 		return // Fuera de rango
 	}
 
@@ -1706,26 +1697,17 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	player.LastAttackTime = now
 
 	// 1. Notificar inicio de animación de swing: PROTO_NC_BAT_SWING_START_CMD (0x2447, 9B payload)
+	atkSpeedMs := PlayerAutoAttackSpeedMs(player, h.dataStore)
 	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
 	swingStart.WriteUint16(player.MapObjectID)
 	swingStart.WriteUint16(player.TargetHandle)
-	swingStart.WriteUint8(1)     // actioncode
-	swingStart.WriteUint16(1000) // attackspeed
-	swingStart.WriteUint8(1)     // damageindex
-	swingStart.WriteUint8(1)     // attacksequence
+	swingStart.WriteUint8(1)                 // actioncode
+	swingStart.WriteUint16(uint16(atkSpeedMs)) // attackspeed real desde ItemInfo.shn + AbAtkSpeedRate
+	swingStart.WriteUint8(1)                 // damageindex
+	swingStart.WriteUint8(1)                 // attacksequence
 	player.CurrentMap.Broadcast(swingStart, 0)
 
-	// 2. Verificar impacto (Hit / Miss) — Zone.exe roe_TH (0x004FC700) y roe_TB (0x004FC950)
-	targetTB := 10
-	targetAC := 5
-	switch e := targetEntity.(type) {
-	case *ZoneMonster:
-		targetTB = e.EffectiveTB()
-		targetAC = e.EffectiveAC()
-	case *ZonePlayer:
-		targetTB = int(e.EffectiveTB())
-		targetAC = int(e.EffectiveAC())
-	}
+	// 2. Resolver golpe mediante RulesOfEngagement (NormalPY o NormalMA para Staff/Wand)
 	staticDmg := 0
 	forceCrit := false
 	if player.Char != nil {
@@ -1733,9 +1715,24 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		forceCrit = getGMForceCritical(player.Char.ID)
 	}
 
-	attackerTH := int(player.EffectiveTH()) + 30
-	hit := staticDmg > 0 || forceCrit || CheckHit(attackerTH, targetTB)
-	if !hit {
+	ruleKind := ROENormalPY
+	if wpn := PlayerEquippedWeapon(player, h.dataStore); wpn != nil && (wpn.WeaponType == 3 || wpn.WeaponType == 11) {
+		ruleKind = ROENormalMA
+	}
+
+	res := ROEEvaluate(ruleKind, ROEArg{
+		Attacker:     player,
+		Defender:     targetEntity,
+		SkillRate:    1000,
+		DmgMultiplier: 1000,
+		Range:        int(dist),
+		AngleDeg:     -1,
+		ForceHit:     staticDmg > 0 || forceCrit,
+		ForceCrit:    forceCrit,
+		StaticDamage: staticDmg,
+	}, h.dataStore)
+
+	if res.IsMissed || res.IsBlocked {
 		var curHP uint32
 		switch e := targetEntity.(type) {
 		case *ZoneMonster:
@@ -1752,25 +1749,11 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		return
 	}
 
-	// 3. Evaluar crítico y daño — Zone.exe roe_MaxWC (0x004FEA10) y roe_AC (0x004FCBC0) con applyStatWithRate
-	isCrit := forceCrit
-	var dmg int
-	if staticDmg > 0 {
-		dmg = staticDmg
-	} else {
-		if !isCrit {
-			isCrit = CheckCrit(15, 5)
-		}
-		var targetFacing int16
-		switch e := targetEntity.(type) {
-		case *ZoneMonster:
-			targetFacing = e.GetDirect()
-		case *ZonePlayer:
-			targetFacing = int16(e.Rotation) * 2
-		}
-		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), targetFacing)
-		attackerAtk := int(player.EffectiveMaxWC()) + 15
-		dmg = CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, h.dataStore.CombatStore)
+	dmg := res.Damage
+	isCrit := res.IsCrit
+	if res.IsImmune {
+		dmg = 0
+		isCrit = false
 	}
 
 	var restHP uint32
@@ -1780,25 +1763,33 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	case *ZoneMonster:
 		restHP, isDead = player.CurrentMap.ApplyDamageToMonster(e, player, dmg)
 	case *ZonePlayer:
-		if e.IsGMImmortal {
-			dmg = 0
-			isCrit = false
-		}
-		if dmg > 0 {
-			if e.Char.CurHP <= dmg {
-				e.Char.CurHP = 0
-				e.State = 3 // Dead
-				isDead = true
-			} else {
-				e.Char.CurHP -= dmg
+		if e.Char != nil {
+			if !res.IsImmune && dmg > 0 {
+				dmg = e.AbsorbDamageWithShield(player.CurrentMap, dmg)
 			}
-		}
-		restHP = uint32(e.Char.CurHP)
-		if e.Client != nil {
-			hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
-			hpCmd.WriteUint32(restHP)
-			hpCmd.WriteUint16(e.NextHPChangeOrder())
-			_ = e.Client.SendPacket(hpCmd)
+			if dmg > 0 {
+				if e.Char.CurHP <= dmg {
+					if e.AbMinHPFloor > 0 {
+						e.Char.CurHP = e.AbMinHPFloor
+					} else {
+						e.Char.CurHP = 0
+						e.State = 3 // Dead
+						isDead = true
+					}
+				} else {
+					e.Char.CurHP -= dmg
+					if e.AbMinHPFloor > 0 && e.Char.CurHP < e.AbMinHPFloor {
+						e.Char.CurHP = e.AbMinHPFloor
+					}
+				}
+			}
+			restHP = uint32(e.Char.CurHP)
+			if e.Client != nil {
+				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+				hpCmd.WriteUint32(restHP)
+				hpCmd.WriteUint16(e.NextHPChangeOrder())
+				_ = e.Client.SendPacket(hpCmd)
+			}
 		}
 	}
 

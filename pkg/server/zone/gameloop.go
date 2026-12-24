@@ -1,7 +1,6 @@
 package zone
 
 import (
-	"math"
 	"sync"
 	"time"
 
@@ -112,146 +111,11 @@ func (gl *MapGameLoop) tick100ms() {
 			gl.zMap.handler.TickPetCombat(p, now)
 			gl.zMap.handler.TickActivePetWithDT(p, 0.1)
 		}
-		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() {
-			if now.Sub(p.LastAttackTime) >= 1000*time.Millisecond {
-				gl.executeAutoAttack(p, now)
+		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() && gl.zMap.handler != nil {
+			atkInterval := time.Duration(PlayerAutoAttackSpeedMs(p, gl.zMap.handler.dataStore)) * time.Millisecond
+			if now.Sub(p.LastAttackTime) >= atkInterval {
+				gl.zMap.handler.ExecuteAutoAttack(p, now)
 			}
-		}
-	}
-}
-
-func (gl *MapGameLoop) executeAutoAttack(player *ZonePlayer, now time.Time) {
-	if player == nil || gl.zMap == nil || player.TargetHandle == 0 || !player.IsAutoAttacking || !player.CanAttack() {
-		return
-	}
-
-	targetEntity := gl.zMap.GetEntity(player.TargetHandle)
-	if targetEntity == nil {
-		player.IsAutoAttacking = false
-		player.TargetHandle = 0
-		return
-	}
-
-	px, py := player.GetPosition()
-	tx, ty := targetEntity.GetPosition()
-	dist := math.Hypot(float64(px-tx), float64(py-ty))
-	if dist > 250.0 {
-		return
-	}
-
-	if gl.zMap.blockInfo != nil && gl.zMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
-		return
-	}
-
-	player.LastAttackTime = now
-
-	// 1. Notificar inicio de animación
-	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
-	swingStart.WriteUint16(player.MapObjectID)
-	swingStart.WriteUint16(player.TargetHandle)
-	swingStart.WriteUint8(1)
-	swingStart.WriteUint16(1000)
-	swingStart.WriteUint8(1)
-	swingStart.WriteUint8(1)
-	gl.zMap.Broadcast(swingStart, 0)
-
-	// 2. Verificar hit/miss — Zone.exe roe_TH (0x004FC700) y roe_TB (0x004FC950)
-	targetTB := 10
-	targetAC := 5
-	switch e := targetEntity.(type) {
-	case *ZoneMonster:
-		targetTB = e.EffectiveTB()
-		targetAC = e.EffectiveAC()
-	case *ZonePlayer:
-		targetTB = int(e.EffectiveTB())
-		targetAC = int(e.EffectiveAC())
-	}
-	staticDmg := 0
-	forceCrit := false
-	if player.Char != nil {
-		staticDmg = getGMStaticDamage(player.Char.ID)
-		forceCrit = getGMForceCritical(player.Char.ID)
-	}
-
-	attackerTH := int(player.EffectiveTH()) + 30
-	hit := staticDmg > 0 || forceCrit || CheckHit(attackerTH, targetTB)
-	if !hit {
-		var curHP uint32
-		switch e := targetEntity.(type) {
-		case *ZoneMonster:
-			curHP = uint32(e.CurHP)
-			e.AddAggro(player.MapObjectID, 1)
-			gl.zMap.stopMonsterMovement(e)
-			gl.zMap.faceMonsterToward(e, int32(px), int32(py), true)
-		case *ZonePlayer:
-			if e.Char != nil {
-				curHP = uint32(e.Char.CurHP)
-			}
-		}
-		emitSwingDamage(gl.zMap, player, targetEntity, player.MapObjectID, player.TargetHandle, 0, curHP, false, true, false, 1)
-		return
-	}
-
-	isCrit := forceCrit
-	var dmg int
-	if staticDmg > 0 {
-		dmg = staticDmg
-	} else {
-		if !isCrit {
-			isCrit = CheckCrit(15, 5)
-		}
-		var targetFacing int16
-		switch e := targetEntity.(type) {
-		case *ZoneMonster:
-			targetFacing = e.GetDirect()
-		case *ZonePlayer:
-			targetFacing = int16(e.Rotation) * 2
-		}
-		angle := CalculateAngleDeg(float64(px), float64(py), float64(tx), float64(ty), targetFacing)
-		attackerAtk := int(player.EffectiveMaxWC()) + 15
-		dmg = CalculatePhysicalDamage(attackerAtk, targetAC, angle, true, 0, 1000, isCrit, nil)
-	}
-
-	var restHP uint32
-	var isDead bool
-
-	switch e := targetEntity.(type) {
-	case *ZoneMonster:
-		restHP, isDead = gl.zMap.ApplyDamageToMonster(e, player, dmg)
-	case *ZonePlayer:
-		if e.IsGMImmortal {
-			dmg = 0
-			isCrit = false
-		}
-		if dmg > 0 {
-			if e.Char.CurHP <= dmg {
-				e.Char.CurHP = 0
-				e.State = 3
-				isDead = true
-			} else {
-				e.Char.CurHP -= dmg
-			}
-		}
-		restHP = uint32(e.Char.CurHP)
-		if e.Client != nil {
-			hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
-			hpCmd.WriteUint32(restHP)
-			hpCmd.WriteUint16(e.NextHPChangeOrder())
-			_ = e.Client.SendPacket(hpCmd)
-		}
-	}
-
-	wireDmg := uint16(dmg)
-	if dmg > 0xFFFF {
-		wireDmg = 0xFFFF
-	}
-	emitSwingDamage(gl.zMap, player, targetEntity, player.MapObjectID, player.TargetHandle, wireDmg, restHP, isCrit, false, isDead, 1)
-
-	if isDead {
-		player.IsAutoAttacking = false
-		player.TargetHandle = 0
-		if defP, ok := targetEntity.(*ZonePlayer); ok {
-			sendCharDeadMenu(defP) // el menú va a la víctima, no al atacante
 		}
 	}
 }

@@ -359,9 +359,13 @@ type ZonePlayer struct {
 	AbMaxSP         int
 	AbMaxSPRate     int
 	AbCritRate      int
-	AbDamageRate    int
-	AbDmgDownRate   int
-	AbReflectRate   int
+	AbDamageRate      int
+	AbDmgDownRate     int
+	AbMissRate        int
+	AbPyImmuneRate    int
+	AbMaImmuneRate    int
+	AbShieldBlockRate int
+	AbReflectRate     int
 	AbHealRate      int
 	AbCastTimeMod   int
 	AbMinHPFloor    int
@@ -866,16 +870,37 @@ func (p *ZonePlayer) EffectiveMen() uint32 {
 	return v
 }
 
-// EffectiveMinWC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E2E -> ROE::CalcWClow @ 0x004FDBE0 + FreeStatTable[Str].
-func (p *ZonePlayer) EffectiveMinWC() uint32 {
+// ROERawMinWC devuelve MinWC de Parameter::Container (ROE::CalcWClow @ 0x004FDBE0) SIN FreeStatTable[Str].
+// Usado en RulesOfEngagement::roe_Damage (0x00500A30) para evitar doble conteo de FreeStat antes del cociente.
+func (p *ZonePlayer) ROERawMinWC() uint32 {
 	if p == nil {
 		return 1
 	}
 	v := applyStatWithRate(p.EffectiveStr()+p.EquipMinWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
-		v = 1
+		return 1
 	}
-	return v + uint32(p.FreeBonus.PhysicalAttack)
+	return v
+}
+
+// EffectiveMinWC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E2E -> ROE::CalcWClow @ 0x004FDBE0 + FreeStatTable[Str].
+func (p *ZonePlayer) EffectiveMinWC() uint32 {
+	if p == nil {
+		return 1
+	}
+	return p.ROERawMinWC() + uint32(p.FreeBonus.PhysicalAttack)
+}
+
+// ROERawMaxWC devuelve MaxWC de Parameter::Container (ROE::CalcWChigh @ 0x004FEA10) SIN FreeStatTable[Str].
+func (p *ZonePlayer) ROERawMaxWC() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
+	if v < 1 {
+		return 1
+	}
+	return v
 }
 
 // EffectiveMaxWC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E59 -> ROE::CalcWChigh @ 0x004FEA10 + FreeStatTable[Str].
@@ -883,11 +908,19 @@ func (p *ZonePlayer) EffectiveMaxWC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveStr()+p.EquipMaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
-	if v < 1 {
-		v = 1
+	return p.ROERawMaxWC() + uint32(p.FreeBonus.PhysicalAttack)
+}
+
+// ROERawAC devuelve AC de Parameter::Container (ROE::CalcAC @ 0x004FCBC0) SIN FreeStatTable[Con].
+func (p *ZonePlayer) ROERawAC() uint32 {
+	if p == nil {
+		return 1
 	}
-	return v + uint32(p.FreeBonus.PhysicalAttack)
+	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
+	if v < 1 {
+		return 1
+	}
+	return v
 }
 
 // EffectiveAC replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503EE6 -> ROE::CalcAC @ 0x004FCBC0 + FreeStatTable[Con].
@@ -895,11 +928,7 @@ func (p *ZonePlayer) EffectiveAC() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
-	if v < 1 {
-		v = 1
-	}
-	return v + uint32(p.FreeBonus.PhysicalDef)
+	return p.ROERawAC() + uint32(p.FreeBonus.PhysicalDef)
 }
 
 // EffectiveTH replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F3C -> ROE::CalcTH @ 0x004FC700 + FreeStatTable[Dex].
@@ -918,16 +947,36 @@ func (p *ZonePlayer) EffectiveTB() uint32 {
 	return p.EffectiveDex() + applyStatWithRate(p.EquipTB, p.AbTB, p.AbTBRate) + uint32(p.FreeBonus.EvasionRate)
 }
 
-// EffectiveMinMA replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E8A -> ROE::CalcMAlow @ 0x004FD640 + FreeStatTable[Int].
-func (p *ZonePlayer) EffectiveMinMA() uint32 {
+// ROERawMinMA devuelve MinMA de Parameter::Container (ROE::CalcMAlow @ 0x004FD640) SIN FreeStatTable[Int].
+func (p *ZonePlayer) ROERawMinMA() uint32 {
 	if p == nil {
 		return 1
 	}
 	v := applyStatWithRate(p.EffectiveInt()+p.EquipMinMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
 	if v < 1 {
-		v = 1
+		return 1
 	}
-	return v + uint32(p.FreeBonus.MagicAttack)
+	return v
+}
+
+// EffectiveMinMA replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503E8A -> ROE::CalcMAlow @ 0x004FD640 + FreeStatTable[Int].
+func (p *ZonePlayer) EffectiveMinMA() uint32 {
+	if p == nil {
+		return 1
+	}
+	return p.ROERawMinMA() + uint32(p.FreeBonus.MagicAttack)
+}
+
+// ROERawMaxMA devuelve MaxMA de Parameter::Container (ROE::CalcMAhigh @ 0x004FD910) SIN FreeStatTable[Int].
+func (p *ZonePlayer) ROERawMaxMA() uint32 {
+	if p == nil {
+		return 1
+	}
+	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
+	if v < 1 {
+		return 1
+	}
+	return v
 }
 
 // EffectiveMaxMA replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503EBB -> ROE::CalcMAhigh @ 0x004FD910 + FreeStatTable[Int].
@@ -935,11 +984,19 @@ func (p *ZonePlayer) EffectiveMaxMA() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveInt()+p.EquipMaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
-	if v < 1 {
-		v = 1
+	return p.ROERawMaxMA() + uint32(p.FreeBonus.MagicAttack)
+}
+
+// ROERawMR devuelve MR de Parameter::Container (ROE::CalcMR @ 0x004FD3B0) SIN FreeStatTable[Men].
+func (p *ZonePlayer) ROERawMR() uint32 {
+	if p == nil {
+		return 1
 	}
-	return v + uint32(p.FreeBonus.MagicAttack)
+	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
+	if v < 1 {
+		return 1
+	}
+	return v
 }
 
 // EffectiveMR replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F11 -> ROE::CalcMR @ 0x004FD3B0 + FreeStatTable[Men].
@@ -947,11 +1004,7 @@ func (p *ZonePlayer) EffectiveMR() uint32 {
 	if p == nil {
 		return 1
 	}
-	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
-	if v < 1 {
-		v = 1
-	}
-	return v + uint32(p.FreeBonus.MagicDef)
+	return p.ROERawMR() + uint32(p.FreeBonus.MagicDef)
 }
 
 func (p *ZonePlayer) EffectiveMH() uint32 {

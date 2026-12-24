@@ -234,97 +234,78 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}
 	}
 
-	// 2. Daño físico o mágico (RulesOfEngagementPhisycalSkill / MagicalSkill + bonos de PassiveSkill.shn)
-	atk := calcOfficialSkillAttackPower(caster, skill, empDmg)
-	isMag := skill != nil && skill.IsMagical()
-	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-		pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(caster)
-		if pb.WeaponFlatPlus > 0 {
-			atk += pb.WeaponFlatPlus
-		}
-		rateBoost := pb.WeaponRatePermille
-		if isMag {
-			rateBoost += pb.MARateUp
-		} else {
-			rateBoost += pb.WCRateUp
-		}
-		if rateBoost > 0 {
-			atk += (atk * rateBoost) / 1000
-		}
-	}
-
-	var def int
-	var isOneDmgShield bool
-	var absorbToHeal bool
-	switch te := target.(type) {
-	case *ZoneMonster:
-		// Zone.exe roe_MR (0x004FD3B0): MR + max(1, Men); roe_AC (0x004FCBC0): AC + max(1, Con)
-		if isMag {
-			def = te.EffectiveMR()
-		} else {
-			def = te.EffectiveAC()
-		}
-		if te.ActiveStates != nil {
-			if _, ok := te.ActiveStates[0x16D]; ok {
-				isOneDmgShield = true
-			}
-			if (!isMag && te.ActiveStates[0xC9] != nil) || (isMag && te.ActiveStates[0xCA] != nil) {
-				absorbToHeal = true
-			}
-		}
-	case *ZonePlayer:
-		if isMag {
-			def = int(te.EffectiveMR())
-		} else {
-			def = int(te.EffectiveAC())
-		}
-		if te.HasAbState(0x16D) {
-			isOneDmgShield = true
-		}
-		if (!isMag && te.HasAbState(0xC9)) || (isMag && te.HasAbState(0xCA)) {
-			absorbToHeal = true
-		}
-	}
-
-	dmg := atk - def
-	if caster != nil && caster.AbDamageRate != 0 {
-		dmg += (dmg * caster.AbDamageRate) / 1000
-	}
-	if tp, ok := target.(*ZonePlayer); ok {
-		if tp.AbDmgDownRate > 0 && tp.AbDmgDownRate < 1000 {
-			dmg -= (dmg * tp.AbDmgDownRate) / 1000
-		}
-		if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(tp); pb.DMGMinusRate > 0 && pb.DMGMinusRate < 1000 {
-				dmg -= (dmg * pb.DMGMinusRate) / 1000
-			}
-		}
-	}
-	if dmg < 1 {
-		dmg = 1
-	}
-
-	// Crítico (Zone.exe 0x00505D7C..0x00505E07) + override GM &critical <true|false>
+	// 2. Daño físico, mágico o HealAttack (SS_UNDEADTODMG) vía motor oficial RulesOfEngagement (roe_engine.go)
 	forceCrit := caster != nil && caster.Char != nil && getGMForceCritical(caster.Char.ID)
-	isCrit := false
-	if !isOneDmgShield && (forceCrit || (skill != nil && CheckCritPermille(ROECalcCritRatePermille(50, 0, 0)))) {
-		isCrit = true
-		dmg = (dmg * 1500) / 1000
-	}
-	if isOneDmgShield {
-		dmg = 1
+	staticDmg := 0
+	if caster != nil && caster.Char != nil {
+		staticDmg = getGMStaticDamage(caster.Char.ID)
 	}
 
-	// Override GM &staticdamage (Zone.exe ac_staticdamage @ 0x0041DFD0)
-	if caster != nil && caster.Char != nil {
-		if staticDmg := getGMStaticDamage(caster.Char.ID); staticDmg > 0 {
-			dmg = staticDmg
-			isCrit = forceCrit
+	ruleKind := ROEPhysicalSkill
+	if skill != nil && skill.HasSpecial(SS_UNDEADTODMG) {
+		if mob, isMob := target.(*ZoneMonster); isMob && mob.RaceType == 0x10 {
+			ruleKind = ROEHealAttack
 		}
+	}
+	if ruleKind != ROEHealAttack && skill != nil && skill.IsMagical() {
+		ruleKind = ROEMagicalSkill
+	}
+
+	var ds *DataStore
+	if h != nil {
+		ds = h.dataStore
+	}
+
+	res := ROEEvaluate(ruleKind, ROEArg{
+		Attacker:      caster,
+		Defender:      target,
+		Skill:         skill,
+		EmpDmg:        empDmg,
+		SkillRate:     1000,
+		DmgMultiplier: 1000,
+		AngleDeg:      -1,
+		ForceHit:      staticDmg > 0 || forceCrit,
+		ForceCrit:     forceCrit,
+		StaticDamage:  staticDmg,
+	}, ds)
+
+	// Fallo / bloqueo -> flag 0x0004 (ismissed) en PROTO_NC_BAT_SKILLBASH_HIT_DAMAGE_CMD
+	if res.IsMissed || res.IsBlocked {
+		var curHP uint32
+		var targetHandle uint16
+		switch te := target.(type) {
+		case *ZoneMonster:
+			curHP = uint32(te.CurHP)
+			targetHandle = te.Handle
+			if caster.CurrentMap != nil {
+				te.AddAggro(caster.MapObjectID, 1)
+				caster.CurrentMap.stopMonsterMovement(te)
+				cx, cy := caster.GetPosition()
+				caster.CurrentMap.faceMonsterToward(te, int32(cx), int32(cy), true)
+			}
+		case *ZonePlayer:
+			targetHandle = te.MapObjectID
+			if te.Char != nil {
+				curHP = uint32(te.Char.CurHP)
+			}
+		}
+		return skillDamageTarget{
+			Handle:   targetHandle,
+			Damage:   0,
+			RestHP:   curHP,
+			IsMissed: true,
+		}, false
+	}
+
+	dmg := res.Damage
+	isCrit := res.IsCrit
+	if res.IsImmune {
+		dmg = 0
+		isCrit = false
 	}
 
 	// Absorción daño->heal por AbState 0xC9 (phys) / 0xCA (mag) (Zone.exe 0x00581F26..0x00581FB0)
-	if absorbToHeal {
+	if res.AbsorbToHeal {
 		if tp, ok := target.(*ZonePlayer); ok && tp.Char != nil {
 			tp.Char.CurHP += dmg
 			if tp.Char.CurHP > tp.MaxHP {
@@ -366,19 +347,23 @@ func (h *Handler) resolveSkillBlastOnEntity(caster *ZonePlayer, target GridEntit
 		}, isDead
 	case *ZonePlayer:
 		if te.Char != nil {
-			if te.IsGMImmortal {
-				dmg = 0
-				isCrit = false
-			} else {
+			if !res.IsImmune && dmg > 0 {
 				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
 			}
 			if dmg > 0 {
 				if te.Char.CurHP <= dmg {
-					te.Char.CurHP = 0
-					te.State = 3
-					isDead = true
+					if te.AbMinHPFloor > 0 {
+						te.Char.CurHP = te.AbMinHPFloor
+					} else {
+						te.Char.CurHP = 0
+						te.State = 3
+						isDead = true
+					}
 				} else {
 					te.Char.CurHP -= dmg
+					if te.AbMinHPFloor > 0 && te.Char.CurHP < te.AbMinHPFloor {
+						te.Char.CurHP = te.AbMinHPFloor
+					}
 				}
 			}
 			restHP = uint32(te.Char.CurHP)

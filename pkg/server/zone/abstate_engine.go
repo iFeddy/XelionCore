@@ -66,10 +66,14 @@ type ActiveAbState struct {
 	MaxHPRate     int
 	MaxSPMod      int
 	MaxSPRate     int
-	CritRate      int
-	DamageRate    int
-	DmgDownRate   int
-	ReflectRate   int
+	CritRate        int
+	DamageRate      int
+	DmgDownRate     int
+	MissRate        int
+	PyImmuneRate    int
+	MaImmuneRate    int
+	ShieldBlockRate int
+	ReflectRate     int
 	HealRate      int
 	CastTimeModMs int
 	MinHPFloor    int
@@ -213,6 +217,8 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.HealRate += a.Arg
 		case SAA_REFLECTDAMAGE:
 			st.ReflectRate += a.Arg
+		case SAA_MISSRATE:
+			st.MissRate += a.Arg
 		case SAA_HIDEENEMY:
 			st.IsHide = true
 		case SAA_ACMINUS:
@@ -330,7 +336,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	}
 	var str, strR, con, conR, dex, dexR, intel, intelR, men, menR int
 	var wc, wcR, ac, acR, ma, maR, mr, mrR, th, thR, tb, tbR, mh, mhR, mb, mbR, maxHP, maxHPR, maxSP, maxSPR int
-	var critR, dmgR, dmgDownR, reflR, healR, castMod, minHP int
+	var critR, dmgR, dmgDownR, missR, pyImmR, maImmR, sbR, reflR, healR, castMod, minHP int
 	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur int
 	var polyID uint16
 	for _, st := range p.ActiveStates {
@@ -370,6 +376,10 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		critR += st.CritRate
 		dmgR += st.DamageRate
 		dmgDownR += st.DmgDownRate
+		missR += st.MissRate
+		pyImmR += st.PyImmuneRate
+		maImmR += st.MaImmuneRate
+		sbR += st.ShieldBlockRate
 		reflR += st.ReflectRate
 		healR += st.HealRate
 		castMod += st.CastTimeModMs
@@ -405,6 +415,10 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbCritRate = critR
 	p.AbDamageRate = dmgR
 	p.AbDmgDownRate = dmgDownR
+	p.AbMissRate = missR
+	p.AbPyImmuneRate = pyImmR
+	p.AbMaImmuneRate = maImmR
+	p.AbShieldBlockRate = sbR
 	p.AbReflectRate = reflR
 	p.AbHealRate = healR
 	p.AbCastTimeMod = castMod

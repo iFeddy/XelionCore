@@ -1,0 +1,914 @@
+package zone
+
+import (
+	"math"
+	"math/rand"
+
+	"github.com/iFeddy/XelionCore/pkg/data/item"
+)
+
+// ROERuleKind identifica la subclase oficial de RulesOfEngagement en re/XelZone.exe.
+type ROERuleKind uint8
+
+const (
+	ROENormalPY      ROERuleKind = iota // RulesOfEngagementNormalPY (auto-ataque físico)
+	ROENormalMA                         // RulesOfEngagementNormalMA (auto-ataque mágico)
+	ROEPhysicalSkill                    // RulesOfEngagementPhisycalSkill (skill física)
+	ROEMagicalSkill                     // RulesOfEngagementMagicalSkill (skill mágica)
+	ROEHealAttack                       // RuleOfEngagementHealAttack (SS_UNDEADTODMG contra Undead)
+)
+
+// ROEArg replica ROE_ARGUMENT de re/XelZone.exe para evaluar impacto, bloqueo, inmunidad, crítico y daño.
+type ROEArg struct {
+	Attacker      GridEntity
+	Defender      GridEntity
+	Skill         *SkillDef
+	EmpDmg        uint8 // Nibble 0 de Empower (daño/curación)
+	SkillRate     int   // arg+0x28 en roe_Damage (permille; 0 o <=0 => 1000)
+	DmgMultiplier int   // arg+0x1C en roe_CalcDamage (permille: DamageBySoul / MultiHit DmgRate; 0 o <=0 => 1000)
+	CritBonus     int   // Bono adicional de probabilidad de crítico en permille
+	Range         int   // Distancia del ataque o SkillDef.Range (para chequeo > 300 en roe_FreeStatHitRate)
+	AngleDeg      int   // Si < 0 se calcula automáticamente desde posiciones y encaramiento del defensor
+	AttAttr       int   // Atributo elemental ofensivo (0x0050605C)
+	DefAttr       int   // Atributo elemental defensivo (0x0050606D)
+	ForceHit      bool  // Garantiza impacto (ej. GM staticdamage / forcecritical)
+	ForceCrit     bool  // Fuerza golpe crítico (ej. GM &critical true)
+	DisableCrit   bool  // Deshabilita golpe crítico
+	StaticDamage  int   // Override GM &staticdamage (> 0 omite el cálculo de daño)
+	RandFn        func(n int) int
+}
+
+// ROEResult encapsula el resultado completo de una evaluación de RulesOfEngagement.
+type ROEResult struct {
+	Hit                 bool
+	IsMissed            bool
+	IsBlocked           bool
+	IsImmune            bool
+	IsCrit              bool
+	IsOneDmg            bool
+	AbsorbToHeal        bool
+	Damage              int
+	HitRatePermille     int
+	CritRatePermille    int
+	ShieldBlockPermille int
+	AngleRate           int
+	LvGapRate           int
+}
+
+func roeRand(arg *ROEArg, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	if arg != nil && arg.RandFn != nil {
+		return arg.RandFn(n)
+	}
+	return rand.Intn(n)
+}
+
+// ROEDamageBase replica RulesOfEngagement::roe_Damage (re/XelZone.exe @ 0x00500510):
+//
+//	attackPower = (attackPower * float64(skillRate)) / 1000.0
+//	if attackPower <= 0.0 { attackPower = 1.0 }
+//	if defendPower <= 0.0 { defendPower = 1.0 }
+//	return (attackPower * (float64(attackerLevel) + 1.0)) / defendPower
+func ROEDamageBase(attackPower, defendPower float64, attackerLevel, skillRate int) float64 {
+	if skillRate <= 0 {
+		skillRate = 1000
+	}
+	scaledAtk := (attackPower * float64(skillRate)) / 1000.0
+	if scaledAtk <= 0.0 {
+		scaledAtk = 1.0
+	}
+	if defendPower <= 0.0 {
+		defendPower = 1.0
+	}
+	if attackerLevel < 0 {
+		attackerLevel = 0
+	}
+	return (scaledAtk * (float64(attackerLevel) + 1.0)) / defendPower
+}
+
+// ROENormalPYDamage replica RulesOfEngagementNormalPY::roe_Damage (re/XelZone.exe @ 0x00500A30):
+// suma (attFreePhysAtk - defFreePhysDef) DESPUÉS del cociente multiplicativo roe_Damage.
+func ROENormalPYDamage(attackPower, defendPower float64, attackerLevel, skillRate, attFreePhysAtk, defFreePhysDef int) float64 {
+	return ROEDamageBase(attackPower, defendPower, attackerLevel, skillRate) + float64(attFreePhysAtk-defFreePhysDef)
+}
+
+// ROENormalMADamage replica RulesOfEngagementNormalMA::roe_Damage (re/XelZone.exe @ 0x00500E10):
+// suma (attFreeMagAtk - defFreeMagDef) DESPUÉS del cociente multiplicativo roe_Damage.
+func ROENormalMADamage(attackPower, defendPower float64, attackerLevel, skillRate, attFreeMagAtk, defFreeMagDef int) float64 {
+	return ROEDamageBase(attackPower, defendPower, attackerLevel, skillRate) + float64(attFreeMagAtk-defFreeMagDef)
+}
+
+// ROEApplyAttrFactor replica el bloque de atributo/elemento de roe_CalcDamage (re/XelZone.exe @ 0x0050605C..0x005060B9):
+//   - attAttr > defAttr: dmg * (attAttr - defAttr + 1024) / 1024.0
+//   - attAttr < defAttr: (dmg * 1024.0) / max(1, defAttr - attAttr + 1024)
+func ROEApplyAttrFactor(dmg float64, attAttr, defAttr int) float64 {
+	if attAttr > defAttr {
+		return dmg * float64(attAttr-defAttr+1024) / 1024.0
+	}
+	if attAttr < defAttr {
+		denom := defAttr - attAttr + 1024
+		if denom <= 0 {
+			denom = 1
+		}
+		return (dmg * 1024.0) / float64(denom)
+	}
+	return dmg
+}
+
+// ROEApplyCritMultiplier replica el multiplicador crítico oficial de roe_CalcDamage (re/XelZone.exe @ 0x005060BC..0x005060F8):
+//
+//	dmg = dmg*2.0 + (dmg * float64(criDmgUpRate)) / 1000.0
+func ROEApplyCritMultiplier(dmg float64, criDmgUpRate int) float64 {
+	return dmg*2.0 + (dmg*float64(criDmgUpRate))/1000.0
+}
+
+// ROELevelGapRate consulta DamageLvGapPVE.shn (0x005C8220), DamageLvGapEVP.shn (0x005C8280)
+// o DamageLvGapPVP.shn (0x005C81C0) según el tipo de atacante y defensor.
+func ROELevelGapRate(cat *SkillCatalog, attackerIsPlayer, defenderIsPlayer bool, attLv, defLv int) int {
+	if cat == nil {
+		return 1000
+	}
+	if attackerIsPlayer && !defenderIsPlayer {
+		// Player -> Mob (0x005C8220): gap = mobLv - plyLv, primera fila con gap <= row.LvGap
+		gap := defLv - attLv
+		for _, row := range cat.DamageLvGapPVE {
+			if gap <= int(row.LvGap) {
+				if row.DamageRate > 0 {
+					return int(row.DamageRate)
+				}
+				return 1000
+			}
+		}
+		return 1000
+	}
+	if !attackerIsPlayer && defenderIsPlayer {
+		// Mob -> Player (0x005C8280): gap = mobLv - plyLv, primera fila con gap <= row.LvGap
+		gap := attLv - defLv
+		for _, row := range cat.DamageLvGapEVP {
+			if gap <= int(row.LvGap) {
+				if row.DamageRate > 0 {
+					return int(row.DamageRate)
+				}
+				return 1000
+			}
+		}
+		return 1000
+	}
+	if attackerIsPlayer && defenderIsPlayer {
+		// Player -> Player (0x005C81C0): matriz DamageLvGapPVP[attLv][defLv]
+		if attLv >= 0 && attLv < len(cat.DamageLvGapPVP) && defLv >= 0 && defLv < len(cat.DamageLvGapPVP[attLv]) {
+			if rate := int(cat.DamageLvGapPVP[attLv][defLv]); rate > 0 {
+				return rate
+			}
+		}
+		return 1000
+	}
+	return 1000
+}
+
+// ROELevelGapDamageRevision replica RulesOfEngagement::roe_LevelGapDamageRevision (re/XelZone.exe @ 0x00500180).
+func ROELevelGapDamageRevision(cat *SkillCatalog, attackerIsPlayer, defenderIsPlayer bool, attLv, defLv, dmg int) int {
+	rate := ROELevelGapRate(cat, attackerIsPlayer, defenderIsPlayer, attLv, defLv)
+	return (dmg * rate) / 1000
+}
+
+// ROEFreeStatHitRate replica RulesOfEngagement::roe_FreeStatHitRate (re/XelZone.exe @ 0x00500010):
+// si la distancia o rango de la skill es > 300 (0x12C), resta la evasión de FreeStat del defensor.
+func ROEFreeStatHitRate(hitRate int, attackRange int, defFreeEvasionRate int) int {
+	if attackRange > 300 {
+		return hitRate - defFreeEvasionRate
+	}
+	return hitRate
+}
+
+// ROEFreeStatCriRate replica RulesOfEngagement::roe_FreeStatCriRate (re/XelZone.exe @ 0x004FFDB0):
+// suma FreeBonus.CritRate (vtable[+0x478] word[+3]) al crítico base en escala permille.
+func ROEFreeStatCriRate(baseCri int, attFreeCriRate int) int {
+	return baseCri + attFreeCriRate
+}
+
+// ROEShieldBlockRate replica RulesOfEngagementNormalPY::roe_ShieldBlock (re/XelZone.exe @ 0x004FF860):
+//
+//	block = ((defSB + equipSB) * sbRate) / 1000
+//	if block > 0 { block += defFreeBlockRate }
+func ROEShieldBlockRate(defSB, equipSB, sbRate, defFreeBlockRate int, shieldEquipped bool) int {
+	if !shieldEquipped {
+		return 0
+	}
+	if sbRate <= 0 {
+		sbRate = 1000
+	}
+	block := ((defSB + equipSB) * sbRate) / 1000
+	if block <= 0 {
+		return 0
+	}
+	return block + defFreeBlockRate
+}
+
+// ROEIsDamageImmune replica RulesOfEngagementNormalPY::roe_IsDamageImmune (0x005043E0)
+// y RulesOfEngagementNormalMA::roe_IsDamageImmune (0x005044E0).
+func ROEIsDamageImmune(defender GridEntity, isMagical bool, randFn func(int) int) bool {
+	if defender == nil {
+		return true
+	}
+	if randFn == nil {
+		randFn = rand.Intn
+	}
+	switch d := defender.(type) {
+	case *ZonePlayer:
+		if d.IsGMImmortal {
+			return true
+		}
+		rate := d.AbPyImmuneRate
+		if isMagical {
+			rate = d.AbMaImmuneRate
+		}
+		if rate > 0 {
+			if rate >= 1000 {
+				return true
+			}
+			return randFn(1000) < rate
+		}
+	case *ZoneMonster:
+		if d.ActiveStates != nil {
+			rate := 0
+			for _, st := range d.ActiveStates {
+				if st == nil {
+					continue
+				}
+				if isMagical {
+					rate += st.MaImmuneRate
+				} else {
+					rate += st.PyImmuneRate
+				}
+			}
+			if rate > 0 {
+				if rate >= 1000 {
+					return true
+				}
+				return randFn(1000) < rate
+			}
+		}
+	}
+	return false
+}
+
+// PlayerHasShieldEquipped verifica si el jugador lleva un escudo equipado en mano izquierda (Slot_Weapon2)
+// y devuelve su ShieldAC oficial desde ItemInfo.shn.
+func PlayerHasShieldEquipped(p *ZonePlayer, ds *DataStore) (bool, int) {
+	if p == nil || p.Char == nil || p.Char.Equips == nil || ds == nil || ds.ItemStore == nil {
+		return false, 0
+	}
+	itemID := p.Char.GetEquip(Slot_Weapon2)
+	if itemID == 0 || itemID == 0xFFFF {
+		return false, 0
+	}
+	info, ok := ds.ItemStore.GetItemInfo(itemID)
+	if !ok || info == nil {
+		return false, 0
+	}
+	if info.ShieldAC > 0 || info.Class == 7 {
+		return true, int(info.ShieldAC)
+	}
+	return false, 0
+}
+
+// PlayerEquippedWeapon devuelve el ItemInfo oficial del arma equipada en Slot_Weapon (o nil si desarmado).
+func PlayerEquippedWeapon(p *ZonePlayer, ds *DataStore) *item.ItemInfo {
+	if p == nil || p.Char == nil || p.Char.Equips == nil || ds == nil || ds.ItemStore == nil {
+		return nil
+	}
+	itemID := p.Char.GetEquip(Slot_Weapon)
+	if itemID == 0 || itemID == 0xFFFF {
+		return nil
+	}
+	info, ok := ds.ItemStore.GetItemInfo(itemID)
+	if !ok {
+		return nil
+	}
+	return info
+}
+
+// PlayerAutoAttackSpeedMs devuelve la cadencia oficial de auto-ataque en milisegundos desde ItemInfo.shn + Common.json + AbAtkSpeedRate.
+func PlayerAutoAttackSpeedMs(p *ZonePlayer, ds *DataStore) int {
+	baseMs := 1300
+	if ds != nil && ds.CombatStore != nil {
+		if c := ds.CombatStore.Common(); c.AttackSpeed > 0 {
+			baseMs = c.AttackSpeed * 100
+		}
+	}
+	if wpn := PlayerEquippedWeapon(p, ds); wpn != nil && wpn.AtkSpeed > 0 {
+		// En ItemInfo.shn AtkSpeed viene en ms (ej. 1200, 1400, 1800) o decenas/centenas si < 100.
+		if wpn.AtkSpeed < 100 {
+			baseMs = int(wpn.AtkSpeed) * 100
+		} else {
+			baseMs = int(wpn.AtkSpeed)
+		}
+	}
+	if p != nil && p.AbAtkSpeedRate != 0 {
+		denom := 1000 + p.AbAtkSpeedRate
+		if denom < 200 {
+			denom = 200
+		}
+		baseMs = (baseMs * 1000) / denom
+	}
+	if baseMs < 300 {
+		baseMs = 300
+	}
+	if baseMs > 5000 {
+		baseMs = 5000
+	}
+	return baseMs
+}
+
+// PlayerAutoAttackRange devuelve el rango oficial de auto-ataque según el arma equipada (ItemInfo.WeaponType) + BodySize del objetivo.
+func PlayerAutoAttackRange(p *ZonePlayer, target GridEntity, ds *DataStore) float64 {
+	// BodySize base del jugador (30) + tamaño del objetivo
+	targetSize := 30
+	if mob, ok := target.(*ZoneMonster); ok && mob != nil {
+		targetSize = mob.BodySize()
+	}
+	wpnRange := 90 // Desarmado / melee corto (30 + 30 + 90 = 150)
+	if wpn := PlayerEquippedWeapon(p, ds); wpn != nil {
+		switch wpn.WeaponType {
+		case 2, 10: // Bow / CrossBow
+			wpnRange = 450
+		case 3, 11: // Staff / Wand
+			wpnRange = 350
+		case 4, 21: // Two-hand Axe / Two-hand Sword
+			wpnRange = 130
+		default: // Sword1, Hammer1, Mace1, Claw, DSword, Blade
+			wpnRange = 110
+		}
+	}
+	return float64(30 + targetSize + wpnRange)
+}
+
+// entityLevel devuelve el nivel de un GridEntity (jugador, monstruo o mascota).
+func roeEntityLevel(e GridEntity) int {
+	switch ent := e.(type) {
+	case *ZonePlayer:
+		if ent != nil && ent.Char != nil && ent.Char.Level > 0 {
+			return int(ent.Char.Level)
+		}
+	case *ZoneMonster:
+		if ent != nil && ent.Level > 0 {
+			return int(ent.Level)
+		}
+	case *ZonePet:
+		if ent != nil && ent.Level > 0 {
+			return int(ent.Level)
+		}
+	}
+	return 1
+}
+
+// roeDefenderMissRate devuelve SAA_MISSRATE ([param+0xCD0]) acumulado en el defensor.
+func roeDefenderMissRate(defender GridEntity) int {
+	switch d := defender.(type) {
+	case *ZonePlayer:
+		return d.AbMissRate
+	case *ZoneMonster:
+		if d.ActiveStates == nil {
+			return 0
+		}
+		sum := 0
+		for _, st := range d.ActiveStates {
+			if st != nil {
+				sum += st.MissRate
+			}
+		}
+		return sum
+	}
+	return 0
+}
+
+// roeAttackRange calcula la distancia real (o SkillDef.Range) usada por roe_FreeStatHitRate (> 300).
+func roeEffectiveRange(arg ROEArg) int {
+	if arg.Range > 0 {
+		return arg.Range
+	}
+	if arg.Skill != nil && arg.Skill.Range > 0 {
+		return arg.Skill.Range
+	}
+	if arg.Attacker != nil && arg.Defender != nil {
+		ax, ay := arg.Attacker.GetPosition()
+		dx, dy := arg.Defender.GetPosition()
+		return int(math.Hypot(float64(ax-dx), float64(ay-dy)))
+	}
+	return 0
+}
+
+// ROECalcHitRate implementa los 4 roe_HitRate oficiales de re/XelZone.exe:
+//   - NormalPY (0x005011F0)
+//   - NormalMA (0x005020B0)
+//   - PhisycalSkill (0x00502D30)
+//   - MagicalSkill (0x00503360)
+//
+// Respeta SAA_MISSRATE, SkillHitType (0..5), MoveTBUpPlus, FreeStatHitRate (> 300) y ShieldBlock (solo PY).
+func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, blocked bool, blockRate int) {
+	if arg.Defender == nil {
+		return 0, false, 0
+	}
+
+	// 1. ShieldBlock (NormalPY / PhysicalSkill en 0x0050140C): solo si el defensor es jugador con escudo equipado
+	if kind == ROENormalPY {
+		if defP, ok := arg.Defender.(*ZonePlayer); ok {
+			hasShield, shieldAC := PlayerHasShieldEquipped(defP, ds)
+			if hasShield {
+				sbRate := 1000 + defP.AbShieldBlockRate
+				blockRate = ROEShieldBlockRate(0, shieldAC, sbRate, defP.FreeBonus.BlockRate, true)
+				if blockRate > 0 && roeRand(&arg, 1000) < blockRate {
+					return 0, true, blockRate
+				}
+			}
+		}
+	}
+
+	// 2. SAA_MISSRATE ([param+0xCD0] en 0x00501495 / 0x00502F4E): retorno temprano 1000 - missRate (o 0 si >= 1000)
+	if missRate := roeDefenderMissRate(arg.Defender); missRate > 0 {
+		if missRate >= 1000 {
+			return 0, false, blockRate
+		}
+		return 1000 - missRate, false, blockRate
+	}
+
+	// 3. Resolver SkillHitType si es skill
+	hitType := SHT_FROM_PY_NORMAL_HITRATE
+	skillHitRate := 850
+	if kind == ROENormalMA {
+		hitType = SHT_FROM_MA_NORMAL_HITRATE
+	}
+	if arg.Skill != nil {
+		hitType = int(arg.Skill.SkillHitType)
+		if kind == ROEMagicalSkill || arg.Skill.IsMagical() {
+			if arg.Skill.MaHitRate > 0 {
+				skillHitRate = arg.Skill.MaHitRate
+			}
+		} else {
+			if arg.Skill.PyHitRate > 0 {
+				skillHitRate = arg.Skill.PyHitRate
+			}
+		}
+	}
+
+	if hitType == SHT_ALWAYHIT {
+		return 1000, false, blockRate
+	}
+
+	// CURE / DISPEL / MANABURN (o SkillHitType no-estándar en 0x005030CB): (attLv / defLv) * skillHitRate
+	if hitType == SHT_CURE || hitType == SHT_DISPEL || hitType == SHT_MANABURN ||
+		(kind == ROEPhysicalSkill && hitType != SHT_FROM_PY_NORMAL_HITRATE) {
+		attLv := roeEntityLevel(arg.Attacker)
+		defLv := roeEntityLevel(arg.Defender)
+		if defLv <= 0 {
+			defLv = 1
+		}
+		rate := int((float64(attLv) / float64(defLv)) * float64(skillHitRate))
+		if rate < 50 {
+			rate = 50
+		}
+		return rate, false, blockRate
+	}
+
+	// 4. Obtener TH/TB (físico) o MH/MB (mágico) + MoveTBUpPlus si defensor se mueve + FreeStatHitRate (> 300)
+	var atkHit, defEva float64
+	var defFreeEva int
+
+	useMagicHit := (kind == ROENormalMA) || (kind == ROEMagicalSkill && hitType == SHT_FROM_MA_NORMAL_HITRATE)
+
+	if useMagicHit {
+		switch a := arg.Attacker.(type) {
+		case *ZonePlayer:
+			atkHit = float64(a.EffectiveMH())
+			if atkHit <= 0 {
+				atkHit = float64(a.EffectiveTH())
+			}
+		case *ZoneMonster:
+			atkHit = float64(a.EffectiveTH(a.MH))
+		default:
+			atkHit = 10
+		}
+		switch d := arg.Defender.(type) {
+		case *ZonePlayer:
+			defEva = float64(d.EffectiveMB())
+			if defEva <= 0 {
+				defEva = float64(d.EffectiveTB())
+			}
+			defFreeEva = d.FreeBonus.EvasionRate
+		case *ZoneMonster:
+			defEva = float64(d.EffectiveTB())
+		default:
+			defEva = 1
+		}
+	} else {
+		switch a := arg.Attacker.(type) {
+		case *ZonePlayer:
+			atkHit = float64(a.EffectiveTH())
+		case *ZoneMonster:
+			atkHit = float64(a.EffectiveTH(a.TH))
+		default:
+			atkHit = 10
+		}
+		switch d := arg.Defender.(type) {
+		case *ZonePlayer:
+			defEva = float64(d.EffectiveTB())
+			defFreeEva = d.FreeBonus.EvasionRate
+		case *ZoneMonster:
+			defEva = float64(d.EffectiveTB())
+		default:
+			defEva = 1
+		}
+	}
+
+	// MoveTBUpPlus (PassiveSkill.shn, 0x00501546 / 0x0050303D / 0x005037EC): suma bono si el defensor está moviéndose
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP.IsMoving && ds != nil && ds.SkillCatalog != nil {
+		if pb := ds.SkillCatalog.ComputePassiveBonuses(defP); pb.MoveTBUpPlus > 0 {
+			defEva += float64(pb.MoveTBUpPlus)
+		}
+	}
+
+	if atkHit <= 0 {
+		atkHit = 1
+	}
+	if defEva <= 0 {
+		defEva = 1
+	}
+
+	rawRate := int((atkHit * float64(skillHitRate)) / defEva)
+	rawRate = ROEFreeStatHitRate(rawRate, roeEffectiveRange(arg), defFreeEva)
+	if rawRate < 50 {
+		rawRate = 50
+	}
+	return rawRate, false, blockRate
+}
+
+// ROECalcCritRate implementa los 4 roe_CriticalRate oficiales de re/XelZone.exe:
+//   - NormalPY (0x00501700) / PhisycalSkill (0x00503200)
+//   - NormalMA (0x00502550) / MagicalSkill (0x00503910)
+//
+// Incluye FreeStatCriRate (0x004FFDB0), AbCritRate y PassiveSkill.MACriRate (para ataques mágicos), piso 1 permille.
+func ROECalcCritRate(kind ROERuleKind, arg ROEArg, ds *DataStore) int {
+	baseCri := 0
+	freeCri := 0
+	passiveMACri := 0
+	defCriResist := 0
+
+	isMag := kind == ROENormalMA || kind == ROEMagicalSkill
+
+	switch a := arg.Attacker.(type) {
+	case *ZonePlayer:
+		baseCri = a.AbCritRate
+		freeCri = a.FreeBonus.CritRate
+		if isMag && ds != nil && ds.SkillCatalog != nil {
+			pb := ds.SkillCatalog.ComputePassiveBonuses(a)
+			passiveMACri = pb.MACriRate
+		}
+	case *ZoneMonster:
+		baseCri = 50 // Base crítica de mob si no tiene override
+	}
+
+	rate := ROEFreeStatCriRate(baseCri+passiveMACri-defCriResist+arg.CritBonus, freeCri)
+	if rate < 1 {
+		rate = 1
+	}
+	return rate
+}
+
+// roeCalcAttackPower implementa roe_AttackPower para NormalPY (0x00506660), NormalMA (0x005068D0),
+// PhisycalSkill (0x00506B40) y MagicalSkill (0x00506ED0) usando los parámetros crudos SIN FreeStat.
+func roeCalcAttackPower(kind ROERuleKind, arg ROEArg, ds *DataStore) float64 {
+	var minBase, maxBase float64
+	isMag := kind == ROENormalMA || kind == ROEMagicalSkill
+
+	switch a := arg.Attacker.(type) {
+	case *ZonePlayer:
+		if isMag {
+			minBase = float64(a.ROERawMinMA())
+			maxBase = float64(a.ROERawMaxMA())
+		} else {
+			minBase = float64(a.ROERawMinWC())
+			maxBase = float64(a.ROERawMaxWC())
+		}
+		if ds != nil && ds.SkillCatalog != nil {
+			pb := ds.SkillCatalog.ComputePassiveBonuses(a)
+			if pb.WeaponFlatPlus > 0 {
+				minBase += float64(pb.WeaponFlatPlus)
+				maxBase += float64(pb.WeaponFlatPlus)
+			}
+			rateBoost := pb.WeaponRatePermille
+			if isMag {
+				rateBoost += pb.MARateUp
+			} else {
+				rateBoost += pb.WCRateUp
+			}
+			if rateBoost > 0 {
+				minBase += (minBase * float64(rateBoost)) / 1000.0
+				maxBase += (maxBase * float64(rateBoost)) / 1000.0
+			}
+		}
+	case *ZoneMonster:
+		if isMag {
+			lo, hi := a.EffectiveMA(a.MinMA, a.MaxMA)
+			minBase, maxBase = float64(lo), float64(hi)
+		} else {
+			lo, hi := a.EffectiveWC(a.MinWC, a.MaxWC)
+			minBase, maxBase = float64(lo), float64(hi)
+		}
+	default:
+		minBase, maxBase = 1, 1
+	}
+
+	if arg.Skill != nil && (kind == ROEPhysicalSkill || kind == ROEMagicalSkill) {
+		empBonus := float64(arg.Skill.EmpowerDamageBonus(arg.EmpDmg))
+		var minRate, maxRate, minAdd, maxAdd float64
+		if isMag {
+			minRate = float64(arg.Skill.MinMARate)
+			maxRate = float64(arg.Skill.MaxMARate)
+			minAdd = float64(arg.Skill.MinMA)
+			maxAdd = float64(arg.Skill.MaxMA)
+		} else {
+			minRate = float64(arg.Skill.MinWCRate)
+			maxRate = float64(arg.Skill.MaxWCRate)
+			minAdd = float64(arg.Skill.MinWC)
+			maxAdd = float64(arg.Skill.MaxWC)
+		}
+		minBase = minBase + (minBase*minRate)/1000.0 + minAdd + empBonus
+		maxBase = maxBase + (maxBase*maxRate)/1000.0 + maxAdd + empBonus
+	}
+
+	if maxBase < minBase {
+		maxBase = minBase
+	}
+	val := minBase
+	span := int(maxBase - minBase)
+	if span > 0 {
+		val += float64(roeRand(&arg, span+1))
+	}
+	if val < 1.0 {
+		val = 1.0
+	}
+	return val
+}
+
+// roeCalcDefendPower implementa NormalPY::roe_DefendPower (0x00501FA0) y NormalMA::roe_DefendPower (0x00502C20)
+// usando los parámetros crudos SIN FreeStat.
+func roeCalcDefendPower(kind ROERuleKind, arg ROEArg) float64 {
+	isMag := kind == ROENormalMA || kind == ROEMagicalSkill
+	var def float64
+	switch d := arg.Defender.(type) {
+	case *ZonePlayer:
+		if isMag {
+			def = float64(d.ROERawMR())
+		} else {
+			def = float64(d.ROERawAC())
+		}
+	case *ZoneMonster:
+		if isMag {
+			def = float64(d.EffectiveMR())
+		} else {
+			def = float64(d.EffectiveAC())
+		}
+	default:
+		def = 1.0
+	}
+	if def < 1.0 {
+		def = 1.0
+	}
+	return def
+}
+
+// ROECalcHealAttackDamage implementa RuleOfEngagementHealAttack::roe_CalcDamage (re/XelZone.exe @ 0x005002A0):
+// aplica daño por habilidades con SS_UNDEADTODMG (7) exclusivamente sobre monstruos Undead (RaceType == 16 / 0x10).
+func ROECalcHealAttackDamage(arg ROEArg, ds *DataStore) ROEResult {
+	res := ROEResult{Hit: true, AngleRate: 1000, LvGapRate: 1000}
+	mob, ok := arg.Defender.(*ZoneMonster)
+	if !ok || mob == nil || mob.RaceType != 0x10 {
+		res.Hit = false
+		return res
+	}
+	healVal := calcOfficialSkillHeal(arg.Skill, arg.EmpDmg)
+	if healVal <= 0 {
+		if arg.Skill != nil && arg.Skill.SpecialVal(SS_UNDEADTODMG) > 0 {
+			healVal = arg.Skill.SpecialVal(SS_UNDEADTODMG)
+		} else {
+			healVal = 1
+		}
+	}
+	var cat *SkillCatalog
+	if ds != nil {
+		cat = ds.SkillCatalog
+	}
+	attLv := roeEntityLevel(arg.Attacker)
+	defLv := roeEntityLevel(arg.Defender)
+	_, attIsPly := arg.Attacker.(*ZonePlayer)
+	res.LvGapRate = ROELevelGapRate(cat, attIsPly, false, attLv, defLv)
+	dmg := (healVal * res.LvGapRate) / 1000
+	skillRate := arg.SkillRate
+	if skillRate <= 0 {
+		skillRate = 1000
+	}
+	dmg = (dmg * skillRate) / 1000
+	if dmg < 1 {
+		dmg = 1
+	}
+	res.Damage = dmg
+	return res
+}
+
+// ROEEvaluate ejecuta el pipeline completo 1:1 de RulesOfEngagement::roe_CalcDamage (0x00505C00)
+// junto con roe_HitRate, roe_ShieldBlock, roe_IsDamageImmune, roe_CriticalRate, DamageByAngle y DamageLvGap*.
+func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
+	if kind == ROEHealAttack {
+		return ROECalcHealAttackDamage(arg, ds)
+	}
+
+	res := ROEResult{AngleRate: 1000, LvGapRate: 1000}
+	if arg.Defender == nil {
+		res.IsImmune = true
+		return res
+	}
+
+	isMag := kind == ROENormalMA || kind == ROEMagicalSkill
+
+	// Paso 0: HitRate y ShieldBlock (salvo ForceHit / StaticDamage > 0)
+	if arg.ForceHit || arg.StaticDamage > 0 {
+		res.Hit = true
+		res.HitRatePermille = 1000
+	} else {
+		hitRate, blocked, blockRate := ROECalcHitRate(kind, arg, ds)
+		res.HitRatePermille = hitRate
+		res.ShieldBlockPermille = blockRate
+		if blocked {
+			res.IsBlocked = true
+			res.IsMissed = true
+			return res
+		}
+		if hitRate <= 0 || (hitRate < 1000 && roeRand(&arg, 1000) >= hitRate) {
+			res.IsMissed = true
+			return res
+		}
+		res.Hit = true
+	}
+
+	// Paso 1: Verificar AbState 0x16D (365 -> daño fijo 1) y 0xC9/0xCA (absorción daño->heal)
+	switch d := arg.Defender.(type) {
+	case *ZoneMonster:
+		if d.ActiveStates != nil {
+			if _, ok := d.ActiveStates[0x16D]; ok {
+				res.IsOneDmg = true
+			}
+			if (!isMag && d.ActiveStates[0xC9] != nil) || (isMag && d.ActiveStates[0xCA] != nil) {
+				res.AbsorbToHeal = true
+			}
+		}
+	case *ZonePlayer:
+		if d.HasAbState(0x16D) {
+			res.IsOneDmg = true
+		}
+		if (!isMag && d.HasAbState(0xC9)) || (isMag && d.HasAbState(0xCA)) {
+			res.AbsorbToHeal = true
+		}
+	}
+
+	if res.IsOneDmg {
+		res.Damage = 1
+		return res
+	}
+
+	// Paso 2: roe_IsDamageImmune (0x005043E0 / 0x005044E0)
+	if ROEIsDamageImmune(arg.Defender, isMag, arg.RandFn) {
+		res.IsImmune = true
+		res.Damage = 0
+		return res
+	}
+
+	// Override GM &staticdamage (Zone.exe ac_staticdamage @ 0x0041DFD0)
+	if arg.StaticDamage > 0 {
+		res.Damage = arg.StaticDamage
+		res.IsCrit = arg.ForceCrit
+		return res
+	}
+
+	// Paso 3: Roll de crítico (roe_CriticalRate vs rand(1000))
+	if !arg.DisableCrit {
+		res.CritRatePermille = ROECalcCritRate(kind, arg, ds)
+		if arg.ForceCrit || roeRand(&arg, 1000) < res.CritRatePermille {
+			res.IsCrit = true
+		}
+	}
+
+	// Paso 4: AttackPower, DefendPower y roe_Damage (multiplicativo + FreeStat)
+	atk := roeCalcAttackPower(kind, arg, ds)
+	def := roeCalcDefendPower(kind, arg)
+	attLv := roeEntityLevel(arg.Attacker)
+	defLv := roeEntityLevel(arg.Defender)
+
+	var attFreeAtk, defFreeDef int
+	if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil {
+		if isMag {
+			attFreeAtk = attP.FreeBonus.MagicAttack
+		} else {
+			attFreeAtk = attP.FreeBonus.PhysicalAttack
+		}
+	}
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
+		if isMag {
+			defFreeDef = defP.FreeBonus.MagicDef
+		} else {
+			defFreeDef = defP.FreeBonus.PhysicalDef
+		}
+	}
+
+	var dmgFloat float64
+	if isMag {
+		dmgFloat = ROENormalMADamage(atk, def, attLv, arg.SkillRate, attFreeAtk, defFreeDef)
+	} else {
+		dmgFloat = ROENormalPYDamage(atk, def, attLv, arg.SkillRate, attFreeAtk, defFreeDef)
+	}
+
+	// Paso 5: Factor elemental/atributo (1024 ratio en 0x0050605C..0x005060B9)
+	dmgFloat = ROEApplyAttrFactor(dmgFloat, arg.AttAttr, arg.DefAttr)
+
+	// Paso 6: Multiplicador Crítico Oficial 2.0x + CriDmgUpRate/1000 (0x005060BC..0x005060F8)
+	if res.IsCrit {
+		criDmgUpRate := 0
+		if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil && ds != nil && ds.SkillCatalog != nil {
+			criDmgUpRate = ds.SkillCatalog.ComputePassiveBonuses(attP).CriDmgUpRate
+		}
+		dmgFloat = ROEApplyCritMultiplier(dmgFloat, criDmgUpRate)
+	}
+
+	// Paso 7: DamageByAngle.json × arg.DmgMultiplier / 1000.0 (0x00506100..0x00506187)
+	angleRate := 1000
+	if ds != nil && ds.CombatStore != nil {
+		angleDeg := arg.AngleDeg
+		if angleDeg < 0 && arg.Attacker != nil && arg.Defender != nil {
+			ax, ay := arg.Attacker.GetPosition()
+			dx, dy := arg.Defender.GetPosition()
+			var defFacing int16
+			switch d := arg.Defender.(type) {
+			case *ZoneMonster:
+				defFacing = d.GetDirect()
+			case *ZonePlayer:
+				defFacing = int16(d.Rotation) * 2
+			}
+			angleDeg = CalculateAngleDeg(float64(ax), float64(ay), float64(dx), float64(dy), defFacing)
+		}
+		if angleDeg >= 0 {
+			_, defIsMob := arg.Defender.(*ZoneMonster)
+			angleRate = ds.CombatStore.GetAngleDamageRate(defIsMob, angleDeg)
+		}
+	}
+	res.AngleRate = angleRate
+
+	dmgMult := arg.DmgMultiplier
+	if dmgMult <= 0 {
+		dmgMult = 1000
+	}
+	if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil && attP.AbDamageRate != 0 {
+		dmgMult += attP.AbDamageRate
+		if dmgMult < 1 {
+			dmgMult = 1
+		}
+	}
+
+	dmgInt := int(((dmgFloat * float64(angleRate)) / 1000.0) * float64(dmgMult) / 1000.0)
+
+	// Paso 8: defender.so_ply_DecreaseDmgPassiveSkill (0x005651E0)
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil && ds != nil && ds.SkillCatalog != nil {
+		if pb := ds.SkillCatalog.ComputePassiveBonuses(defP); pb.DMGMinusRate > 0 && pb.DMGMinusRate < 1000 {
+			dmgInt -= (dmgInt * pb.DMGMinusRate) / 1000
+		}
+	}
+
+	// Paso 9: roe_LevelGapDamageRevision (0x00500180)
+	var cat *SkillCatalog
+	if ds != nil {
+		cat = ds.SkillCatalog
+	}
+	_, attIsPly := arg.Attacker.(*ZonePlayer)
+	_, defIsPly := arg.Defender.(*ZonePlayer)
+	res.LvGapRate = ROELevelGapRate(cat, attIsPly, defIsPly, attLv, defLv)
+	dmgInt = (dmgInt * res.LvGapRate) / 1000
+
+	// Paso 10: Piso mínimo 1 (0x005061C9..0x005061D4)
+	if dmgInt <= 0 {
+		dmgInt = 1
+	}
+
+	// Paso 11: Hooks de AbState post-daño (AbDmgDownRate)
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
+		if defP.AbDmgDownRate > 0 && defP.AbDmgDownRate < 1000 {
+			dmgInt -= (dmgInt * defP.AbDmgDownRate) / 1000
+			if dmgInt <= 0 {
+				dmgInt = 1
+			}
+		}
+	}
+
+	res.Damage = dmgInt
+	return res
+}
