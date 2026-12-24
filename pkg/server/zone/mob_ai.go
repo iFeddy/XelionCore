@@ -2461,7 +2461,6 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	maxMA := mob.MaxMA
 	th := mob.TH
 	mh := mob.MH
-	dex := mob.Dex
 	atkSpd := mob.AttackSpeed
 	atkType := 0
 	var staName string
@@ -2564,19 +2563,13 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 			overrideMax += int(skillDef.MaxWC)
 		}
 	}
-	critBonus := int(dex)*10/20 - 50
-	if critBonus < -40 {
-		critBonus = -40
-	}
-
 	// Evaluación unificada 1:1 sobre RulesOfEngagement (roe_engine.go):
-	// HitRate, ShieldBlock, IsDamageImmune, Crit 2.0x, DamageByAngle, so_ply_DecreaseDmgPassiveSkill,
-	// DamageLvGapEVP.shn, AbDmgDownRate, RangeIntercept y LastDmgRatio.
+	// HitRate, ShieldBlock, IsDamageImmune, Crit 2.0x (derivado de Mob.Dex sin hack -50), roe_CriticalStun (0x133),
+	// DamageByAngle, so_ply_DecreaseDmgPassiveSkill, DamageLvGapEVP.shn, AbDmgDownRate, RangeIntercept y LastDmgRatio.
 	res := ROEEvaluate(ruleKind, ROEArg{
 		Attacker:       mob,
 		Defender:       target,
 		Skill:          activeSkill,
-		CritBonus:      critBonus,
 		AngleDeg:       -1,
 		OverrideMinAtk: overrideMin,
 		OverrideMaxAtk: overrideMax,
@@ -2615,21 +2608,43 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 
 	m.applyMonsterDamageToPlayerROE(mob, target, dmg, isCrit, true)
 
-	// Zone.exe ShineMob::smo_SwingDamage (0x00433A70): aplicar MobWeapon.StaName/StaStrength/StaRate,
-	// AbStates de la ActiveSkill del mob y AggroInitialize.
+	// Zone.exe ShineMob::smo_SwingDamage (0x00433A70): roe_CriticalStun, MobWeapon.StaName/StaStrength/StaRate,
+	// AbStates de la ActiveSkill del mob (con el MOB como caster real, NO el target!) y AggroInitialize.
 	m.mu.RLock()
 	h := m.handler
 	m.mu.RUnlock()
 	if h != nil {
+		if target.State != 3 {
+			h.ApplyCriticalStunIfTriggered(m, mob, target, res)
+		}
+		applyMobAbState := func(abName string, str int) {
+			abID, dur, def, sub, ok := h.resolveAbStateInfo(abName, str)
+			if !ok {
+				return
+			}
+			isBuff := IsAbStateDefBuff(def)
+			if h.applyOneAbStateToPlayerWithContext(nil, target, abID, abName, str, dur, isBuff, def, sub, EF_JUSTENCHANTSWING, 0) {
+				if st := target.GetAbState(abID); st != nil {
+					st.CasterHandle = mob.Handle
+					st.CasterLevel = mob.Level
+					_, mobWC := mob.EffectiveWC(minWC, maxWC)
+					_, mobMA := mob.EffectiveMA(minMA, maxMA)
+					st.CasterWC = mobWC
+					st.CasterMA = mobMA
+					if mobMA > mobWC {
+						st.CasterAttackPower = mobMA
+					} else {
+						st.CasterAttackPower = mobWC
+					}
+				}
+			}
+		}
 		if staName != "" && staRate > 0 && rand.Intn(1000) < int(staRate) {
 			str := int(staStrength)
 			if str <= 0 {
 				str = 1
 			}
-			if abID, dur, def, sub, ok := h.resolveAbStateInfo(staName, str); ok {
-				isBuff := def == nil || def.DispelIndex != 2
-				h.applyOneAbStateToPlayer(target, abID, staName, str, dur, isBuff, sub)
-			}
+			applyMobAbState(staName, str)
 		}
 		if activeSkill != nil {
 			for _, ab := range activeSkill.AbStates {
@@ -2641,10 +2656,7 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 					if str <= 0 {
 						str = 1
 					}
-					if abID, dur, def, sub, ok := h.resolveAbStateInfo(ab.Name, str); ok {
-						isBuff := def == nil || def.DispelIndex != 2
-						h.applyOneAbStateToPlayer(target, abID, ab.Name, str, dur, isBuff, sub)
-					}
+					applyMobAbState(ab.Name, str)
 				}
 			}
 		}
@@ -2691,9 +2703,6 @@ func (m *ZoneMap) applyMonsterDamageToPlayerROE(mob *ZoneMonster, target *ZonePl
 		if target.IsHidden() {
 			BreakPlayerHide(m, target)
 		}
-		if isDead {
-			TriggerPlayerKilledAbStateActors(m.handler, m, target)
-		}
 	} else {
 		restHP = uint32(target.Char.CurHP)
 		isDead = target.Char.CurHP <= 0
@@ -2708,9 +2717,19 @@ func (m *ZoneMap) applyMonsterDamageToPlayerROE(mob *ZoneMonster, target *ZonePl
 
 	emitSwingDamage(m, mob, target, attackerH, target.MapObjectID, uint16(dmg), restHP, isCrit, false, isDead, 1)
 
-	// Reflejo de daño (SAA_REFLECTDAMAGE=61 -> PROTO_NC_BAT_REFLECTIONDAMAGE_CMD 0x245B)
-	if dmg > 0 && mob != nil && target.AbReflectRate > 0 {
-		ApplyReflectionDamage(m, target, mob, dmg)
+	// Reflejo de daño (SAA_REFLECTDAMAGE=61) y postura CrossCounter (SS_CROSSCOUNTER=34) contra el mob atacante
+	if dmg > 0 && mob != nil {
+		if target.AbReflectRate > 0 {
+			ApplyReflectionDamage(m, target, mob, dmg)
+		}
+		if counterDmg, okCC := ConsumeCrossCounter(target, dmg, time.Now()); okCC && counterDmg > 0 {
+			mRest, mDead := m.ApplyDamageToMonster(mob, target, counterDmg)
+			wireCD := uint16(counterDmg)
+			if counterDmg > 0xFFFF {
+				wireCD = 0xFFFF
+			}
+			emitSwingDamage(m, target, mob, target.MapObjectID, mob.Handle, wireCD, mRest, false, false, mDead, 1)
+		}
 	}
 
 	if mob != nil && target.Pet != nil && m.handler != nil {

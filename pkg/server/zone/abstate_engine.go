@@ -139,7 +139,9 @@ type ActiveAbState struct {
 	SetAbStateMe      uint16    // SAA_SETABSTATEME (52): DetachProcess (0x0040C1D0)
 	SetAbStateFriend  uint16    // SAA_SETABSTATEFRIEND (53): DetachProcess (0x0040C1D0)
 	SetAbStateTarget  uint16    // SAA_SETABSTATE (54): DetachProcess (0x0040C1D0)
-	SetActiveSkill    uint16    // SAA_SETACTIVESKILL (105): DetachProcess / tick
+	SetAbStateTargets []uint16  // Múltiples SAA_SETABSTATE (54) (ej. SubStaGTIVirusMove: 8893 + 8894)
+	SetActiveSkill    uint16    // SAA_SETACTIVESKILL (105): DetachProcess / MagicField tick
+	IsMagicFieldActor bool      // Type=107 (SubStaEglack04 / SubStaEglackMad04): tick que dispara SAA_SETACTIVESKILL
 	MetaAbilityID     uint16    // SAA_METAABILITY (58): reemplazo de atributos (separado de METASKIN)
 	MetaSkinID        uint16    // SAA_METASKIN (59): cambio visual 0x10AF
 	ReleaseAction     bool      // SAA_RELESEACTION (62): interrumpe acción/casteo
@@ -176,6 +178,13 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 	if st == nil {
 		return
 	}
+	hasTick := false
+	for _, a := range actions {
+		if a.Index == SAA_TICK && a.Arg > 0 {
+			hasTick = true
+			break
+		}
+	}
 	hasNoMove := false
 	hasNoAttack := false
 	for _, a := range actions {
@@ -192,8 +201,17 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.WCRate += a.Arg
 		case SAA_ACPLUS:
 			st.ACMod += a.Arg
-		case SAA_ACRATE, SAA_SHIELDACRATE, SAA_ACSHIELDRATE:
+		case SAA_ACRATE:
 			st.ACRate += a.Arg
+		case SAA_SHIELDACRATE:
+			st.ShieldBlockRate += a.Arg
+		case SAA_ACSHIELDRATE:
+			// En SubAbstate.shn Type=104 (SubStaMobACS01), SAA_ACSHIELDRATE(103)=1000 otorga inmunidad física.
+			if st.StateType == SubAbTypeImmune {
+				st.PyImmuneRate += a.Arg
+			} else {
+				st.ACRate += a.Arg
+			}
 		case SAA_DEXPLUS:
 			st.DexMod += a.Arg
 		case SAA_TBPLUS, SAA_EVASIONAMOUNT:
@@ -212,8 +230,15 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.MenMod += a.Arg
 		case SAA_MRPLUS:
 			st.MRMod += a.Arg
-		case SAA_MRRATE, SAA_MRSHIELDRATE:
+		case SAA_MRRATE:
 			st.MRRate += a.Arg
+		case SAA_MRSHIELDRATE:
+			// En SubAbstate.shn Type=104 (SubStaMobMRS01), SAA_MRSHIELDRATE(102)=1000 otorga inmunidad mágica.
+			if st.StateType == SubAbTypeImmune {
+				st.MaImmuneRate += a.Arg
+			} else {
+				st.MRRate += a.Arg
+			}
 		case SAA_SHIELDAMOUNT:
 			st.ShieldHP += a.Arg
 		case SAA_IGNOREHITS:
@@ -341,11 +366,16 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			}
 		case SAA_HEALAMOUNT:
 			if a.Arg > 0 {
-				st.HealAmountMod += a.Arg
 				// En SubAbstate.shn (Type 29/41/66: Restore, ConSPPotion, SoleFire), SAA_TICK + SAA_HEALAMOUNT indica HoT periódico.
-				if st.DotInterval > 0 || st.StateType == SubAbTypeHPHeal || st.StateType == SubAbTypeSPHeal || st.StateType == SubAbTypeHPSPHeal {
+				// Solo acumular en ConHealAmount/DotDamage (NO sumar también a HealAmountMod para evitar 2x curación).
+				if hasTick || st.DotInterval > 0 || st.StateType == SubAbTypeHPHeal || st.StateType == SubAbTypeSPHeal || st.StateType == SubAbTypeHPSPHeal {
 					st.ConHealAmount += a.Arg
 					st.DotDamage -= a.Arg
+					if st.DotInterval == 0 {
+						st.DotInterval = 2 * time.Second
+					}
+				} else {
+					st.HealAmountMod += a.Arg
 				}
 			}
 		case SAA_HEALAMOUNTMINUS:
@@ -392,12 +422,20 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 			st.SetAbStateFriend = uint16(a.Arg)
 		case SAA_SETABSTATE:
 			st.SetAbStateTarget = uint16(a.Arg)
+			if a.Arg > 0 {
+				st.SetAbStateTargets = append(st.SetAbStateTargets, uint16(a.Arg))
+			}
 		case SAA_SETACTIVESKILL:
 			st.SetActiveSkill = uint16(a.Arg)
 		case SAA_RELESEACTION:
 			st.ReleaseAction = true
 		case SAA_MONSTERSTICK:
-			st.MonsterStick = true
+			// En SubAbstate.shn Type=106 (SubStaHideWC), arg 104=1 es AttackCount (SubAbnormalStateActorHideDamage), NO MonsterStick.
+			if st.StateType == SubAbTypeHideDamage {
+				st.AttackCount = a.Arg
+			} else {
+				st.MonsterStick = true
+			}
 		case SAA_STOPANI:
 			st.StopAni = true
 		case SAA_MELEE:
@@ -417,8 +455,8 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_DAMAGERATE:
 			st.DamageRate += a.Arg
 		case SAA_TOTALDAMAGERATE:
+			// Exclusivo de SubAbnormalStateActorLastDmgRatio / DefSide / HideDamage (0x00407570); NO duplicar en DamageRate.
 			st.TotalDamageRate = a.Arg
-			st.DamageRate += a.Arg
 		case SAA_MARATE:
 			st.MARate += a.Arg
 		case SAA_HEALRATE:
@@ -470,7 +508,12 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_USESPDOWN:
 			st.UseSPDown += a.Arg
 		case SAA_LPAMOUNT:
-			st.LPAmount += a.Arg
+			// En SubAbstate.shn Type=115 (SubStaMagicSafeGuard), arg 113=2000 es escudo plano de HP.
+			if st.StateType == SubAbTypeShieldHPRate {
+				st.ShieldHP += a.Arg
+			} else {
+				st.LPAmount += a.Arg
+			}
 		case SAA_MINHP:
 			if a.Arg > st.MinHPFloor {
 				st.MinHPFloor = a.Arg
@@ -484,7 +527,12 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 		case SAA_GTIRESISTRATE:
 			st.ResistGTI += a.Arg
 		case SAA_SPEEDRESISTRATE:
-			st.ResistSpeed += a.Arg
+			// En SubAbstate.shn Type=116 (SubStaLightArmor, SubType=2), arg 116=500 es DmgDownRate.
+			if st.StateType == SubAbTypeDamageDownRate {
+				st.DmgDownRate += a.Arg
+			} else {
+				st.ResistSpeed += a.Arg
+			}
 		}
 	}
 	if hasNoMove && hasNoAttack {
@@ -493,8 +541,8 @@ func applySubAbStateActions(st *ActiveAbState, actions [4]SubAbStateAction, targ
 	applySubAbStateActorType(st)
 }
 
-// applySubAbStateActorType inicializa flags de actores oficiales que en SubAbstate.shn se identifican
-// por SubAbState.Type (ej. Type=17 ManaShield, Type=60 Hide, Type=106 HideDamage).
+// applySubAbStateActorType inicializa todos los actores oficiales SubAbnormalStateActor* según
+// la tabla oficial SubAbState.Type verificada en re/XelZone.exe @ 0x00405A10..0x00406350 y data/SubAbstate.shn.
 func applySubAbStateActorType(st *ActiveAbState) {
 	if st == nil {
 		return
@@ -502,12 +550,59 @@ func applySubAbStateActorType(st *ActiveAbState) {
 	switch st.StateType {
 	case SubAbTypeManaShield:
 		st.IsManaShield = true
+	case SubAbTypeMaxHP24, SubAbTypeMaxHP25, SubAbTypeMaxHP39, SubAbTypeMaxHP40:
+		st.IsMaxHPActor = true
+	case SubAbTypePartyRecharge:
+		st.IsPartyRecharge = true
+	case SubAbTypeFear:
+		st.IsFear = true
+		st.IsStun = true
+	case SubAbTypeIgnoreCoolTime:
+		st.IgnoreCoolTime = true
+	case SubAbTypeSilence:
+		st.IsSilence = true
+	case SubAbTypeSelfRevive:
+		st.IsSelfRevive = true
+	case SubAbTypeRangeIntercept:
+		st.IsRangeIntercept = true
 	case SubAbTypeHide:
 		st.IsHide = true
+	case SubAbTypeCaptivate:
+		st.IsCaptivate = true
+	case SubAbTypeLastDmgRatioAtk:
+		st.IsLastDmgRatioAtk = true
+	case SubAbTypeLastDmgRatioDef:
+		st.IsLastDmgRatioDef = true
+	case SubAbTypeTimeAttack:
+		st.IsTimeAttack = true
+	case SubAbTypeGTISpecial:
+		// En SubAbstate.shn Type=82 (SubStaGTIBombDie, SubStaGTIVirusMove, SubStaEglackMad05),
+		// cuando tienen SAA_AREA y NO son detonación solo al morir (DotDieDamage), actúan como AreaDamage.
+		if st.AreaRadius > 0 && st.DotDieDamage == 0 {
+			st.IsAreaDamage = true
+		}
+	case SubAbTypeOneUseSilence:
+		st.IsOneUseSilence = true
+	case SubAbTypeAreaDamage95, SubAbTypeAreaDamage101:
+		st.IsAreaDamage = true
+	case SubAbTypeBomb:
+		st.IsBomb = true
+	case SubAbTypeCannotTarget:
+		st.IsCannotTarget = true
 	case SubAbTypeHideDamage:
 		if st.AttackCount <= 0 {
 			st.AttackCount = 1
 		}
+	case SubAbTypeMagicField:
+		st.IsMagicFieldActor = true
+	case SubAbTypeDispel:
+		st.IsDispelActor = true
+	case SubAbTypeDamageMinusDef:
+		st.IsDamageMinusDef = true
+	case SubAbTypeDelCastTime:
+		st.DelCastTime = true
+	case SubAbTypeDamageMinusAtk:
+		st.IsDamageMinusAtk = true
 	}
 }
 
@@ -529,7 +624,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	var addAllDot, addBloodDot, addPoisonDot, subAllDot, subBloodDot, subPoisonDot int
 	var delCast, ignoreCD bool
 	var spdR, atkSpdR, expR, dropR, resPsn, resDss, resCur, resGTI, resSpd int
-	var polyID uint16
+	var polyID, metaAbilityID uint16
 	for _, st := range p.ActiveStates {
 		if st == nil {
 			continue
@@ -606,6 +701,9 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 		if st.PolymorphID != 0 {
 			polyID = st.PolymorphID
 		}
+		if st.MetaAbilityID != 0 {
+			metaAbilityID = st.MetaAbilityID
+		}
 		if st.MinHPFloor > minHP {
 			minHP = st.MinHPFloor
 		}
@@ -662,6 +760,7 @@ func (p *ZonePlayer) RecalculateAbStateStats() {
 	p.AbResistGTI = resGTI
 	p.AbResistSpeed = resSpd
 	p.AbPolymorphID = polyID
+	p.AbMetaAbilityID = metaAbilityID
 	if p.GetMoveSpeed(true) != oldWalk || p.GetMoveSpeed(false) != oldRun {
 		p.SendMoveSpeed()
 	}

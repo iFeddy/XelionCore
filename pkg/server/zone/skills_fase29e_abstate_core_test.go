@@ -411,7 +411,8 @@ func TestFase29E_Auras_PartyState1To5_GldAca_WedCpl_AndProximity(t *testing.T) {
 	zMap.AddPlayer(partner)
 	zMap.AddPlayer(farMate)
 
-	// Verificar propagación de múltiples PartyState (PartyState1 + PartyState2) con variante GldAca
+	// Verificar selección de escalón oficial AbnormalStatePartyEnchant::ase_Routine (0x0040EDEB..0x0040EE0B):
+	// con 2 destinatarios (holder + mate en rango), selecciona el escalón PartyStates[1] (StaBlessing) sin apilar PartyState1+2 simultáneamente.
 	ps1 := skillCat.LookupAbState("StaMentalShout")
 	ps2 := skillCat.LookupAbState("StaBlessing")
 	if ps1 == nil || ps2 == nil {
@@ -427,13 +428,13 @@ func TestFase29E_Auras_PartyState1To5_GldAca_WedCpl_AndProximity(t *testing.T) {
 	if !h.ApplyAuraAbStates(holder, holder, gldAcaAura, 1, 30*time.Second) {
 		t.Fatalf("ApplyAuraAbStates(GldAca) debe retornar true")
 	}
-	if !holder.HasAbState(ps1.ID) || !holder.HasAbState(ps2.ID) {
-		t.Errorf("holder debe recibir PartyState1 y PartyState2")
+	if !holder.HasAbState(ps2.ID) || holder.HasAbState(ps1.ID) {
+		t.Errorf("holder con 2 miembros en rango debe recibir únicamente el escalón PartyState2 (ps2=%v ps1=%v)", holder.HasAbState(ps2.ID), holder.HasAbState(ps1.ID))
 	}
-	if !mate.HasAbState(ps1.ID) || !mate.HasAbState(ps2.ID) {
-		t.Errorf("mate en rango debe recibir PartyState1 y PartyState2")
+	if !mate.HasAbState(ps2.ID) || mate.HasAbState(ps1.ID) {
+		t.Errorf("mate en rango debe recibir únicamente el escalón PartyState2 (ps2=%v ps1=%v)", mate.HasAbState(ps2.ID), mate.HasAbState(ps1.ID))
 	}
-	if farMate.HasAbState(ps1.ID) {
+	if farMate.HasAbState(ps2.ID) || farMate.HasAbState(ps1.ID) {
 		t.Errorf("farMate fuera de PartyRange NO debe recibir aura")
 	}
 

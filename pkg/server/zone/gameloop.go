@@ -105,6 +105,8 @@ func (gl *MapGameLoop) tick100ms() {
 	now := time.Now()
 	gl.zMap.TickMonsters100ms(now)
 	TickSkillSummons(gl.zMap, now)
+	// Tick de zonas persistentes en el suelo (MagicField) a resolución de 100ms para soportar ticks sub-segundo (ej. 200ms/500ms)
+	gl.tickMagicFields(now)
 
 	for _, p := range players {
 		if IsEntityFeared(p) {
@@ -178,20 +180,34 @@ func (gl *MapGameLoop) tick1s() {
 			}
 		}
 
-		// Procesar ticks de DoT / HoT, AreaDamage (0x245A), Dispel y expiración de estados anormales
+		// Procesar ticks de DoT / HoT, AreaDamage (0x245A), MagicField actor (Type=107), Dispel y expiración de estados anormales.
+		// Snapshot previo para evitar mutación de p.ActiveStates durante la iteración.
+		type stateSnap struct {
+			id uint16
+			st *ActiveAbState
+		}
+		snaps := make([]stateSnap, 0, len(p.ActiveStates))
 		for id, st := range p.ActiveStates {
-			dotHP, dotSP, killedByDot := ProcessPlayerDotHotTick(gl.zMap, p, st, now)
+			if st != nil {
+				snaps = append(snaps, stateSnap{id: id, st: st})
+			}
+		}
+		for _, entry := range snaps {
+			id, st := entry.id, entry.st
+			if p.GetAbState(id) != st {
+				continue
+			}
+			dotHP, _, _ := ProcessPlayerDotHotTick(gl.zMap, p, st, now)
 			if dotHP {
 				hpChanged = true
 			}
-			if dotSP {
-				spChanged = true
-			}
-			if killedByDot {
-				TriggerPlayerKilledAbStateActors(gl.zMap.handler, gl.zMap, p)
-			}
+			// Nota: ProcessPlayerDotHotTick ya emite PROTO_NC_BAT_SPCHANGE_CMD (0x240F) cuando modifica SP,
+			// y si mata al jugador invoca sendCharDeadMenu -> TriggerPlayerKilledAbStateActors una sola vez.
 			if st.IsAreaDamage {
 				ProcessAreaDamageTick(gl.zMap.handler, gl.zMap, p, st, now)
+			}
+			if st.IsMagicFieldActor {
+				ProcessMagicFieldActorTick(gl.zMap.handler, gl.zMap, p, st, now)
 			}
 			if st.IsDispelActor {
 				ProcessDispelActorTick(gl.zMap, p, st, now)
@@ -317,8 +333,9 @@ func (gl *MapGameLoop) tick1s() {
 				p.HouseSPTickMs += 1000
 				if p.HouseSPTickMs >= spTick {
 					p.HouseSPTickMs %= spTick
-					if mhDef.SPRecovery > 0 && p.Char.CurSP < p.MaxSP {
-						p.Char.CurSP += int(mhDef.SPRecovery)
+					spRecov := int(mhDef.SPRecovery) + p.PassiveStats.SPRecover
+					if spRecov > 0 && p.Char.CurSP < p.MaxSP {
+						p.Char.CurSP += spRecov
 						if p.Char.CurSP > p.MaxSP {
 							p.Char.CurSP = p.MaxSP
 						}
@@ -389,9 +406,22 @@ func (gl *MapGameLoop) tick1s() {
 			}
 
 		default:
-			p.RestTickCount = 0
 			p.HouseHPTickMs = 0
 			p.HouseSPTickMs = 0
+			// Regeneración natural pasiva de SP en estado normal (1/2) cada 3s usando PassiveStats.SPRecover
+			if p.PassiveStats.SPRecover > 0 && p.Char.CurSP < p.MaxSP {
+				p.RestTickCount++
+				if p.RestTickCount >= 3 {
+					p.RestTickCount = 0
+					p.Char.CurSP += p.PassiveStats.SPRecover
+					if p.Char.CurSP > p.MaxSP {
+						p.Char.CurSP = p.MaxSP
+					}
+					spChanged = true
+				}
+			} else {
+				p.RestTickCount = 0
+			}
 		}
 
 		if hpChanged && p.Client != nil {
@@ -407,30 +437,6 @@ func (gl *MapGameLoop) tick1s() {
 			_ = p.Client.SendPacket(spUpdate)
 		}
 	}
-	// Expirar AbStates en monstruos y difundir PROTO_NC_BAT_ABSTATERESET_CMD (0x2428)
-	for _, m := range gl.zMap.GetAllMonsters() {
-		if m == nil {
-			continue
-		}
-		var expiredIDs []uint16
-		m.mu.Lock()
-		for id, st := range m.ActiveStates {
-			if st != nil && !st.ExpiresAt.IsZero() && now.After(st.ExpiresAt) {
-				delete(m.ActiveStates, id)
-				expiredIDs = append(expiredIDs, id)
-			}
-		}
-		m.mu.Unlock()
-		for _, id := range expiredIDs {
-			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
-			resetCmd.WriteUint16(m.Handle)
-			resetCmd.WriteUint32(uint32(id))
-			gl.zMap.Broadcast(resetCmd, 0)
-		}
-	}
-
-	// Tick de zonas persistentes en el suelo (MagicField: Inferno, FrostNova, etc.)
-	gl.tickMagicFields(now)
 
 	// Tick de proximidad para auras Party/GldAca/WedCpl (AbnormalStateElement*)
 	if gl.zMap.handler != nil {

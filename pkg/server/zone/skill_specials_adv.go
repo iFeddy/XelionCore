@@ -357,8 +357,9 @@ func (h *Handler) ApplySkillSpecialSetAbStateMe(caster *ZonePlayer, skill *Skill
 	name := ""
 	dur := 10 * time.Second
 	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-		abDef = h.dataStore.SkillCatalog.LookupAbStateByIndex(abID)
+		abDef = h.dataStore.SkillCatalog.LookupAbStateByAnyID(abID)
 		if abDef != nil {
+			abID = abDef.ID
 			name = abDef.InxName
 			sub = h.dataStore.SkillCatalog.LookupSubAbState(abDef.SubAbState, 1)
 			if sub != nil && sub.KeepTimeMs > 0 {
@@ -370,7 +371,7 @@ func (h *Handler) ApplySkillSpecialSetAbStateMe(caster *ZonePlayer, skill *Skill
 	if extraMs := skill.EmpowerKeepTimeBonus(empKeep); extraMs > 0 {
 		dur += time.Duration(extraMs) * time.Millisecond
 	}
-	isBuff := abDef == nil || abDef.DispelIndex != DA_DEBUFF
+	isBuff := IsAbStateDefBuff(abDef)
 	return h.applyOneAbStateToPlayerWithContext(caster, caster, abID, name, 1, dur, isBuff, abDef, sub, EF_SKILLSPECIAL, 0)
 }
 
@@ -390,8 +391,9 @@ func (h *Handler) ApplySkillSpecialSetAbStateFriend(caster *ZonePlayer, skill *S
 	name := ""
 	dur := 10 * time.Second
 	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-		abDef = h.dataStore.SkillCatalog.LookupAbStateByIndex(abID)
+		abDef = h.dataStore.SkillCatalog.LookupAbStateByAnyID(abID)
 		if abDef != nil {
+			abID = abDef.ID
 			name = abDef.InxName
 			sub = h.dataStore.SkillCatalog.LookupSubAbState(abDef.SubAbState, 1)
 			if sub != nil && sub.KeepTimeMs > 0 {
@@ -448,7 +450,7 @@ func (h *Handler) ApplySkillSpecialSetAbStateFriend(caster *ZonePlayer, skill *S
 		if dx*dx+dy*dy > radiusSq {
 			continue
 		}
-		if h.applyOneAbStateToPlayerWithContext(caster, p, abID, name, 1, dur, true, abDef, sub, EF_SKILLSPECIAL, 0) {
+		if h.applyOneAbStateToPlayerWithContext(caster, p, abID, name, 1, dur, IsAbStateDefBuff(abDef), abDef, sub, EF_SKILLSPECIAL, 0) {
 			applied++
 		}
 	}
@@ -486,7 +488,8 @@ func CalcDmgShareMultiplier(skill *SkillDef, baseMult, targetCount int) int {
 	return shared
 }
 
-// ActivateCrossCounter activa la postura de contraataque SS_CROSSCOUNTER (34) en el caster.
+// ActivateCrossCounter activa la postura de contraataque SS_CROSSCOUNTER (34) en el caster,
+// leyendo la duración oficial desde SS_ABKEEPTIME o desde el SubAbState asociado a la skill.
 func ActivateCrossCounter(caster *ZonePlayer, skill *SkillDef, now time.Time) {
 	if caster == nil || skill == nil || !skill.HasSpecial(SS_CROSSCOUNTER) {
 		return
@@ -495,9 +498,22 @@ func ActivateCrossCounter(caster *ZonePlayer, skill *SkillDef, now time.Time) {
 	if rate <= 0 {
 		rate = 1000
 	}
-	durMs := 5000
+	durMs := 0
 	if skill.HasSpecial(SS_ABKEEPTIME) && skill.SpecialVal(SS_ABKEEPTIME) > 0 {
 		durMs = skill.SpecialVal(SS_ABKEEPTIME)
+	}
+	if durMs <= 0 && caster.CurrentMap != nil && caster.CurrentMap.handler != nil {
+		for _, ab := range skill.AbStates {
+			if ab.Name != "" && ab.Name != "-" {
+				if _, d, _, _, ok := caster.CurrentMap.handler.resolveAbStateInfo(ab.Name, ab.Strength); ok && d > 0 {
+					durMs = int(d.Milliseconds())
+					break
+				}
+			}
+		}
+	}
+	if durMs <= 0 {
+		durMs = 5000
 	}
 	caster.CrossCounterUntil = now.Add(time.Duration(durMs) * time.Millisecond)
 	caster.CrossCounterRate = rate
@@ -662,9 +678,16 @@ func ApplyHoldMePull(zMap *ZoneMap, caster *ZonePlayer, target GridEntity, skill
 	if dist < 20 {
 		return false
 	}
-	// Acercar el objetivo a 30 unidades del caster
-	newX := int32(float64(cx) - (dx/dist)*30.0)
-	newY := int32(float64(cy) - (dy/dist)*30.0)
+	// Acercar el objetivo a distancia de contacto real (BodySize del objetivo)
+	contactDist := 30.0
+	if mob, ok := target.(*ZoneMonster); ok && mob != nil && mob.BodySize() > 0 {
+		contactDist = float64(mob.BodySize())
+	}
+	if dist <= contactDist {
+		return false
+	}
+	newX := int32(float64(cx) - (dx/dist)*contactDist)
+	newY := int32(float64(cy) - (dy/dist)*contactDist)
 	if zMap.blockInfo != nil && zMap.blockInfo.IsWorldMoveBlocked(float64(newX), float64(newY)) {
 		return false
 	}
@@ -701,11 +724,9 @@ func ApplySkillBackStabAndUtmostMultiplier(skill *SkillDef, attacker, defender G
 		return baseMult
 	}
 	if skill.HasSpecial(SS_EXT_UTMOST_ARROW) {
-		bonus := skill.SpecialVal(SS_EXT_UTMOST_ARROW)
-		if bonus <= 0 {
-			bonus = 200
+		if bonus := skill.SpecialVal(SS_EXT_UTMOST_ARROW); bonus > 0 {
+			baseMult += bonus
 		}
-		baseMult += bonus
 	}
 	if skill.HasSpecial(SS_EXT_BACKSTAB) {
 		angleDeg := explicitAngleDeg
@@ -722,11 +743,9 @@ func ApplySkillBackStabAndUtmostMultiplier(skill *SkillDef, attacker, defender G
 			angleDeg = CalculateAngleDeg(float64(ax), float64(ay), float64(dx), float64(dy), defFacing)
 		}
 		if angleDeg >= 135 {
-			bonus := skill.SpecialVal(SS_EXT_BACKSTAB)
-			if bonus <= 0 {
-				bonus = 500
+			if bonus := skill.SpecialVal(SS_EXT_BACKSTAB); bonus > 0 {
+				baseMult += bonus
 			}
-			baseMult += bonus
 		}
 	}
 	return baseMult

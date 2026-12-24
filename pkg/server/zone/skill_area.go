@@ -114,10 +114,16 @@ func (s *AreaSkillScanner) Contains(tx, ty float64) (bool, int) {
 	return true, rate
 }
 
-// SelectAreaSkillMonsters selecciona monstruos vivos usando AreaSkill.shn + AreaBMP/ para (skill, step).
-// Retorna (mobs, true) si la skill posee definición AreaSkill + BMP válida;
-// retorna (nil, false) si no tiene máscara AreaSkill (el caller debe usar selectAoEMonsters).
-func SelectAreaSkillMonsters(zMap *ZoneMap, ds *DataStore, casterX, casterY, targetX, targetY int, casterDir uint8, skill *SkillDef, step uint8) ([]*ZoneMonster, bool) {
+// AreaSkillHit vincula un monstruo alcanzado por AreaBMP con su multiplicador de píxel (permille, 10..1000).
+type AreaSkillHit struct {
+	Mob          *ZoneMonster
+	RatePermille int
+}
+
+// SelectAreaSkillMonstersWithRates selecciona monstruos vivos usando AreaSkill.shn + AreaBMP/
+// devolviendo el peso de cada píxel (permille, Zone.exe 0x004C1B2E) y soportando rotación acumulada
+// extraRotDeg para MagicFields rotatorios (SS_BMP_MAGICFIELD_ROTATIONSPEED_RIGHT).
+func SelectAreaSkillMonstersWithRates(zMap *ZoneMap, ds *DataStore, casterX, casterY, targetX, targetY int, casterDir uint8, skill *SkillDef, step uint8, extraRotDeg float64) ([]AreaSkillHit, bool) {
 	if zMap == nil || ds == nil || ds.SkillCatalog == nil || ds.AreaBMP == nil || skill == nil {
 		return nil, false
 	}
@@ -133,9 +139,20 @@ func SelectAreaSkillMonsters(zMap *ZoneMap, ds *DataStore, casterX, casterY, tar
 	if scanner == nil {
 		return nil, false
 	}
+	if extraRotDeg != 0 {
+		rad := extraRotDeg * math.Pi / 180.0
+		c := math.Cos(rad)
+		s := math.Sin(rad)
+		newCos := scanner.Cos*c - scanner.Sin*s
+		newSin := scanner.Sin*c + scanner.Cos*s
+		scanner.Cos = newCos
+		scanner.Sin = newSin
+		scanner.IsDirection = true
+	}
 
 	type mobDist struct {
 		mob    *ZoneMonster
+		rate   int
 		distSq float64
 	}
 	var candidates []mobDist
@@ -150,10 +167,10 @@ func SelectAreaSkillMonsters(zMap *ZoneMap, ds *DataStore, casterX, casterY, tar
 			continue
 		}
 		mx, my := mob.GetPosition()
-		if hit, _ := scanner.Contains(float64(mx), float64(my)); hit {
+		if hit, rate := scanner.Contains(float64(mx), float64(my)); hit {
 			dx := float64(mx) - scanner.AnchorX
 			dy := float64(my) - scanner.AnchorY
-			candidates = append(candidates, mobDist{mob: mob, distSq: dx*dx + dy*dy})
+			candidates = append(candidates, mobDist{mob: mob, rate: rate, distSq: dx*dx + dy*dy})
 		}
 	}
 
@@ -166,9 +183,24 @@ func SelectAreaSkillMonsters(zMap *ZoneMap, ds *DataStore, casterX, casterY, tar
 		limit = skill.TargetNumber
 	}
 
-	out := make([]*ZoneMonster, 0, limit)
+	out := make([]AreaSkillHit, 0, limit)
 	for i := 0; i < limit; i++ {
-		out = append(out, candidates[i].mob)
+		out = append(out, AreaSkillHit{Mob: candidates[i].mob, RatePermille: candidates[i].rate})
+	}
+	return out, true
+}
+
+// SelectAreaSkillMonsters selecciona monstruos vivos usando AreaSkill.shn + AreaBMP/ para (skill, step).
+// Retorna (mobs, true) si la skill posee definición AreaSkill + BMP válida;
+// retorna (nil, false) si no tiene máscara AreaSkill (el caller debe usar selectAoEMonsters).
+func SelectAreaSkillMonsters(zMap *ZoneMap, ds *DataStore, casterX, casterY, targetX, targetY int, casterDir uint8, skill *SkillDef, step uint8) ([]*ZoneMonster, bool) {
+	hits, ok := SelectAreaSkillMonstersWithRates(zMap, ds, casterX, casterY, targetX, targetY, casterDir, skill, step, 0)
+	if !ok {
+		return nil, false
+	}
+	out := make([]*ZoneMonster, len(hits))
+	for i, h := range hits {
+		out[i] = h.Mob
 	}
 	return out, true
 }

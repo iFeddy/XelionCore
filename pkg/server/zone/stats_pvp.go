@@ -382,15 +382,20 @@ func (h *Handler) promotePlayerClass(player *ZonePlayer, newClass byte) error {
 	return nil
 }
 
-// sendCharDeadMenu envía PROTO_NC_CHAR_DEADMENU_CMD (0x104D, 9 bytes) para abrir la ventana de resurrección
+// sendCharDeadMenu envía PROTO_NC_CHAR_DEADMENU_CMD (0x104D, 9 bytes) para abrir la ventana de resurrección,
+// dispara actores oficiales sasa_Act_Killed (SelfRevive, PartyRecharge, DeadlyBlessing, DotDieDamage)
 // y limpia los AbStates que no sobreviven a la muerte según AbStateSaveTypeInfo.shn (IsSaveDie == 0).
 func sendCharDeadMenu(p *ZonePlayer) {
 	if p == nil {
 		return
 	}
+	protectedByDeadlyBlessing := HasDeadlyBlessing(p)
 	if p.CurrentMap != nil && p.CurrentMap.handler != nil {
+		TriggerPlayerKilledAbStateActors(p.CurrentMap.handler, p.CurrentMap, p)
 		p.CurrentMap.handler.onPlayerKQKnockDown(p)
-		p.CurrentMap.handler.clearPlayerAbStatesOnDie(p)
+		if !protectedByDeadlyBlessing {
+			p.CurrentMap.handler.clearPlayerAbStatesOnDie(p)
+		}
 	}
 	if p.Client == nil {
 		return

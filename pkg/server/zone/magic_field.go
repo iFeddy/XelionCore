@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	// Rango de handles exclusivos para ShineMagicField en ZoneMap (sin colisión con Players, Mobs, NPCs, Drops ni Pets).
-	MagicFieldHandleMin uint16 = 55000
-	MagicFieldHandleMax uint16 = 59999
+	// Rango oficial de handles de ShineMagicField verificado en re/XelZone.exe
+	// sohu_SetMagicFieldHandle (0x00548F80): idx < 0xFA (250) -> idx + 0x4FA4 (20388..20637).
+	MagicFieldHandleMin uint16 = 0x4FA4
+	MagicFieldHandleMax uint16 = 0x509D
 )
 
 // allocMagicFieldHandle reserva un handle único para ShineMagicField dentro de ZoneMap.
@@ -40,12 +41,7 @@ func (zm *ZoneMap) SpawnMagicField(caster *ZonePlayer, skill *SkillDef, x, y int
 		durMs += skill.EmpowerKeepTimeBonus(empKeep)
 	}
 	if durMs <= 0 {
-		// SS_EXT_MAGICFIELD_AOE (75): Inferno / FrostNova MagicField
-		if val := skill.SpecialVal(SS_EXT_MAGICFIELD_AOE); val > 0 {
-			durMs = val
-		} else {
-			durMs = 3000
-		}
+		durMs = 3000
 	}
 	tickMs := skill.MagicFieldTickMs()
 	if tickMs <= 0 {
@@ -53,7 +49,7 @@ func (zm *ZoneMap) SpawnMagicField(caster *ZonePlayer, skill *SkillDef, x, y int
 	}
 	delayMs := skill.SpecialVal(SS_MAGICFIELD_DELAY_START_TIME)
 	rotSpeed := skill.SpecialVal(SS_BMP_MAGICFIELD_ROTATIONSPEED_RIGHT)
-	isPartyHeal := skill.HasSpecial(SS_MAGICFIELDPARTY) || skill.EffectType == SE_HEALING || skill.EffectType == SE_WHOLEHEAL
+	isPartyHeal := skill.HasSpecial(SS_MAGICFIELDPARTY) || skill.IsHealSkill()
 	isAoEMagicField := skill.HasSpecial(SS_EXT_MAGICFIELD_AOE)
 
 	radius := uint16(skill.Area)
@@ -163,7 +159,7 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 		}
 	}
 
-	// Rama 1: ShineMagicField de curación/buff a aliados/party (SS_MAGICFIELDPARTY = 49)
+	// Rama 1: ShineMagicField de curación/buff a aliados/party (SS_MAGICFIELDPARTY = 49, ej. CrossDrop01..03)
 	if mf.IsPartyHeal {
 		rad := float64(mf.Radius)
 		if rad <= 0 {
@@ -174,6 +170,10 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 			if p == nil || p.Char == nil || p.State == 3 {
 				continue
 			}
+			// Filtrar estrictamente al lanzador y miembros de su party cuando hay charRepo disponible
+			if p != mf.Caster && zm.handler.charRepo != nil && !arePlayersInSameParty(mf.Caster, p) {
+				continue
+			}
 			px, py := p.GetPosition()
 			if math.Hypot(float64(px-int(mf.X)), float64(py-int(mf.Y))) > rad {
 				continue
@@ -181,6 +181,10 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 			res, _ := zm.handler.resolveSkillBlastOnEntity(mf.Caster, p, mf.SkillDef, mf.EmpDmg, mf.EmpKeep)
 			if res.Handle != 0 {
 				hitTargets = append(hitTargets, res)
+			}
+			// Aplicar SS_SETABSTATEFRIEND (51) si está presente (ej. CrossDrop01..03 = 9010)
+			if mf.SkillDef.HasSpecial(SS_SETABSTATEFRIEND) {
+				zm.handler.ApplySkillSpecialSetAbStateFriend(mf.Caster, mf.SkillDef, mf.EmpKeep)
 			}
 		}
 		if len(hitTargets) > 0 {
@@ -190,15 +194,53 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 		return
 	}
 
-	// Rama 2: ShineMagicField ofensivo (AxialListMagicFieldDamage / SS_EXT_MAGICFIELD_AOE = 75)
-	mobs := selectAoEMonsters(zm, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
-	if len(mobs) == 0 {
+	// Rama 1b: MagicField de Dispel/Cure sin daño directo (ej. WarH_FAvanas_Skill02_W con SS_DISPELABSTATE=26)
+	isCure, isDispelEnemy, _ := mf.SkillDef.CureDispelSpec()
+	if (isCure || isDispelEnemy) && mf.SkillDef.IsPureBuff() {
+		rad := float64(mf.Radius)
+		if rad <= 0 {
+			rad = 150
+		}
+		for _, p := range zm.GetPlayers() {
+			if p == nil || p.Char == nil || p.State == 3 {
+				continue
+			}
+			px, py := p.GetPosition()
+			if math.Hypot(float64(px-int(mf.X)), float64(py-int(mf.Y))) <= rad {
+				zm.handler.ApplySkillDispelOrCure(mf.Caster, p, mf.SkillDef)
+			}
+		}
+		for _, mob := range zm.GetAllMonsters() {
+			if mob == nil {
+				continue
+			}
+			mx, my := mob.GetPosition()
+			if math.Hypot(float64(mx-int(mf.X)), float64(my-int(mf.Y))) <= rad {
+				zm.handler.ApplySkillDispelOrCure(mf.Caster, mob, mf.SkillDef)
+			}
+		}
+		return
+	}
+
+	// Rama 2: ShineMagicField ofensivo (AxialListMagicFieldDamage / SS_EXT_MAGICFIELD_AOE = 75 + rotación AreaBMP)
+	var hits []AreaSkillHit
+	if areaHits, usedArea := SelectAreaSkillMonstersWithRates(zm, zm.handler.dataStore, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.Caster.Rotation, mf.SkillDef, 0, mf.RotationAngle); usedArea {
+		hits = areaHits
+	} else {
+		mobs := selectAoEMonsters(zm, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
+		hits = make([]AreaSkillHit, len(mobs))
+		for i, mob := range mobs {
+			hits[i] = AreaSkillHit{Mob: mob, RatePermille: 1000}
+		}
+	}
+	if len(hits) == 0 {
 		return
 	}
 	var hitTargets []skillDamageTarget
 	var deadHandles []uint16
-	for _, mob := range mobs {
-		res, isDead := zm.handler.resolveSkillBlastOnEntity(mf.Caster, mob, mf.SkillDef, mf.EmpDmg, mf.EmpKeep)
+	for _, hMob := range hits {
+		mob := hMob.Mob
+		res, isDead := zm.handler.resolveSkillBlastOnEntityWithMult(mf.Caster, mob, mf.SkillDef, mf.EmpDmg, mf.EmpKeep, hMob.RatePermille)
 		hitTargets = append(hitTargets, res)
 		if isDead {
 			deadHandles = append(deadHandles, mob.Handle)

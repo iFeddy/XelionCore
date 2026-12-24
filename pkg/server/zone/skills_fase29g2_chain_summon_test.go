@@ -452,9 +452,9 @@ func TestFase29G2_SkillEffectTypes_And_Metamorphosis(t *testing.T) {
 	}{
 		{SE_PHYSICDAMAGE, ROEPhysicalSkill, 0, false, false, false},
 		{SE_MAGICDAMAGE, ROEMagicalSkill, 0, false, false, false},
-		{SE_FIREDAMAGE, ROEMagicalSkill, 64, false, false, false},
-		{SE_COLDDAMAGE, ROEMagicalSkill, 64, false, false, false},
-		{SE_LIGHTNINGDAMAGE, ROEMagicalSkill, 64, false, false, false},
+		{SE_FIREDAMAGE, ROEMagicalSkill, 0, false, false, false},
+		{SE_COLDDAMAGE, ROEMagicalSkill, 0, false, false, false},
+		{SE_LIGHTNINGDAMAGE, ROEMagicalSkill, 0, false, false, false},
 		{SE_VOLLEY, ROEPhysicalSkill, 0, false, true, false},
 		{SE_PYRATEDAMAGE, ROEPhysicalSkill, 0, true, false, false},
 		{SE_EXT_TEVA_MAXHP_DAMAGE, ROEMagicalSkill, 0, false, false, true},

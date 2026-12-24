@@ -169,8 +169,8 @@ func TestFase29F1_Shield_ShieldHPRate_RestCount_IgnoreHits(t *testing.T) {
 		t.Fatalf("ShieldHPRate hit2: rem=%d active=%v, want 150 / false", rem, p.HasAbState(11))
 	}
 
-	// 3. AbnormalStateRestCount (SAA_COUNT=41, Type=59)
-	stRest := &ActiveAbState{ID: 12, Name: "StaBuckler", StateType: SubAbTypeRestCount, ElementKind: ASE_RestCount, ExpiresAt: time.Now().Add(time.Minute)}
+	// 3. AbnormalStateRestCount genérico (SAA_COUNT=41, sin restricción de rango) + SubStaBuckler (Type=59 RangeIntercept > 300)
+	stRest := &ActiveAbState{ID: 12, Name: "StaCountGuard", ElementKind: ASE_RestCount, ExpiresAt: time.Now().Add(time.Minute)}
 	applySubAbStateActions(stRest, [4]SubAbStateAction{{Index: SAA_COUNT, Arg: 2}}, p.MaxHP)
 	p.AddAbState(stRest)
 	if rem := p.AbsorbDamageWithShield(zMap, 999); rem != 0 || stRest.RestCount != 1 || !p.HasAbState(12) {
@@ -179,6 +179,17 @@ func TestFase29F1_Shield_ShieldHPRate_RestCount_IgnoreHits(t *testing.T) {
 	if rem := p.AbsorbDamageWithShield(zMap, 999); rem != 0 || p.HasAbState(12) {
 		t.Fatalf("RestCount hit2: rem=%d active=%v, want 0 / false", rem, p.HasAbState(12))
 	}
+	// SubStaBuckler (Type=59 = SubAbTypeRangeIntercept): NO absorbe melee, sí intercepta ataques > 300 vía ApplyRangeIntercept
+	stBuckler := &ActiveAbState{ID: 14, Name: "StaBuckler", StateType: SubAbTypeRangeIntercept, ElementKind: ASE_RestCount, ExpiresAt: time.Now().Add(time.Minute)}
+	applySubAbStateActions(stBuckler, [4]SubAbStateAction{{Index: SAA_COUNT, Arg: 2}}, p.MaxHP)
+	if !stBuckler.IsRangeIntercept {
+		t.Fatalf("SubStaBuckler (Type=59) must auto-enable IsRangeIntercept=true")
+	}
+	p.AddAbState(stBuckler)
+	if rem := p.AbsorbDamageWithShield(zMap, 500); rem != 500 || stBuckler.RestCount != 2 {
+		t.Fatalf("SubStaBuckler must NOT be consumed by melee AbsorbDamageWithShield: rem=%d count=%d", rem, stBuckler.RestCount)
+	}
+	p.RemoveAbState(14)
 
 	// 4. SAA_IGNOREHITS (122, SubStaSpellProtect)
 	stIgn := &ActiveAbState{ID: 13, Name: "StaSpellProtect", StateType: SubAbTypeSpellProtect, ExpiresAt: time.Now().Add(time.Minute)}

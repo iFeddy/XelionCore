@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/item"
+	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
 // ROERuleKind identifica la subclase oficial de RulesOfEngagement en re/XelZone.exe.
@@ -49,6 +50,7 @@ type ROEResult struct {
 	IsBlocked           bool
 	IsImmune            bool
 	IsCrit              bool
+	TriggerCritStun     bool // RulesOfEngagement::roe_CriticalStun (0x00500070): aplica AbState 0x133 (StaCommonStun02)
 	IsOneDmg            bool
 	AbsorbToHeal        bool
 	Damage              int
@@ -296,6 +298,9 @@ func PlayerEquippedWeapon(p *ZonePlayer, ds *DataStore) *item.ItemInfo {
 }
 
 // PlayerAutoAttackSpeedMs devuelve la cadencia oficial de auto-ataque en milisegundos desde ItemInfo.shn + Common.json + AbAtkSpeedRate.
+// En SubAbstate.shn:
+//   - SAA_ATTACKSPEEDRATE (21, ej. SubStaSeverBone debuff) suma positivo a AbAtkSpeedRate -> AUMENTA el intervalo (más lento).
+//   - SAA_ATKSPEEDDOWNRATE (78, ej. SubStaHawkTalonAtkSpeed / SetA4AtkSpeedUp buffs) resta negativo a AbAtkSpeedRate -> REDUCE el intervalo (más rápido).
 func PlayerAutoAttackSpeedMs(p *ZonePlayer, ds *DataStore) int {
 	baseMs := 1300
 	if ds != nil && ds.CombatStore != nil {
@@ -312,11 +317,11 @@ func PlayerAutoAttackSpeedMs(p *ZonePlayer, ds *DataStore) int {
 		}
 	}
 	if p != nil && p.AbAtkSpeedRate != 0 {
-		denom := 1000 + p.AbAtkSpeedRate
-		if denom < 200 {
-			denom = 200
+		factor := 1000 + p.AbAtkSpeedRate
+		if factor < 200 {
+			factor = 200
 		}
-		baseMs = (baseMs * 1000) / denom
+		baseMs = (baseMs * factor) / 1000
 	}
 	if baseMs < 300 {
 		baseMs = 300
@@ -327,27 +332,22 @@ func PlayerAutoAttackSpeedMs(p *ZonePlayer, ds *DataStore) int {
 	return baseMs
 }
 
-// PlayerAutoAttackRange devuelve el rango oficial de auto-ataque según el arma equipada (ItemInfo.WeaponType) + BodySize del objetivo.
+// PlayerAutoAttackRange devuelve el rango oficial de auto-ataque verificado 1:1 en re/XelZone.exe
+// ShinePlayer::so_ply_WeaponRangeSet (0x0043F520..0x0043F65B):
+//   - Bow (WeaponType==2) o CrossBow (WeaponType==10): 0x258 (600)
+//   - Resto de armas y desarmado: 0x78 (120)
+//
+// más el BodySize del objetivo.
 func PlayerAutoAttackRange(p *ZonePlayer, target GridEntity, ds *DataStore) float64 {
-	// BodySize base del jugador (30) + tamaño del objetivo
 	targetSize := 30
 	if mob, ok := target.(*ZoneMonster); ok && mob != nil {
 		targetSize = mob.BodySize()
 	}
-	wpnRange := 90 // Desarmado / melee corto (30 + 30 + 90 = 150)
-	if wpn := PlayerEquippedWeapon(p, ds); wpn != nil {
-		switch wpn.WeaponType {
-		case 2, 10: // Bow / CrossBow
-			wpnRange = 450
-		case 3, 11: // Staff / Wand
-			wpnRange = 350
-		case 4, 21: // Two-hand Axe / Two-hand Sword
-			wpnRange = 130
-		default: // Sword1, Hammer1, Mace1, Claw, DSword, Blade
-			wpnRange = 110
-		}
+	wpnRange := 0x78 // 120 oficial (0x0043F607)
+	if wpn := PlayerEquippedWeapon(p, ds); wpn != nil && (wpn.WeaponType == 2 || wpn.WeaponType == 10) {
+		wpnRange = 0x258 // 600 oficial (0x0043F651)
 	}
-	return float64(30 + targetSize + wpnRange)
+	return float64(targetSize + wpnRange)
 }
 
 // entityLevel devuelve el nivel de un GridEntity (jugador, monstruo o mascota).
@@ -417,8 +417,8 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 		return 0, false, 0
 	}
 
-	// 1. ShieldBlock (NormalPY / PhysicalSkill en 0x0050140C): solo si el defensor es jugador con escudo equipado
-	if kind == ROENormalPY {
+	// 1. ShieldBlock (NormalPY @ 0x0050140C y PhisycalSkill @ 0x00502DF1): solo si el defensor es jugador con escudo equipado
+	if kind == ROENormalPY || kind == ROEPhysicalSkill {
 		if defP, ok := arg.Defender.(*ZonePlayer); ok {
 			hasShield, shieldAC := PlayerHasShieldEquipped(defP, ds)
 			if hasShield {
@@ -583,7 +583,9 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 //   - NormalPY (0x00501700) / PhisycalSkill (0x00503200)
 //   - NormalMA (0x00502550) / MagicalSkill (0x00503910)
 //
-// Incluye FreeStatCriRate (0x004FFDB0), AbCritRate y PassiveSkill.MACriRate (para ataques mágicos), piso 1 permille.
+// Fórmula verificada @ 0x00501781..0x00501F36:
+//
+//	(EquipCriRate + AbCritRate + [MACriPlus + PassiveMACri] - DefCriResist) + FreeStatCriRate, piso 1 permille.
 func ROECalcCritRate(kind ROERuleKind, arg ROEArg, ds *DataStore) int {
 	baseCri := 0
 	freeCri := 0
@@ -594,18 +596,27 @@ func ROECalcCritRate(kind ROERuleKind, arg ROEArg, ds *DataStore) int {
 
 	switch a := arg.Attacker.(type) {
 	case *ZonePlayer:
-		baseCri = a.AbCritRate
+		baseCri = int(a.EquipCriRate) + a.AbCritRate
 		freeCri = a.FreeBonus.CritRate
-		if isMag && ds != nil && ds.SkillCatalog != nil {
-			pb := ds.SkillCatalog.ComputePassiveBonuses(a)
-			passiveMACri = pb.MACriRate
+		if isMag {
+			baseCri += int(a.EquipMACriPlus)
+			if a.PassiveStats.Computed {
+				passiveMACri = a.PassiveStats.MACriRate
+			} else if ds != nil && ds.SkillCatalog != nil {
+				passiveMACri = ds.SkillCatalog.ComputePassiveBonuses(a).MACriRate
+			}
 		}
 	case *ZoneMonster:
-		baseCri = 50 // Base crítica de mob si no tiene override
+		// Tasa crítica natural derivada de Dex de MobInfoServer.shn (sin hardcode arbitrario 50)
+		baseCri = int(a.Dex) / 2
 	case *ZonePet:
 		a.mu.RLock()
 		baseCri = int(math.Round(a.CritRate * 10.0)) // Escala porcentaje -> permille oficial (0..1000)
 		a.mu.RUnlock()
+	}
+
+	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
+		defCriResist = int(defP.EquipCriTB)
 	}
 
 	rate := ROEFreeStatCriRate(baseCri+passiveMACri-defCriResist+arg.CritBonus, freeCri)
@@ -875,11 +886,14 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 		return res
 	}
 
-	// Paso 3: Roll de crítico (roe_CriticalRate vs rand(1000))
+	// Paso 3: Roll de crítico (roe_CriticalRate vs rand(1000)) + roe_CriticalStun (0x00500070 -> 0x00500170 = 200/1000)
 	if !arg.DisableCrit {
 		res.CritRatePermille = ROECalcCritRate(kind, arg, ds)
 		if arg.ForceCrit || roeRand(&arg, 1000) < res.CritRatePermille {
 			res.IsCrit = true
+			if roeRand(&arg, 1000) < 200 {
+				res.TriggerCritStun = true
+			}
 		}
 	}
 
@@ -918,8 +932,17 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 	// Paso 6: Multiplicador Crítico Oficial 2.0x + CriDmgUpRate/1000 (0x005060BC..0x005060F8)
 	if res.IsCrit {
 		criDmgUpRate := 0
-		if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil && ds != nil && ds.SkillCatalog != nil {
-			criDmgUpRate = ds.SkillCatalog.ComputePassiveBonuses(attP).CriDmgUpRate
+		if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil {
+			if isMag {
+				criDmgUpRate += int(attP.EquipMagCriDamPlus)
+			} else {
+				criDmgUpRate += int(attP.EquipCriDamPlus)
+			}
+			if attP.PassiveStats.Computed {
+				criDmgUpRate += attP.PassiveStats.CriDmgUpRate
+			} else if ds != nil && ds.SkillCatalog != nil {
+				criDmgUpRate += ds.SkillCatalog.ComputePassiveBonuses(attP).CriDmgUpRate
+			}
 		}
 		dmgFloat = ROEApplyCritMultiplier(dmgFloat, criDmgUpRate)
 	}
@@ -1000,7 +1023,7 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil && defP.AbDmgDownRate > 0 {
 		dmgInt = ApplyNormalDamageDown(dmgInt, defP.AbDmgDownRate)
 	}
-	dmgInt = ApplyDamageMinusByRange(arg.Attacker, arg.Defender, dmgInt)
+	dmgInt = ApplyDamageMinusByRangeWithBase(arg.Attacker, arg.Defender, dmgInt, roeEffectiveRange(arg))
 	var zMapRef *ZoneMap
 	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
 		zMapRef = defP.CurrentMap
@@ -1013,6 +1036,91 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 
 	res.Damage = dmgInt
 	return res
+}
+
+// CriticalStunAbStateID es el índice oficial de AbState.shn (0x133 = 307 = StaCommonStun02)
+// aplicado por RulesOfEngagement::roe_CriticalStun (re/XelZone.exe @ 0x00500070).
+const CriticalStunAbStateID uint16 = 0x133
+
+// ApplyCriticalStunIfTriggered ejecuta la aplicación de AbState 0x133 (StaCommonStun02, strength=1,
+// EnchantFrom=EF_JUSTENCHANTSWING=4) cuando ROEEvaluate marca TriggerCritStun (roe_CriticalStun @ 0x00500070).
+func (h *Handler) ApplyCriticalStunIfTriggered(zMap *ZoneMap, attacker, defender GridEntity, res ROEResult) bool {
+	if !res.TriggerCritStun || defender == nil || h == nil || h.dataStore == nil || h.dataStore.SkillCatalog == nil {
+		return false
+	}
+	cat := h.dataStore.SkillCatalog
+	abDef := cat.LookupAbStateByIndex(CriticalStunAbStateID)
+	if abDef == nil {
+		return false
+	}
+	sub := cat.LookupSubAbState(abDef.SubAbState, 1)
+	dur := 2 * time.Second
+	if sub != nil && sub.KeepTimeMs > 0 {
+		dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+	}
+	switch d := defender.(type) {
+	case *ZonePlayer:
+		if d.State == 3 || (d.Char != nil && d.Char.CurHP <= 0) {
+			return false
+		}
+		var casterP *ZonePlayer
+		if ap, ok := attacker.(*ZonePlayer); ok {
+			casterP = ap
+		}
+		return h.applyOneAbStateToPlayerWithContext(casterP, d, abDef.ID, abDef.InxName, 1, dur, false, abDef, sub, EF_JUSTENCHANTSWING, 0)
+	case *ZoneMonster:
+		d.mu.RLock()
+		dead := d.IsDead || d.CurHP <= 0
+		d.mu.RUnlock()
+		if dead || d.CheckAbStateResist(abDef.SubDispelIndex) {
+			return false
+		}
+		if zMap != nil && IsRefuseAbStateOnMap(cat, zMap, zMap.MapID, abDef.InxName) {
+			return false
+		}
+		d.mu.RLock()
+		decision := CheckAndResolveAbStateSet(d.ActiveStates, cat, abDef, sub, 1)
+		d.mu.RUnlock()
+		if decision.Result == SAP_VANISH {
+			return false
+		}
+		st := &ActiveAbState{
+			ID:          abDef.ID,
+			Name:        abDef.InxName,
+			Level:       decision.ResolvedStrength,
+			Duration:    dur,
+			ExpiresAt:   time.Now().Add(dur),
+			IsDebuff:    true,
+			StateGrade:  int(abDef.StateGrade),
+			EnchantFrom: EF_JUSTENCHANTSWING,
+		}
+		if attacker != nil {
+			st.CasterHandle = attacker.GetHandle()
+		}
+		if sub != nil {
+			st.StateType = uint16(sub.Type)
+			st.SubType = uint16(sub.SubType)
+			st.Actions = sub.Actions
+			applySubAbStateActions(st, sub.Actions, d.MaxHP)
+		}
+		d.mu.Lock()
+		if d.ActiveStates == nil {
+			d.ActiveStates = make(map[uint16]*ActiveAbState)
+		}
+		for _, rid := range decision.ReplaceIDs {
+			delete(d.ActiveStates, rid)
+		}
+		d.ActiveStates[abDef.ID] = st
+		d.mu.Unlock()
+		if zMap != nil {
+			setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+			setCmd.WriteUint16(d.Handle)
+			setCmd.WriteUint32(uint32(abDef.ID))
+			zMap.Broadcast(setCmd, 0)
+		}
+		return true
+	}
+	return false
 }
 
 // SkillEffectResolution clasifica los 17 valores de SkillEffectType (0..16) para el motor ROE y skill_blast.
@@ -1045,17 +1153,8 @@ func ResolveSkillEffectType(skill *SkillDef, target GridEntity) SkillEffectResol
 	switch skill.EffectType {
 	case SE_PHYSICDAMAGE:
 		res.RuleKind = ROEPhysicalSkill
-	case SE_MAGICDAMAGE:
+	case SE_MAGICDAMAGE, SE_FIREDAMAGE, SE_COLDDAMAGE, SE_LIGHTNINGDAMAGE:
 		res.RuleKind = ROEMagicalSkill
-	case SE_FIREDAMAGE:
-		res.RuleKind = ROEMagicalSkill
-		res.ElementAttr = 64 // Bono elemental fuego (escala /1024 en ROEApplyAttrFactor)
-	case SE_COLDDAMAGE:
-		res.RuleKind = ROEMagicalSkill
-		res.ElementAttr = 64 // Bono elemental hielo
-	case SE_LIGHTNINGDAMAGE:
-		res.RuleKind = ROEMagicalSkill
-		res.ElementAttr = 64 // Bono elemental rayo
 	case SE_VOLLEY:
 		res.RuleKind = ROEPhysicalSkill
 		res.IsVolley = true

@@ -169,11 +169,11 @@ func buildTargetInfoPacket(order uint8, targetHandle uint16, entity GridEntity) 
 		}
 		hpOrder = e.HPChangeOrder
 		info.WriteUint32(hp)
-		info.WriteUint32(uint32(e.MaxHP))
+		info.WriteUint32(uint32(e.EffectiveMaxHP()))
 		info.WriteUint32(sp)
-		info.WriteUint32(uint32(e.MaxSP))
-		info.WriteUint32(0) // targetlp
-		info.WriteUint32(0) // targetmaxlp
+		info.WriteUint32(uint32(e.EffectiveMaxSP()))
+		info.WriteUint32(uint32(e.CurLP))            // targetlp
+		info.WriteUint32(uint32(e.EffectiveMaxLP())) // targetmaxlp
 		info.WriteUint8(lv)
 	case *ZoneMonster:
 		e.mu.RLock()
@@ -572,16 +572,28 @@ func (p *ZonePlayer) ConsumeSouls(targetHandle uint16, demand uint8) uint8 {
 	return consumed
 }
 
-// calcOfficialSkillCostsForPlayer aplica SAA_USESPRATE (72) y SAA_USESPDOWN (100) sobre calcOfficialSkillCosts.
+// calcOfficialSkillCostsForPlayer aplica SAA_USESPRATE (72), SAA_USESPDOWN (100) y SEIT_USESP_RATE_DECREASE sobre calcOfficialSkillCosts.
 func calcOfficialSkillCostsForPlayer(player *ZonePlayer, skill *SkillDef, empSP uint8) (hpCost, spCost, lpCost int) {
 	maxHP, maxSP := 0, 0
+	var ds *DataStore
 	if player != nil {
 		maxHP = player.MaxHP
 		maxSP = player.MaxSP
+		if player.CurrentMap != nil && player.CurrentMap.handler != nil {
+			ds = player.CurrentMap.handler.dataStore
+		}
 	}
 	hpCost, spCost, lpCost = calcOfficialSkillCosts(skill, maxHP, maxSP, empSP)
 	if player != nil && spCost > 0 {
 		spCost = ApplyUseSPDown(player, spCost)
+		if ds != nil && skill != nil {
+			if dec := GetSkillGroupBonus(player, skill, SEIT_USESP_RATE_DECREASE, ds); dec > 0 {
+				spCost -= (spCost * dec) / 1000
+				if spCost < 0 {
+					spCost = 0
+				}
+			}
+		}
 	}
 	return hpCost, spCost, lpCost
 }
@@ -1061,8 +1073,8 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		sendSkillBashCastFail(client, 0x0FC3)
 		return
 	}
-	// 3. Ya casteando o aturdido (Zone.exe 0x0057FB5C: [esi+0x1E78]&0x04 -> 0x0FCC)
-	if player.CastingSkillID != 0 || player.IsStunned() {
+	// 3. Ya casteando, aturdido, bajo Fear o bajo Captivate (Zone.exe 0x0057FB5C: [esi+0x1E78]&0x04 -> 0x0FCC)
+	if player.CastingSkillID != 0 || player.IsStunned() || IsEntityFeared(player) || IsEntityCaptivated(player) {
 		sendSkillBashCastFail(client, 0x0FCC)
 		return
 	}
@@ -1295,6 +1307,16 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		player.SkillCooldowns = make(map[uint16]time.Time)
 	}
 	skillCD := calcOfficialSkillCooldown(skillDef, empCool)
+	if skillCD > 0 && skillDef != nil && h.dataStore != nil {
+		if dec := GetSkillGroupBonus(player, skillDef, SEIT_COOLTIME_RATE_DECREASE, h.dataStore); dec > 0 {
+			ms := skillCD.Milliseconds()
+			ms -= (ms * int64(dec)) / 1000
+			if ms < 0 {
+				ms = 0
+			}
+			skillCD = time.Duration(ms) * time.Millisecond
+		}
+	}
 	if player.AbIgnoreCoolTime {
 		skillCD = 0
 	} else {
@@ -1406,15 +1428,28 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		return
 	}
 
-	// Resolver impacto usando motor oficial smo_SkillBlast (ChainLightning, RandomTarget, AreaSkill/AreaBMP, AoE, DmgShare, NotTarget)
+	// Desplazamiento oficial (SS_TELEPORT, SS_WARPING, SS_DASH, SS_DASH2, SS_JWALK, SS_JUMP, SS_MOVE_CHR, SS_RECALL, SS_EXT_SUDDEN_SLASH)
+	if skillDef != nil && skillDef.IsTeleportSkill() {
+		tx0, ty0 := targetEntity.GetPosition()
+		h.ExecuteSkillDisplacement(player, targetEntity, skillDef, int32(tx0), int32(ty0))
+	}
+
+	// Resolver impacto usando motor oficial smo_SkillBlast (ChainLightning, RandomTarget, AreaSkill/AreaBMP, AoE Heal/Buff, AoE, DmgShare, NotTarget)
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
 	var hitTargets []skillDamageTarget
 	var deadEntities []GridEntity
 
-	if HasChainLightningSpecial(skillDef) {
+	if skillDef != nil && skillDef.IsHealSkill() && skillDef.Area > 0 && skillDef.TargetNumber > 1 {
+		// Curación en área (SE_WHOLEHEAL / SS_WHOLEHEALAMOUNT / SS_HEALFRIENDRATE): curar aliados/party en radio Area/2
+		allies := selectAllyPlayersInArea(player.CurrentMap, player, tx, ty, skillDef)
+		for _, ally := range allies {
+			res, _ := h.resolveSkillBlastOnEntityWithMult(player, ally, skillDef, empDmg, empKeep, soulDmgRate)
+			hitTargets = append(hitTargets, res)
+		}
+	} else if HasChainLightningSpecial(skillDef) {
 		hitTargets, deadEntities = h.ExecuteChainLightningSkill(player, targetEntity, skillDef, castIndex, empDmg, empKeep, soulDmgRate, nil)
-	} else if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGET) && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+	} else if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGET) && !skillDef.IsHealSkill() && !skillDef.IsPureBuff() {
 		centerX, centerY := tx, ty
 		if IsSkillCenteredOnCaster(skillDef) {
 			centerX, centerY = px, py
@@ -1428,21 +1463,28 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 				deadEntities = append(deadEntities, ent)
 			}
 		}
-	} else if areaMobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0); usedArea && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
-		ents := make([]GridEntity, 0, len(areaMobs))
-		for _, m := range areaMobs {
-			ents = append(ents, m)
+	} else if areaHits, usedArea := SelectAreaSkillMonstersWithRates(player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0, 0); usedArea && !skillDef.IsHealSkill() && !skillDef.IsPureBuff() {
+		rateByHandle := make(map[uint16]int, len(areaHits))
+		ents := make([]GridEntity, 0, len(areaHits))
+		for _, ah := range areaHits {
+			ents = append(ents, ah.Mob)
+			rateByHandle[ah.Mob.Handle] = ah.RatePermille
 		}
 		ents = ExcludePrimaryTarget(ents, targetObj, skillDef)
 		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(ents))
 		for _, ent := range ents {
-			res, dead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, mult)
+			pixRate := rateByHandle[ent.GetHandle()]
+			if pixRate <= 0 {
+				pixRate = 1000
+			}
+			effMult := (mult * pixRate) / 1000
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, effMult)
 			hitTargets = append(hitTargets, res)
 			if dead {
 				deadEntities = append(deadEntities, ent)
 			}
 		}
-	} else if skillDef != nil && skillDef.Area > 0 && skillDef.TargetNumber > 1 && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+	} else if skillDef != nil && skillDef.Area > 0 && skillDef.TargetNumber > 1 && !skillDef.IsHealSkill() && !skillDef.IsPureBuff() {
 		// Skill objetivo con AoE alrededor del target (sbe_BlastObject 0x00583BC0)
 		centerX, centerY := tx, ty
 		if IsSkillCenteredOnCaster(skillDef) {
@@ -1485,7 +1527,7 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		}
 	}
 
-	if (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) && !skillDef.IsPureBuff() {
+	if skillDef != nil && (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) {
 		player.CurrentMap.SpawnMagicField(player, skillDef, int32(tx), int32(ty), empDmg, empKeep, castIndex)
 	}
 }
@@ -1526,13 +1568,13 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		sendSkillBashCastFail(client, 0x0FC3)
 		return
 	}
-	// 4. Ya casteando o aturdido (Zone.exe 0x0057F594 -> 0x0FCC)
-	if player.CastingSkillID != 0 || player.IsStunned() {
+	// 4. Ya casteando, aturdido, bajo Fear o bajo Captivate (Zone.exe 0x0057F594 -> 0x0FCC)
+	if player.CastingSkillID != 0 || player.IsStunned() || IsEntityFeared(player) || IsEntityCaptivated(player) {
 		sendSkillBashCastFail(client, 0x0FCC)
 		return
 	}
-	// 5. Silence (Zone.exe 0x0057F7BF -> 0x0FC7)
-	if player.IsSilenced() {
+	// 5. Silence / OneUseSilence (Zone.exe 0x0057F7BF -> 0x0FC7)
+	if CheckAndConsumeSilence(player.CurrentMap, player) {
 		sendSkillBashCastFail(client, 0x0FC7)
 		return
 	}
@@ -1708,6 +1750,16 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 		player.SkillCooldowns = make(map[uint16]time.Time)
 	}
 	skillCD := calcOfficialSkillCooldown(skillDef, empCool)
+	if skillCD > 0 && skillDef != nil && h.dataStore != nil {
+		if dec := GetSkillGroupBonus(player, skillDef, SEIT_COOLTIME_RATE_DECREASE, h.dataStore); dec > 0 {
+			ms := skillCD.Milliseconds()
+			ms -= (ms * int64(dec)) / 1000
+			if ms < 0 {
+				ms = 0
+			}
+			skillCD = time.Duration(ms) * time.Millisecond
+		}
+	}
 	if player.AbIgnoreCoolTime {
 		skillCD = 0
 	} else {
@@ -1802,7 +1854,12 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 		return
 	}
 
-	// Selección oficial AoE: SS_RANDOMTARGETSPOT, SS_RANDOMTARGET, AreaSkill.shn + AreaBMP/ o sbe_BlastLocate
+	// Desplazamiento oficial en FLD (SS_TELEPORT, SS_WARPING, SS_DASH, SS_DASH2, SS_JWALK, SS_JUMP, SS_MOVE_CHR)
+	if skillDef != nil && skillDef.IsTeleportSkill() {
+		h.ExecuteSkillDisplacement(player, nil, skillDef, fldX, fldY)
+	}
+
+	// Selección oficial AoE: Heal/Buff de aliados, SS_RANDOMTARGETSPOT, SS_RANDOMTARGET, AreaSkill.shn + AreaBMP/ o sbe_BlastLocate
 	px, py := player.GetPosition()
 	centerX, centerY := int(fldX), int(fldY)
 	if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGETSPOT) {
@@ -1814,9 +1871,22 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 	}
 	var hitTargets []skillDamageTarget
 	var deadHandles []uint16
-	if skillDef != nil && skillDef.IsPureBuff() {
-		res, _ := h.resolveSkillBlastOnEntityWithMult(player, player, skillDef, empDmg, empKeep, soulDmgRate)
-		hitTargets = append(hitTargets, res)
+	if skillDef != nil && skillDef.IsHealSkill() {
+		allies := selectAllyPlayersInArea(player.CurrentMap, player, centerX, centerY, skillDef)
+		for _, ally := range allies {
+			res, _ := h.resolveSkillBlastOnEntityWithMult(player, ally, skillDef, empDmg, empKeep, soulDmgRate)
+			hitTargets = append(hitTargets, res)
+		}
+	} else if skillDef != nil && skillDef.IsPureBuff() {
+		if skillDef.Area > 0 && skillDef.TargetNumber > 1 {
+			for _, ally := range selectAllyPlayersInArea(player.CurrentMap, player, centerX, centerY, skillDef) {
+				res, _ := h.resolveSkillBlastOnEntityWithMult(player, ally, skillDef, empDmg, empKeep, soulDmgRate)
+				hitTargets = append(hitTargets, res)
+			}
+		} else {
+			res, _ := h.resolveSkillBlastOnEntityWithMult(player, player, skillDef, empDmg, empKeep, soulDmgRate)
+			hitTargets = append(hitTargets, res)
+		}
 	} else if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGET) {
 		randTargets := SelectRandomTargetsInArea(player.CurrentMap, player, centerX, centerY, skillDef, nil)
 		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(randTargets))
@@ -1827,11 +1897,18 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 				deadHandles = append(deadHandles, ent.GetHandle())
 			}
 		}
-	} else {
-		mobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, centerX, centerY, player.Rotation, skillDef, 0)
-		if !usedArea {
-			mobs = selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
+	} else if areaHits, usedArea := SelectAreaSkillMonstersWithRates(player.CurrentMap, h.dataStore, px, py, centerX, centerY, player.Rotation, skillDef, 0, 0); usedArea {
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(areaHits))
+		for _, ah := range areaHits {
+			effMult := (mult * ah.RatePermille) / 1000
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, ah.Mob, skillDef, empDmg, empKeep, effMult)
+			hitTargets = append(hitTargets, res)
+			if isDead {
+				deadHandles = append(deadHandles, ah.Mob.Handle)
+			}
 		}
+	} else {
+		mobs := selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
 		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(mobs))
 		for _, mob := range mobs {
 			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, empDmg, empKeep, mult)
@@ -1853,7 +1930,7 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 		emitReallyKill(player.CurrentMap, deadH, player.MapObjectID)
 	}
 
-	if (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) && !skillDef.IsPureBuff() {
+	if skillDef != nil && (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) {
 		player.CurrentMap.SpawnMagicField(player, skillDef, fldX, fldY, empDmg, empKeep, castIndex)
 	}
 }
@@ -2348,6 +2425,9 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 
 	switch e := targetEntity.(type) {
 	case *ZoneMonster:
+		if dmg > 0 {
+			BreakCaptivateOnDamage(player.CurrentMap, e)
+		}
 		restHP, isDead = player.CurrentMap.ApplyDamageToMonster(e, player, dmg)
 	case *ZonePlayer:
 		if e.Char != nil {
@@ -2355,6 +2435,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 				dmg = e.AbsorbDamageWithShield(player.CurrentMap, dmg)
 			}
 			if dmg > 0 {
+				BreakCaptivateOnDamage(player.CurrentMap, e)
 				restHP, isDead = ApplyPlayerDamageWithMinHP(e, dmg)
 				if e.IsHidden() {
 					BreakPlayerHide(player.CurrentMap, e)
@@ -2378,13 +2459,30 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	}
 	emitSwingDamage(player.CurrentMap, player, targetEntity, player.MapObjectID, player.TargetHandle, wireDmg, restHP, isCrit, false, isDead, 1)
 
-	// Reflejo de daño (SAA_REFLECTDAMAGE=61 -> PROTO_NC_BAT_REFLECTIONDAMAGE_CMD 0x245B)
+	// Reflejo de daño (SAA_REFLECTDAMAGE=61), reducción de cooldown al golpear (SS_DMGCOLLTIMEDOWN=46) y CrossCounter (SS_CROSSCOUNTER=34)
 	if dmg > 0 {
 		ApplyReflectionDamage(player.CurrentMap, targetEntity, player, dmg)
+		h.ApplyDmgCoolTimeDown(player, now)
+		if defP, ok := targetEntity.(*ZonePlayer); ok {
+			if counterDmg, okCC := ConsumeCrossCounter(defP, dmg, now); okCC && counterDmg > 0 && player.Char != nil {
+				cRest, cDead := ApplyPlayerDamageWithMinHP(player, counterDmg)
+				if player.Client != nil {
+					hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+					hpCmd.WriteUint32(cRest)
+					hpCmd.WriteUint16(player.NextHPChangeOrder())
+					_ = player.Client.SendPacket(hpCmd)
+				}
+				if cDead {
+					emitReallyKill(player.CurrentMap, player.MapObjectID, defP.MapObjectID)
+					sendCharDeadMenu(player)
+				}
+			}
+		}
 	}
 
-	// PSkillSetAbstate: PS_CBOWATKRATEKNOCKBACK (0, Zone.exe @ 0x004334C3) al acertar auto-ataque con CrossBow
+	// PSkillSetAbstate: PS_CBOWATKRATEKNOCKBACK (0, Zone.exe @ 0x004334C3) y roe_CriticalStun (0x00500070 -> 0x133) al acertar auto-ataque
 	if !isDead {
+		h.ApplyCriticalStunIfTriggered(player.CurrentMap, player, targetEntity, res)
 		h.TriggerPassiveSetAbstate(player, PS_CBOWATKRATEKNOCKBACK, targetEntity, true, nil)
 	}
 

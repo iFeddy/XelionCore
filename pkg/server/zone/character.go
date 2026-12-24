@@ -326,8 +326,13 @@ type ZonePlayer struct {
 	EquipDex      uint32
 	EquipInt      uint32
 	EquipSpr      uint32
-	EquipMaxHP    uint32
-	EquipMaxSP    uint32
+	EquipMaxHP         uint32
+	EquipMaxSP         uint32
+	EquipCriRate       uint32
+	EquipMACriPlus     uint32
+	EquipCriDamPlus    uint32
+	EquipMagCriDamPlus uint32
+	EquipCriTB         uint32
 	// Bonificadores dinámicos acumulados por AbStates activos (SubAbstate.shn SAA_* oficial de Zone.pdb)
 	AbStr           int
 	AbStrRate       int
@@ -395,6 +400,7 @@ type ZonePlayer struct {
 	AbResistGTI     int
 	AbResistSpeed   int
 	AbPolymorphID   uint16
+	AbMetaAbilityID uint16
 	// Identificadores sociales usados por auras GldAca / WedCpl (AbnormalStateElement*)
 	GuildAcademyID      int64
 	CouplePartnerCharID int64
@@ -904,11 +910,27 @@ func (p *ZonePlayer) EffectiveMen() uint32 {
 	return v
 }
 
+// metaAbilityTemplate devuelve la plantilla de MobInfo.shn activa bajo SAA_METAABILITY (58)
+// si el jugador tiene una transformación con reemplazo de atributos.
+func (p *ZonePlayer) metaAbilityTemplate() *MobTemplate {
+	if p == nil || p.AbMetaAbilityID == 0 || p.CurrentMap == nil || p.CurrentMap.mobCatalog == nil {
+		return nil
+	}
+	return p.CurrentMap.mobCatalog.ByID[p.AbMetaAbilityID]
+}
+
 // ROERawMinWC devuelve MinWC de Parameter::Container (ROE::CalcWClow @ 0x004FDBE0) SIN FreeStatTable[Str].
 // Usado en RulesOfEngagement::roe_Damage (0x00500A30) para evitar doble conteo de FreeStat antes del cociente.
 func (p *ZonePlayer) ROERawMinWC() uint32 {
 	if p == nil {
 		return 1
+	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MinWC > 0 {
+		v := applyStatWithRate(tmpl.MinWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
 	}
 	base := p.EffectiveStr() + p.EquipMinWC + uint32(p.PassiveStats.WeaponWCFlat)
 	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
@@ -931,6 +953,13 @@ func (p *ZonePlayer) ROERawMaxWC() uint32 {
 	if p == nil {
 		return 1
 	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MaxWC > 0 {
+		v := applyStatWithRate(tmpl.MaxWC, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
+	}
 	base := p.EffectiveStr() + p.EquipMaxWC + uint32(p.PassiveStats.WeaponWCFlat)
 	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
 	if v < 1 {
@@ -951,6 +980,13 @@ func (p *ZonePlayer) EffectiveMaxWC() uint32 {
 func (p *ZonePlayer) ROERawAC() uint32 {
 	if p == nil {
 		return 1
+	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.AC > 0 {
+		v := applyStatWithRate(tmpl.AC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
 	}
 	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
@@ -988,6 +1024,13 @@ func (p *ZonePlayer) ROERawMinMA() uint32 {
 	if p == nil {
 		return 1
 	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MinMA > 0 {
+		v := applyStatWithRate(tmpl.MinMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
+	}
 	base := p.EffectiveInt() + p.EquipMinMA + uint32(p.PassiveStats.WeaponMAFlat)
 	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
@@ -1009,6 +1052,13 @@ func (p *ZonePlayer) ROERawMaxMA() uint32 {
 	if p == nil {
 		return 1
 	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MaxMA > 0 {
+		v := applyStatWithRate(tmpl.MaxMA, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
+	}
 	base := p.EffectiveInt() + p.EquipMaxMA + uint32(p.PassiveStats.WeaponMAFlat)
 	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
@@ -1029,6 +1079,13 @@ func (p *ZonePlayer) EffectiveMaxMA() uint32 {
 func (p *ZonePlayer) ROERawMR() uint32 {
 	if p == nil {
 		return 1
+	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MR > 0 {
+		v := applyStatWithRate(tmpl.MR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
 	}
 	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
@@ -1069,6 +1126,13 @@ func (p *ZonePlayer) EffectiveMaxHP() uint32 {
 	}
 	if p.GMMaxHP > 0 {
 		return uint32(p.GMMaxHP)
+	}
+	if tmpl := p.metaAbilityTemplate(); tmpl != nil && tmpl.MaxHP > 0 {
+		v := applyStatWithRate(uint32(tmpl.MaxHP), p.AbMaxHP, p.AbMaxHPRate+p.ChargedBonuses.MaxHPRatePermille)
+		if v < 1 {
+			return 1
+		}
+		return v
 	}
 	if p.LevelParam.MaxHP <= 0 {
 		v := applyStatWithRate(uint32(p.MaxHP), p.AbMaxHP, p.AbMaxHPRate+p.ChargedBonuses.MaxHPRatePermille)
@@ -1275,6 +1339,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	p.EquipSpr = 0
 	p.EquipMaxHP = 0
 	p.EquipMaxSP = 0
+	p.EquipCriRate = 0
+	p.EquipMACriPlus = 0
+	p.EquipCriDamPlus = 0
+	p.EquipMagCriDamPlus = 0
+	p.EquipCriTB = 0
 
 	if p.Char == nil || itemStore == nil {
 		return
@@ -1303,6 +1372,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 				p.EquipTB += info.TB
 				p.EquipMH += info.HitRatePlus
 				p.EquipMB += info.EvaRatePlus
+				p.EquipCriRate += info.CriRate
+				p.EquipMACriPlus += info.MACriPlus
+				p.EquipCriDamPlus += info.CriDamPlus
+				p.EquipMagCriDamPlus += info.MagCriDamPlus
+				p.EquipCriTB += info.CriTB
 			}
 			var opts map[int16]int64
 			if itemOpts != nil {
@@ -1341,6 +1415,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			p.EquipTB += info.TB
 			p.EquipMH += info.HitRatePlus
 			p.EquipMB += info.EvaRatePlus
+			p.EquipCriRate += info.CriRate
+			p.EquipMACriPlus += info.MACriPlus
+			p.EquipCriDamPlus += info.CriDamPlus
+			p.EquipMagCriDamPlus += info.MagCriDamPlus
+			p.EquipCriTB += info.CriTB
 			if p.Char.EquipUpgrades != nil {
 				if upg := p.Char.EquipUpgrades[slot]; upg > 0 {
 					p.applyUpgradeInfoBonus(ds, info.BasicUpInx, upg)
@@ -1516,10 +1595,10 @@ func (p *ZonePlayer) WriteDetailedInfoExtra(pw *protocol.PacketWriter, levelUp b
 	pw.WriteUint32(0)                  // MB.base
 	pw.WriteUint32(p.EffectiveMB())    // MB.change
 
-	pw.WriteUint32(p.EffectiveMaxHP())    // MaxHp
-	pw.WriteUint32(p.EffectiveMaxSP())    // MaxSp
-	pw.WriteUint32(0)                     // MaxLp
-	pw.WriteUint32(0)                     // MaxAp
+	pw.WriteUint32(p.EffectiveMaxHP())         // MaxHp
+	pw.WriteUint32(p.EffectiveMaxSP())         // MaxSp
+	pw.WriteUint32(uint32(p.EffectiveMaxLP())) // MaxLp
+	pw.WriteUint32(0)                          // MaxAp
 	pw.WriteUint32(uint32(p.MaxStonesHP)) // MaxHPStone
 	pw.WriteUint32(uint32(p.MaxStonesSP)) // MaxSPStone
 

@@ -74,7 +74,7 @@ func (h *Handler) ApplyStateFieldOnMapEnter(p *ZonePlayer, zMap *ZoneMap, mapNam
 			if dur <= 0 {
 				dur = 24 * time.Hour
 			}
-			isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+			isBuff := IsAbStateDefBuff(def)
 			if h.applyOneAbStateToPlayerWithContext(p, p, abID, e.AbStateInx, 1, dur, isBuff, def, sub, EF_JUSTENCHANTGLOBALACTION, 0) {
 				if st := p.GetAbState(abID); st != nil {
 					st.FromStateField = true
@@ -137,7 +137,7 @@ func (h *Handler) ApplyMapBuffsOnMapEnter(p *ZonePlayer, zMap *ZoneMap, mapName 
 			if dur <= 0 {
 				dur = 24 * time.Hour
 			}
-			isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+			isBuff := IsAbStateDefBuff(def)
 			if h.applyOneAbStateToPlayerWithContext(p, p, abID, e.AbStateIDX, 1, dur, isBuff, def, sub, EF_JUSTENCHANTGLOBALACTION, 0) {
 				if st := p.GetAbState(abID); st != nil {
 					st.FromMapBuff = true
@@ -427,8 +427,9 @@ func (h *Handler) collectEligibleAuraRecipients(holder *ZonePlayer, def *AbState
 	return recipients
 }
 
-// ApplyAuraAbStates propaga todos los PartyState1..5 válidos de un AbStateDef al lanzador/portador
-// y a los aliados elegibles en PartyRange respetando PartyEnchantNumber y la variante (Party/GldAca/WedCpl).
+// ApplyAuraAbStates porta 1:1 AbnormalStatePartyEnchant::ase_Routine (re/XelZone.exe @ 0x0040EDEB..0x0040EE0B):
+// PartyState1..5 corresponde al tamaño del grupo en rango (1 miembro -> PartyState[0] .. 5+ -> PartyState[4]),
+// evitando apilar los 5 tiers simultáneamente sobre el mismo jugador.
 func (h *Handler) ApplyAuraAbStates(caster, holder *ZonePlayer, def *AbStateDef, strength int, dur time.Duration) bool {
 	if h == nil || holder == nil || def == nil || !def.HasPartyAura() {
 		return false
@@ -436,22 +437,35 @@ func (h *Handler) ApplyAuraAbStates(caster, holder *ZonePlayer, def *AbStateDef,
 	elemKind := ResolveAbnormalStateElementKind(def, nil)
 	recipients := h.collectEligibleAuraRecipients(holder, def, elemKind)
 
-	appliedAny := false
-	for _, psName := range def.PartyStates {
-		if psName == "" || psName == "-" {
-			continue
+	// Índice oficial [0..4] = clamp((1 + len(recipients)) - 1, 0, 4) (0x0040EDEB: cmp eax, 4)
+	slotIdx := len(recipients)
+	if slotIdx < 0 {
+		slotIdx = 0
+	}
+	if slotIdx > 4 {
+		slotIdx = 4
+	}
+	chosenName := def.PartyStates[slotIdx]
+	if chosenName == "" || chosenName == "-" || chosenName == "0" {
+		for _, psName := range def.PartyStates {
+			if psName != "" && psName != "-" && psName != "0" {
+				chosenName = psName
+				break
+			}
 		}
-		pAbID, _, pDef, pSub, pOK := h.resolveAbStateInfo(psName, strength)
-		if !pOK {
-			continue
-		}
-		pIsBuff := pDef == nil || pDef.DispelIndex != DA_DEBUFF
-		if h.applyOneAbStateToPlayerWithContext(caster, holder, pAbID, psName, strength, dur, pIsBuff, pDef, pSub, EF_PARTYBUFF2ME, 0) {
-			appliedAny = true
-		}
-		for _, rec := range recipients {
-			h.applyOneAbStateToPlayerWithContext(caster, rec, pAbID, psName, strength, dur, pIsBuff, pDef, pSub, EF_PARTYBUFF2MEMBER, holder.MapObjectID)
-		}
+	}
+	if chosenName == "" || chosenName == "-" || chosenName == "0" {
+		return false
+	}
+
+	pAbID, _, pDef, pSub, pOK := h.resolveAbStateInfo(chosenName, strength)
+	if !pOK {
+		return false
+	}
+	pIsBuff := IsAbStateDefBuff(pDef)
+	appliedAny := h.applyOneAbStateToPlayerWithContext(caster, holder, pAbID, chosenName, strength, dur, pIsBuff, pDef, pSub, EF_PARTYBUFF2ME, 0)
+	for _, rec := range recipients {
+		h.applyOneAbStateToPlayerWithContext(caster, rec, pAbID, chosenName, strength, dur, pIsBuff, pDef, pSub, EF_PARTYBUFF2MEMBER, holder.MapObjectID)
 	}
 	return appliedAny
 }

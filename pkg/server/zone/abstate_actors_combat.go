@@ -8,25 +8,61 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
-// Constantes oficiales de SubAbstate.shn Type verificadas en data/SubAbstate.shn y re/XelZone.exe.
+// Constantes oficiales de SubAbstate.shn Type verificadas en data/SubAbstate.shn y re/XelZone.exe @ 0x00405A10..0x00406350.
 const (
-	SubAbTypeShield         uint16 = 16  // SubAbnormalStateActorShield (0x00407370, SAA_SHIELDAMOUNT=17)
-	SubAbTypeManaShield     uint16 = 17  // SubAbnormalStateActorManaShield (0x00407400, SubStaRingShield)
-	SubAbTypeBlooding       uint16 = 22  // DoT de sangrado (SubSta*Blooding)
-	SubAbTypeHPHeal         uint16 = 29  // SubAbnormalStateActorHPHeal (SubStaRestore)
-	SubAbTypePoison         uint16 = 33  // SubAbnormalStateActorPoison (SubSta*Poison)
-	SubAbTypeDisease        uint16 = 34  // SubAbnormalStateActorDisease (SubSta*Disease / PoisonShot)
-	SubAbTypeSPHeal         uint16 = 41  // SubAbnormalStateActorSPHeal (SubStaBestLowConSPPotion)
-	SubAbTypeRestCount      uint16 = 59  // AbnormalStateRestCount (SubStaBuckler, SAA_COUNT=41)
-	SubAbTypeHide           uint16 = 60  // AbnormalStateHide (SubStaHide)
-	SubAbTypeHPSPHeal       uint16 = 66  // SubAbnormalStateActorHPSPHeal (SubStaSoleFire)
-	SubAbTypeBurn           uint16 = 83  // DoT de quemadura (SubStaNortfBurn)
-	SubAbTypeFitBlood       uint16 = 84  // DoT de sangrado (SubStaFitBlood)
-	SubAbTypeHideDamage     uint16 = 106 // SubAbnormalStateActorHideDamage (0x00408EF0, SubStaHideWC)
-	SubAbTypeShieldHPRate   uint16 = 115 // SubAbnormalStateActorShieldHPRate (0x00402390, SAA_SHIELDRATE=112)
-	SubAbTypeDamageDownRate uint16 = 116 // SubAbnormalStateActorDamageDownRate (0x004023D0 / 0x00402450)
-	SubAbTypeMinHP          uint16 = 117 // SubAbnormalStateActorMinHP (0x004024F0, SAA_MINHP=114)
-	SubAbTypeSpellProtect   uint16 = 121 // SubStaSpellProtect (SAA_IGNOREHITS=122)
+	SubAbTypeShield          uint16 = 16  // SubAbnormalStateActorShield (0x00407370, SAA_SHIELDAMOUNT=17)
+	SubAbTypeManaShield      uint16 = 17  // SubAbnormalStateActorManaShield (0x00407400, SubStaRingShield)
+	SubAbTypeBlooding        uint16 = 22  // DoT de sangrado (SubSta*Blooding)
+	SubAbTypeMaxHP24         uint16 = 24  // SubAbnormalStateMaxHP
+	SubAbTypeMaxHP25         uint16 = 25  // SubAbnormalStateMaxHP
+	SubAbTypePartyRecharge   uint16 = 26  // SubAbnormalStateActorPartyRecharge (SubStaSacrifice)
+	SubAbTypePoison27        uint16 = 27  // DoT (SubAbnormalStateActorPoison)
+	SubAbTypeFear            uint16 = 28  // SubAbnormalStateFear (SubStaDrainMindFear)
+	SubAbTypeHPHeal          uint16 = 29  // SubAbnormalStateActorHPHeal (SubStaRestore)
+	SubAbTypeCastDelay       uint16 = 30  // SubAbnormalStateActorCastDelay (SubStaCurseMagicCasTime)
+	SubAbTypeIgnoreCoolTime  uint16 = 31  // SubAbnormalStateActorIgnoreCoolTime (SubStaCrossCastingCoolTime)
+	SubAbTypeSilence         uint16 = 32  // SubAbnormalStateActorSilence (SubStaReverseOrder)
+	SubAbTypePoison          uint16 = 33  // SubAbnormalStateActorPoison (SubSta*Poison)
+	SubAbTypeDisease         uint16 = 34  // SubAbnormalStateActorDisease (SubSta*Disease / PoisonShot)
+	SubAbTypeMaxHP39         uint16 = 39  // SubAbnormalStateMaxHP
+	SubAbTypeMaxHP40         uint16 = 40  // SubAbnormalStateMaxHP
+	SubAbTypeSPHeal          uint16 = 41  // SubAbnormalStateActorSPHeal (SubStaBestLowConSPPotion)
+	SubAbTypeSelfRevive      uint16 = 58  // SubAbnormalStateActorSelfRevive (SubStaRebirth)
+	SubAbTypeRangeIntercept  uint16 = 59  // SubAbnormalStateActorRangeIntercept (0x004074F0, SubStaBuckler, SAA_COUNT=41)
+	SubAbTypeRestCount       uint16 = 59  // Alias legacy de Type=59 (SubStaBuckler)
+	SubAbTypeHide            uint16 = 60  // AbnormalStateHide (SubStaHide)
+	SubAbTypeHPSPHeal        uint16 = 66  // SubAbnormalStateActorHPSPHeal (SubStaSoleFire)
+	SubAbTypePoison67        uint16 = 67  // DoT (SubAbnormalStateActorPoison)
+	SubAbTypeCaptivate       uint16 = 70  // SubAbnormalStateCaptivate (SubStaKarenCaptivate)
+	SubAbTypeLastDmgRatioAtk uint16 = 75  // SubAbnormalStateActorLastDmgRatio (SubStaAngry, SAA_TOTALDAMAGERATE=50)
+	SubAbTypeLastDmgRatioDef uint16 = 76  // SubAbnormalStateActorLastDmgRatio_DefSide (SubStaSpirit)
+	SubAbTypeTimeAttack      uint16 = 77  // SubAbnormalStateActerTimeAttack (SubStaTimeAttack, SAA_DISPELSPEEDRATE=51)
+	SubAbTypeDetachProcess   uint16 = 78  // SubAbnormalStateActorDetachProcess (SubStaCrackerDisease)
+	SubAbTypeGTISpecial      uint16 = 82  // Actores GTI especiales (AreaDamage/Bomb/Reflect/Meta)
+	SubAbTypeBurn            uint16 = 83  // DoT de quemadura (SubStaNortfBurn)
+	SubAbTypeFitBlood        uint16 = 84  // DoT de sangrado (SubStaFitBlood)
+	SubAbTypeOneUseSilence   uint16 = 88  // SubAbnormalStateActorSilencetoone (SubStaVacant)
+	SubAbTypeShield92        uint16 = 92  // SubAbnormalStateActorShield
+	SubAbTypeShield93        uint16 = 93  // SubAbnormalStateActorShield
+	SubAbTypeBurnPainMe      uint16 = 94  // DoT personal (SubStaBurnPainMe)
+	SubAbTypeAreaDamage95    uint16 = 95  // SubAbnormalStateActorAreaDamage (SubStaBurnPainFoe)
+	SubAbTypeBomb            uint16 = 97  // SubAbnormalStateActorBomb (SubStaBombShot)
+	SubAbTypeUseSPDown       uint16 = 100 // SubAbnormalStateActorUseSPDown (SubStaMagicDanceUseSPDown*)
+	SubAbTypeAreaDamage101   uint16 = 101 // SubAbnormalStateActorAreaDamage (SubStaDeepFearMenDownRate)
+	SubAbTypeImmune          uint16 = 104 // SubStaMobMRS01 / SubStaMobACS01 (inmunidad mágica/física)
+	SubAbTypeCannotTarget    uint16 = 105 // SubAbnormalStateCannotTarget (SubStaNotTarget)
+	SubAbTypeHideDamage      uint16 = 106 // SubAbnormalStateActorHideDamage (0x00408EF0, SubStaHideWC)
+	SubAbTypeMagicField      uint16 = 107 // Actor de MagicField/Skill periódico (SubStaEglack04 / SubStaEglackMad04)
+	SubAbTypeExpUpRate       uint16 = 109 // ExpUpRate
+	SubAbTypeDropUpRate      uint16 = 110 // DropUpRate
+	SubAbTypeDispel          uint16 = 113 // SubAbnormalStateActorDispel (SubStaKQSpImBuff)
+	SubAbTypeDamageMinusDef  uint16 = 114 // SubAbnormalStateDamageMinus (SubStaStrongerRange/MeleeAttack)
+	SubAbTypeShieldHPRate    uint16 = 115 // SubAbnormalStateActorShieldHPRate (0x00402390, SubStaLightTouch / SubStaMagicSafeGuard)
+	SubAbTypeDamageDownRate  uint16 = 116 // SubAbnormalStateActorDamageDownRate (0x004023D0 / 0x00402450, SubStaLightMark / SubStaLightArmor)
+	SubAbTypeMinHP           uint16 = 117 // SubAbnormalStateActorMinHP (0x004024F0, SAA_MINHP=114)
+	SubAbTypeDelCastTime     uint16 = 118 // SubAbnormalStateActorDelCastTime (SubStaDelCastTime)
+	SubAbTypeDamageMinusAtk  uint16 = 119 // SubAbnormalStateRangeDamageMinusAtk (0x004095F0)
+	SubAbTypeSpellProtect    uint16 = 121 // SubStaSpellProtect (SAA_IGNOREHITS=122)
 )
 
 // DotCategory clasifica la familia de un DoT para aplicar SAA_ADD* / SAA_SUBTRACT*.
@@ -146,7 +182,7 @@ func AbsorbDamageWithCombatActors(p *ZonePlayer, zMap *ZoneMap, dmg int) int {
 			}
 			break
 		}
-		if st.RestCount > 0 && st.ShieldHP <= 0 && (st.ElementKind == ASE_RestCount || st.StateType == SubAbTypeRestCount) {
+		if st.RestCount > 0 && st.ShieldHP <= 0 && !st.IsRangeIntercept && st.ElementKind == ASE_RestCount {
 			st.RestCount--
 			dmg = 0
 			if st.RestCount <= 0 {
@@ -498,6 +534,10 @@ func ConsumeHideDamageAttackCount(zMap *ZoneMap, attacker *ZonePlayer) int {
 		}
 		if st.DamageRate > 0 {
 			bonusRate += st.DamageRate
+		} else if st.TotalDamageRate > 1000 {
+			bonusRate += st.TotalDamageRate - 1000
+		} else if st.TotalDamageRate > 0 {
+			bonusRate += st.TotalDamageRate
 		}
 		if st.AttackCount > 0 {
 			st.AttackCount--
@@ -600,9 +640,10 @@ func ClassifyHotCategory(st *ActiveAbState) HotCategory {
 	return HotCategoryNone
 }
 
-// HasDotEffect indica si un ActiveAbState produce daño periódico (plano o escalado).
+// HasDotEffect indica si un ActiveAbState produce daño periódico PERSONAL sobre su portador.
+// Excluye actores IsAreaDamage (ej. SubStaBurnPainFoe) e IsBomb (ej. SubStaBombShot), que dañan en área / al detonar.
 func HasDotEffect(st *ActiveAbState) bool {
-	if st == nil {
+	if st == nil || st.IsAreaDamage || st.IsBomb {
 		return false
 	}
 	return st.DotDamage > 0 ||

@@ -498,7 +498,15 @@ func stepSummonMovement(zMap *ZoneMap, s *ActiveSkillSummon, target GridEntity) 
 	if dist <= 15.0 {
 		return
 	}
-	step := 25.0
+	// Velocidad real de MobInfo.shn (RunSpeed o WalkSpeed) en tick de 100ms
+	speedPerSec := float64(s.Mob.RunSpeed)
+	if speedPerSec <= 0 {
+		speedPerSec = float64(s.Mob.WalkSpeed)
+	}
+	if speedPerSec <= 0 {
+		speedPerSec = 100.0
+	}
+	step := speedPerSec * 0.1
 	if step > dist {
 		step = dist
 	}

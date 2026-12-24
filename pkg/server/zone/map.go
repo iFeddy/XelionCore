@@ -796,8 +796,14 @@ var (
 func allocPlayerObjectID() uint16 {
 	playerObjIDMu.Lock()
 	defer playerObjIDMu.Unlock()
+	if nextPlayerObjID >= MagicFieldHandleMin && nextPlayerObjID <= MagicFieldHandleMax {
+		nextPlayerObjID = MagicFieldHandleMax + 1
+	}
 	id := nextPlayerObjID
 	nextPlayerObjID++
+	if nextPlayerObjID >= MagicFieldHandleMin && nextPlayerObjID <= MagicFieldHandleMax {
+		nextPlayerObjID = MagicFieldHandleMax + 1
+	}
 	if nextPlayerObjID >= 30000 {
 		nextPlayerObjID = 10000
 	}
@@ -891,6 +897,7 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		m.SendMobs(p, mobsInAOI)
 	}
 	m.SendPets(p)
+	m.SendActiveMagicFieldsToPlayer(p)
 
 	// 4. Enviar ítems en AOI al jugador (lotes de máx 28 según bixi_Exchange 0x004401A0)
 	for i := 0; i < len(itemsInAOI); i += BriefInfoMaxBatch {

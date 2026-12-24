@@ -574,15 +574,20 @@ func newMockAuditClient(t *testing.T) *mockAuditClient {
 	return mc
 }
 
-func (mc *mockAuditClient) HasOpCode(op uint16) bool {
+func (mc *mockAuditClient) FindPayload(op uint16) ([]byte, bool) {
 	mc.mu.Lock()
 	defer mc.mu.Unlock()
 	for _, p := range mc.pkts {
 		if p.OpCode == op {
-			return true
+			return p.Payload, true
 		}
 	}
-	return false
+	return nil, false
+}
+
+func (mc *mockAuditClient) HasOpCode(op uint16) bool {
+	_, ok := mc.FindPayload(op)
+	return ok
 }
 
 func (mc *mockAuditClient) Close() {
@@ -735,35 +740,113 @@ func TestFase29H_Control6_EndToEnd_Combat_And_S2C_Parity(t *testing.T) {
 		},
 	}
 	mf := zMap.SpawnMagicField(pA, mfSkill, 1030, 1000, 0, 0, 1)
-	if mf == nil || mf.Handle == 0 {
-		t.Fatal("Control 6 FAIL: SpawnMagicField devolvió nil o handle 0")
+	if mf == nil || mf.Handle < zone.MagicFieldHandleMin || mf.Handle > zone.MagicFieldHandleMax {
+		t.Fatalf("Control 6 FAIL: SpawnMagicField handle inválido (%+v, rango oficial 0x%04X..0x%04X)", mf, zone.MagicFieldHandleMin, zone.MagicFieldHandleMax)
 	}
 	zone.EmitSkillWarpCmd(zMap, pA.MapObjectID, 1000, 1000, 1060, 1000, 5002)
 	zone.EmitSkillJumpCmd(zMap, pA.MapObjectID, 1060, 1000, 1100, 1000, 45, 5003)
 	zone.EmitAreaDotDamage(zMap, 101, pA.MapObjectID, []zone.AreaDotTargetEntry{
 		{Object: mob.Handle, Damage: 55, RestHP: 4945, HPChangeOrder: 1},
 	})
+	zone.EmitLightningWave(zMap, 1, 5004, pA.MapObjectID, mob.Handle)
+	pA.BaseLP = 100
+	pA.SetLP(80)
+	pA.GrantSouls(mob.Handle, 2)
 
 	// Dar margen breve para lectura asíncrona del pipe
 	time.Sleep(30 * time.Millisecond)
 
 	expectedLiveOps := []struct {
-		name string
-		op   uint16
+		name    string
+		op      uint16
+		wantLen int
 	}{
-		{"PROTO_NC_BAT_REFLECTIONDAMAGE_CMD (0x245B)", protocol.PROTO_NC_BAT_REFLECTIONDAMAGE_CMD},
-		{"PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD (0x1C0C)", protocol.PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD},
-		{"PROTO_NC_SKILL_WARP_CMD (0x4828)", protocol.PROTO_NC_SKILL_WARP_CMD},
-		{"PROTO_NC_SKILL_JUMP_CMD (0x482D)", protocol.PROTO_NC_SKILL_JUMP_CMD},
-		{"PROTO_NC_BAT_AREADOTDAMAGE_CMD (0x245A)", protocol.PROTO_NC_BAT_AREADOTDAMAGE_CMD},
+		{"PROTO_NC_BAT_REFLECTIONDAMAGE_CMD (0x245B)", protocol.PROTO_NC_BAT_REFLECTIONDAMAGE_CMD, 14},
+		{"PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD (0x1C0C)", protocol.PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD, 16},
+		{"PROTO_NC_SKILL_WARP_CMD (0x4828)", protocol.PROTO_NC_SKILL_WARP_CMD, 20},
+		{"PROTO_NC_SKILL_JUMP_CMD (0x482D)", protocol.PROTO_NC_SKILL_JUMP_CMD, 21},
+		{"PROTO_NC_BAT_AREADOTDAMAGE_CMD (0x245A)", protocol.PROTO_NC_BAT_AREADOTDAMAGE_CMD, 17},
+		{"PROTO_NC_BAT_SKILLBLAST_LIGHTNINGWAVE_CMD (0x245E)", protocol.PROTO_NC_BAT_SKILLBLAST_LIGHTNINGWAVE_CMD, 8},
+		{"PROTO_NC_BAT_LPCHANGE_CMD (0x245F)", protocol.PROTO_NC_BAT_LPCHANGE_CMD, 4},
+		{"PROTO_NC_BAT_SOULCOLLECT_CMD (0x2453)", protocol.PROTO_NC_BAT_SOULCOLLECT_CMD, 3},
 	}
 	for _, exp := range expectedLiveOps {
-		if !mcA.HasOpCode(exp.op) {
+		payload, ok := mcA.FindPayload(exp.op)
+		if !ok {
 			t.Errorf("Control 6 FAIL: no se recibió paquete live %s en el cliente de auditoría", exp.name)
+			continue
+		}
+		if len(payload) != exp.wantLen {
+			t.Errorf("Control 6 FAIL: %s payload len = %d bytes, want exacto PDB %d bytes", exp.name, len(payload), exp.wantLen)
 		}
 	}
 
-	t.Logf("Control 6 PASS: E2E Player vs Mob (dmg=%d crit=%v), Mob vs Player (dmg=%d reflect=%d), Pet vs Mob (dmg=%d), Mob vs Pet (dmg=%d), PvP (dmg=%d) y %d/20 opcodes S2C verificados.",
+	t.Logf("Control 6 PASS: E2E Player vs Mob (dmg=%d crit=%v), Mob vs Player (dmg=%d reflect=%d), Pet vs Mob (dmg=%d), Mob vs Pet (dmg=%d), PvP (dmg=%d) y %d/20 opcodes S2C + tamaños PDB verificados.",
 		resPve.Damage, resPve.IsCrit, resEvp.Damage, refDmg, resPetAtk.Damage, resMobVsPet.Damage, resPvp.Damage, len(requiredS2C))
 	_ = fmt.Sprintf("ok")
+}
+
+// ============================================================================
+// CONTROL 7 — Paridad Real de Datos SHN (DispelAttr 792 filas, RawID, Handles y Cero Inventados)
+// ============================================================================
+func TestFase29H_Control7_RealSHNParity_DispelAttr_RawID_And_Handles(t *testing.T) {
+	_, dataDir := findRepoRootForFase29(t)
+	ds, err := zone.LoadAllData(dataDir)
+	if err != nil {
+		t.Fatalf("LoadAllData falló: %v", err)
+	}
+	cat := ds.SkillCatalog
+
+	// 1. Verificar rango oficial sohu_SetMagicFieldHandle (0x4FA4..0x509D = 250 slots)
+	if zone.MagicFieldHandleMin != 0x4FA4 || zone.MagicFieldHandleMax != 0x509D {
+		t.Fatalf("Control 7 FAIL: MagicFieldHandleMin..Max = 0x%04X..0x%04X, want 0x4FA4..0x509D",
+			zone.MagicFieldHandleMin, zone.MagicFieldHandleMax)
+	}
+
+	// 2. Verificar clasificación oficial IsAbStateDefBuff sobre las 792 filas reales de AbState.shn
+	debuffCount := 0
+	for _, def := range cat.AbStateByIndex {
+		if def == nil {
+			continue
+		}
+		isBuff := zone.IsAbStateDefBuff(def)
+		switch def.DispelIndex {
+		case zone.DA_DEBUFF, zone.DA_DISEASE, zone.DA_POISON, zone.DA_CURSE, zone.DA_STUN, zone.DA_FEAR, zone.DA_DEEPER, zone.DA_BOMB:
+			debuffCount++
+			if isBuff {
+				t.Errorf("Control 7 FAIL: AbState %s (ID=%d, DispelIndex=%d) debe clasificarse como debuff", def.InxName, def.ID, def.DispelIndex)
+			}
+		case zone.DA_NONE, zone.DA_GOOD, zone.DA_HIDE, zone.DA_CHARGED:
+			if !isBuff {
+				t.Errorf("Control 7 FAIL: AbState %s (ID=%d, DispelIndex=%d) debe clasificarse como buff", def.InxName, def.ID, def.DispelIndex)
+			}
+		}
+		// LookupAbStateByAnyID debe resolver tanto por AbStataIndex como por RawID
+		if def.RawID != 0 {
+			if resolved := cat.LookupAbStateByAnyID(def.RawID); resolved == nil {
+				t.Errorf("Control 7 FAIL: LookupAbStateByAnyID(RawID=%d) devolvió nil para %s", def.RawID, def.InxName)
+			}
+		}
+	}
+	if debuffCount < 160 {
+		t.Errorf("Control 7 FAIL: se esperaban >= 160 debuffs en AbState.shn, got %d", debuffCount)
+	}
+
+	// 3. Verificar skills reales críticas de ActiveSkill.shn
+	if cd := cat.GetByInx("CrossDrop01"); cd == nil || cd.MagicFieldDurationMs() != 30000 {
+		t.Errorf("Control 7 FAIL: CrossDrop01 MagicFieldDurationMs debe ser 30000 (SS_MAGICFIELDPARTY)")
+	}
+	if pd := cat.GetByInx("PowerDrain01"); pd == nil || pd.IsHealSkill() {
+		t.Errorf("Control 7 FAIL: PowerDrain01 NO debe ser IsHealSkill()")
+	}
+	if ec := cat.GetByInx("ECrabAtkSkill"); ec == nil || ec.IsHealSkill() {
+		t.Errorf("Control 7 FAIL: ECrabAtkSkill NO debe ser IsHealSkill()")
+	}
+	for _, eff := range []uint32{zone.SE_FIREDAMAGE, zone.SE_COLDDAMAGE, zone.SE_LIGHTNINGDAMAGE} {
+		if r := zone.ResolveSkillEffectType(&zone.SkillDef{EffectType: eff}, nil); r.ElementAttr != 0 {
+			t.Errorf("Control 7 FAIL: ResolveSkillEffectType(%d).ElementAttr = %d, want 0 (sin constante inventada 64)", eff, r.ElementAttr)
+		}
+	}
+
+	t.Logf("Control 7 PASS: %d debuffs reales en AbState.shn clasificados correctamente, LookupAbStateByAnyID, MagicField handles 0x4FA4..0x509D y cero constantes inventadas verificados.", debuffCount)
 }

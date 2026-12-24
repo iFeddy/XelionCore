@@ -315,11 +315,19 @@ func TestFase29B_AutoAttackUsesRealWeaponSpeedAndRange(t *testing.T) {
 		t.Fatalf("PlayerAutoAttackSpeedMs = %d, want %d (from ItemInfo.shn)", spdBase, wantBase)
 	}
 
-	p.AbAtkSpeedRate = 250 // +25% velocidad de ataque
+	// En SubAbstate.shn: SAA_ATKSPEEDDOWNRATE(78) resta negativo (acelera -> menor intervalo),
+	// SAA_ATTACKSPEEDRATE(21) suma positivo (ralentiza -> mayor intervalo, ej. SubStaSeverBone).
+	p.AbAtkSpeedRate = -250 // buff de velocidad de ataque (-25% intervalo)
 	spdFast := PlayerAutoAttackSpeedMs(p, ds)
 	if spdFast >= spdBase {
-		t.Fatalf("AbAtkSpeedRate=+250 should reduce interval: base=%d fast=%d", spdBase, spdFast)
+		t.Fatalf("AbAtkSpeedRate=-250 (SAA_ATKSPEEDDOWNRATE) should reduce interval: base=%d fast=%d", spdBase, spdFast)
 	}
+	p.AbAtkSpeedRate = 250 // debuff de lentitud de ataque (+25% intervalo)
+	spdSlow := PlayerAutoAttackSpeedMs(p, ds)
+	if spdSlow <= spdBase {
+		t.Fatalf("AbAtkSpeedRate=+250 (SAA_ATTACKSPEEDRATE) should increase interval: base=%d slow=%d", spdBase, spdSlow)
+	}
+	p.AbAtkSpeedRate = 0
 
 	// Verificar ejecución unificada de Handler.ExecuteAutoAttack sin pánico
 	zm := NewZoneMap(1, "Rou", "Roumen")

@@ -233,7 +233,7 @@ func applyAreaDamageToTargets(h *Handler, zMap *ZoneMap, holder GridEntity, st *
 // ProcessAreaDamageTick porta SubAbnormalStateActorAreaDamage::sasa_Routine
 // (re/XelZone.exe @ 0x0040D8C0, Type="RangeDamage").
 // En cada tick SAA_TICK, escanea SAA_AREA(55) filtrando por SAA_TARGETENEMY/ALL/NOTME hasta SAA_TARGETNUMVER(97),
-// aplica daño AoE y emite PROTO_NC_BAT_AREADOTDAMAGE_CMD (0x245A).
+// aplica daño AoE (emitiendo 0x245A) y/o aplica estados secundarios SAA_SETABSTATE(54) (ej. SubStaDeepFearMenDownRate, SubStaGTIVirusMove).
 func ProcessAreaDamageTick(h *Handler, zMap *ZoneMap, holder GridEntity, st *ActiveAbState, now time.Time) int {
 	if zMap == nil || holder == nil || st == nil || !st.IsAreaDamage {
 		return 0
@@ -248,7 +248,106 @@ func ProcessAreaDamageTick(h *Handler, zMap *ZoneMap, holder GridEntity, st *Act
 	st.LastDotTick = now
 
 	targets := collectAreaTargets(zMap, holder, st)
-	return applyAreaDamageToTargets(h, zMap, holder, st, targets)
+	hits := applyAreaDamageToTargets(h, zMap, holder, st, targets)
+	if len(targets) > 0 && h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		abIDs := st.SetAbStateTargets
+		if len(abIDs) == 0 && st.SetAbStateTarget != 0 {
+			abIDs = []uint16{st.SetAbStateTarget}
+		}
+		if len(abIDs) > 0 {
+			cat := h.dataStore.SkillCatalog
+			for _, t := range targets {
+				for _, rawOrIdx := range abIDs {
+					def := cat.LookupAbStateByAnyID(rawOrIdx)
+					if def == nil {
+						continue
+					}
+					sub := cat.LookupSubAbState(def.InxName, 1)
+					dur := 5 * time.Second
+					if sub != nil && sub.KeepTimeMs > 0 {
+						dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+					}
+					isBuff := IsAbStateDefBuff(def)
+					switch te := t.(type) {
+					case *ZonePlayer:
+						h.applyOneAbStateToPlayer(te, def.ID, def.InxName, 1, dur, isBuff, sub)
+					case *ZoneMonster:
+						secSt := &ActiveAbState{
+							ID:        def.ID,
+							Name:      def.InxName,
+							Level:     1,
+							Duration:  dur,
+							ExpiresAt: now.Add(dur),
+							IsBuff:    isBuff,
+							IsDebuff:  !isBuff,
+						}
+						if sub != nil {
+							secSt.StateType = uint16(sub.Type)
+							secSt.SubType = uint16(sub.SubType)
+							secSt.Actions = sub.Actions
+							applySubAbStateActions(secSt, sub.Actions, int(te.MaxHP))
+						}
+						te.AddAbState(secSt)
+						setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+						setCmd.WriteUint16(te.Handle)
+						setCmd.WriteUint32(uint32(def.ID))
+						zMap.Broadcast(setCmd, 0)
+					}
+				}
+			}
+			if hits == 0 {
+				hits = len(targets)
+			}
+		}
+	}
+	return hits
+}
+
+// ProcessMagicFieldActorTick ejecuta el actor Type=107 (SubStaEglack04 / SubStaEglackMad04):
+// en cada tick SAA_TICK dispara SAA_SETACTIVESKILL(105) centrado en el portador.
+func ProcessMagicFieldActorTick(h *Handler, zMap *ZoneMap, holder GridEntity, st *ActiveAbState, now time.Time) bool {
+	if h == nil || zMap == nil || holder == nil || st == nil || !st.IsMagicFieldActor || st.SetActiveSkill == 0 {
+		return false
+	}
+	interval := st.DotInterval
+	if interval <= 0 {
+		interval = 1 * time.Second
+	}
+	if !st.LastDotTick.IsZero() && now.Sub(st.LastDotTick) < interval {
+		return false
+	}
+	st.LastDotTick = now
+	if h.dataStore == nil || h.dataStore.SkillCatalog == nil {
+		return false
+	}
+	sk := h.dataStore.SkillCatalog.ByID[st.SetActiveSkill]
+	if sk == nil {
+		return false
+	}
+	var caster *ZonePlayer
+	if st.CasterHandle != 0 {
+		if cp, ok := zMap.GetEntity(st.CasterHandle).(*ZonePlayer); ok {
+			caster = cp
+		}
+	}
+	if caster == nil {
+		if hp, ok := holder.(*ZonePlayer); ok {
+			caster = hp
+		}
+	}
+	if caster == nil {
+		return false
+	}
+	hx, hy := holder.GetPosition()
+	mobs := selectAoEMonsters(zMap, hx, hy, hx, hy, sk)
+	if len(mobs) > 0 {
+		for _, mob := range mobs {
+			_, _ = h.resolveSkillBlastOnEntity(caster, mob, sk, 0, 0)
+		}
+		return true
+	}
+	_, _ = h.resolveSkillBlastOnEntity(caster, holder, sk, 0, 0)
+	return true
 }
 
 // DetonateBombAbState porta SubAbnormalStateActorBomb::sasa_DetachObject
@@ -274,11 +373,16 @@ func TriggerPlayerKilledAbStateActors(h *Handler, zMap *ZoneMap, victim *ZonePla
 	}
 
 	var consumedSelfRevive []uint16
+	var dieExplodeStates []*ActiveAbState
 	partyRechargeRate := 0
 
 	for id, st := range victim.ActiveStates {
 		if st == nil {
 			continue
+		}
+		// 0. SAA_DOTDIEDAMAGE (67): explosión AoE al morir el portador (ej. SubStaGTIBomb1)
+		if st.DotDieDamage > 0 && st.AreaRadius > 0 {
+			dieExplodeStates = append(dieExplodeStates, st)
 		}
 		// 1. SubAbnormalStateActorSelfRevive::sasa_Act_Killed (0x00407910)
 		if st.IsSelfRevive || st.ReviveHealRate > 0 || st.DeadlyBlessing > 0 {
@@ -300,14 +404,23 @@ func TriggerPlayerKilledAbStateActors(h *Handler, zMap *ZoneMap, victim *ZonePla
 		}
 	}
 
+	// Ejecutar explosiones SAA_DOTDIEDAMAGE en área al morir
+	if zMap != nil {
+		for _, expSt := range dieExplodeStates {
+			explodeSpec := *expSt
+			explodeSpec.DotDamage = expSt.DotDieDamage
+			targets := collectAreaTargets(zMap, victim, &explodeSpec)
+			applyAreaDamageToTargets(h, zMap, victim, &explodeSpec, targets)
+		}
+	}
+
 	// Remover estados SelfRevive consumidos y notificar al cliente
 	for _, id := range consumedSelfRevive {
 		notifyRemovePlayerAbState(victim, zMap, id)
 	}
 	if selfReviveTriggered && victim.Client != nil {
-		// Emitir PROTO_NC_SKILL_REVIVE_CMD (0x4829) para habilitar botón de auto-resurrección
-		revCmd := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_REVIVE_CMD)
-		revCmd.WriteUint16(victim.MapObjectID)
+		// Emitir PROTO_NC_SKILL_SOMEONEREVAVALTOME_CMD (0x4829, 0 bytes según Zone.pdb) para habilitar auto-resurrección
+		revCmd := protocol.NewPacketWriter(protocol.PROTO_NC_SKILL_SOMEONEREVAVALTOME_CMD)
 		_ = victim.Client.SendPacket(revCmd)
 	}
 
@@ -526,27 +639,39 @@ func ApplyLastDmgRatioByDef(defender GridEntity, dmg int, now time.Time) int {
 
 // ApplyDamageMinusByRange porta 1:1 SubAbnormalStateDamageMinus::sasa_Act_DagamgeMinusByRange (0x004094D0)
 // y SubAbnormalStateRangeDamageMinusAtk::sasa_Act_DagamgeMinusByRange (0x004095F0).
-// Exacto según ASM:
-//   - Lee rate = SAA_DMGDOWNRATE (0x73 = 115).
-//   - Calcula umbral threshold = ((5 * rangeBase + 600) * 2) / 8 = (5 * rangeBase + 600) / 4 (o SAA_RANGEOVER=120).
-//   - Si SAA_RANGE (0x76=118) o SAA_RANGEOVER (120): solo reduce si distSq > threshold^2.
-//   - Si SAA_MELEE (0x75=117): solo reduce si distSq <= threshold^2.
-//   - dmg -= (dmg * rate) / 1000 (clampeado a >= 0).
 func ApplyDamageMinusByRange(attacker, defender GridEntity, dmg int) int {
+	return ApplyDamageMinusByRangeWithBase(attacker, defender, dmg, 0)
+}
+
+// ApplyDamageMinusByRangeWithBase aplica la reducción condicional por distancia usando baseRange real
+// del ataque/habilidad y separando estrictamente estados defensivos (0x004094D0) vs ofensivos (0x004095F0).
+func ApplyDamageMinusByRangeWithBase(attacker, defender GridEntity, dmg int, baseRange int) int {
 	if attacker == nil || defender == nil || dmg <= 0 {
 		return dmg
+	}
+	if baseRange < 0 {
+		baseRange = 0
 	}
 	ax, ay := attacker.GetPosition()
 	dx, dy := defender.GetPosition()
 	distSq := int64(ax-dx)*int64(ax-dx) + int64(ay-dy)*int64(ay-dy)
 
-	applyFromStates := func(states map[uint16]*ActiveAbState, defaultBaseRange int64) {
+	applyFromStates := func(states map[uint16]*ActiveAbState, defaultBaseRange int64, isDefSide bool) {
 		for _, st := range states {
 			if st == nil || st.DmgDownRate <= 0 {
 				continue
 			}
-			if !st.HasMeleeCond && !st.HasRangeCond && st.RangeOverDist <= 0 && !st.IsDamageMinusDef && !st.IsDamageMinusAtk {
-				continue
+			if isDefSide {
+				if st.IsDamageMinusAtk && !st.IsDamageMinusDef {
+					continue
+				}
+				if !st.IsDamageMinusDef && !st.HasMeleeCond && !st.HasRangeCond && st.RangeOverDist <= 0 {
+					continue
+				}
+			} else {
+				if !st.IsDamageMinusAtk {
+					continue
+				}
 			}
 			var threshold int64
 			if st.RangeOverDist > 0 {
@@ -577,9 +702,9 @@ func ApplyDamageMinusByRange(attacker, defender GridEntity, dmg int) int {
 	}
 
 	// Defensor (0x004094D0: SubAbnormalStateDamageMinus)
-	applyFromStates(getEntityActiveStates(defender), 0)
+	applyFromStates(getEntityActiveStates(defender), int64(baseRange), true)
 	// Atacante (0x004095F0: SubAbnormalStateRangeDamageMinusAtk)
-	applyFromStates(getEntityActiveStates(attacker), 0)
+	applyFromStates(getEntityActiveStates(attacker), int64(baseRange), false)
 
 	return dmg
 }
@@ -886,14 +1011,14 @@ func ApplyKnockbackAway(zMap *ZoneMap, caster, target GridEntity, dist int) (new
 	return int32(bestX), int32(bestY), true
 }
 
-// ApplyReleaseAction porta SAA_RELESEACTION (62): interrumpe casteo, auto-ataque o acción en curso.
+// ApplyReleaseAction porta SAA_RELESEACTION (62): interrumpe casteo, auto-ataque o descanso (Tent/Sit sin montura).
 func ApplyReleaseAction(p *ZonePlayer) {
 	if p == nil {
 		return
 	}
 	p.IsAutoAttacking = false
 	p.PendingCast = nil
-	if p.State == 6 { // Sit/Rest -> vuelve a Normal
+	if p.State == 4 || (p.State == 6 && p.MoverHandle == 0 && p.ActiveRideItemID == 0) {
 		p.State = 1
 	}
 }
@@ -912,14 +1037,14 @@ func ApplyMonsterStick(mob *ZoneMonster, casterHandle uint16) bool {
 	if mob.Aggro == nil {
 		mob.Aggro = make(map[uint16]int)
 	}
-	// Elevar amenaza por encima del líder actual para garantizar fijación
+	// Elevar amenaza al mínimo estricto por encima del líder actual para garantizar fijación
 	maxAggro := 0
 	for _, v := range mob.Aggro {
 		if v > maxAggro {
 			maxAggro = v
 		}
 	}
-	mob.Aggro[casterHandle] = maxAggro + 500
+	mob.Aggro[casterHandle] = maxAggro + 1
 	return true
 }
 
@@ -993,7 +1118,7 @@ func ProcessAbStateDetach(h *Handler, zMap *ZoneMap, holder GridEntity, st *Acti
 			if target == nil || abID == 0 {
 				return
 			}
-			def := cat.AbStateByIndex[abID]
+			def := cat.LookupAbStateByAnyID(abID)
 			if def == nil {
 				return
 			}
@@ -1002,13 +1127,13 @@ func ProcessAbStateDetach(h *Handler, zMap *ZoneMap, holder GridEntity, st *Acti
 			if sub != nil && sub.KeepTimeMs > 0 {
 				dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
 			}
-			isBuff := def.DispelIndex == DA_GOOD || def.DispelIndex == DA_NONE
+			isBuff := IsAbStateDefBuff(def)
 			switch te := target.(type) {
 			case *ZonePlayer:
-				h.applyOneAbStateToPlayer(te, abID, def.InxName, 1, dur, isBuff, sub)
+				h.applyOneAbStateToPlayer(te, def.ID, def.InxName, 1, dur, isBuff, sub)
 			case *ZoneMonster:
 				secSt := &ActiveAbState{
-					ID:        abID,
+					ID:        def.ID,
 					Name:      def.InxName,
 					Level:     1,
 					Duration:  dur,
@@ -1026,7 +1151,7 @@ func ProcessAbStateDetach(h *Handler, zMap *ZoneMap, holder GridEntity, st *Acti
 				if zMap != nil {
 					setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
 					setCmd.WriteUint16(te.Handle)
-					setCmd.WriteUint32(uint32(abID))
+					setCmd.WriteUint32(uint32(def.ID))
 					zMap.Broadcast(setCmd, 0)
 				}
 			}
@@ -1057,16 +1182,39 @@ func ProcessAbStateDetach(h *Handler, zMap *ZoneMap, holder GridEntity, st *Acti
 			}
 		}
 		// SAA_SETABSTATE (0x36 = 54)
-		if st.SetAbStateTarget != 0 && zMap != nil {
+		abTargets := st.SetAbStateTargets
+		if len(abTargets) == 0 && st.SetAbStateTarget != 0 {
+			abTargets = []uint16{st.SetAbStateTarget}
+		}
+		if len(abTargets) > 0 && zMap != nil {
 			for _, t := range collectAreaTargets(zMap, holder, st) {
-				applySecondaryByID(t, st.SetAbStateTarget)
+				for _, tid := range abTargets {
+					applySecondaryByID(t, tid)
+				}
 			}
 		}
 		// SAA_SETACTIVESKILL (0x69 = 105)
-		if st.SetActiveSkill != 0 {
-			if hp, ok := holder.(*ZonePlayer); ok {
-				if sk := cat.ByID[st.SetActiveSkill]; sk != nil {
-					_, _ = h.resolveSkillBlastOnEntity(hp, hp, sk, 0, 0)
+		if st.SetActiveSkill != 0 && !st.IsMagicFieldActor {
+			if sk := cat.ByID[st.SetActiveSkill]; sk != nil {
+				var caster *ZonePlayer
+				if st.CasterHandle != 0 && zMap != nil {
+					if cp, ok := zMap.GetEntity(st.CasterHandle).(*ZonePlayer); ok {
+						caster = cp
+					}
+				}
+				if caster == nil {
+					if hp, ok := holder.(*ZonePlayer); ok {
+						caster = hp
+					}
+				}
+				if caster != nil {
+					if zMap != nil && st.AreaRadius > 0 {
+						for _, t := range collectAreaTargets(zMap, holder, st) {
+							_, _ = h.resolveSkillBlastOnEntity(caster, t, sk, 0, 0)
+						}
+					} else {
+						_, _ = h.resolveSkillBlastOnEntity(caster, holder, sk, 0, 0)
+					}
 				}
 			}
 		}

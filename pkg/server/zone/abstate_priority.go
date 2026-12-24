@@ -62,8 +62,8 @@ func (k AbnormalStateElementKind) String() string {
 func ResolveAbnormalStateElementKind(abDef *AbStateDef, sub *SubAbStateDef) AbnormalStateElementKind {
 	if abDef != nil {
 		inxLower := strings.ToLower(abDef.InxName)
-		// Variantes de aura de grupo/academia/pareja
-		if strings.Contains(inxLower, "gldaca") || strings.Contains(inxLower, "academy") {
+		// Variantes de aura de grupo/academia/pareja (AbState.shn: StaAcaMsBuf10PMain/7PMain, StaWeddingBuff)
+		if strings.Contains(inxLower, "gldaca") || strings.Contains(inxLower, "academy") || strings.Contains(inxLower, "acamsbuf") {
 			return ASE_GldAca
 		}
 		if strings.Contains(inxLower, "wedcpl") || strings.Contains(inxLower, "couple") || strings.Contains(inxLower, "wedding") {
@@ -134,13 +134,14 @@ func ResolveAbnormalStateElementKind(abDef *AbStateDef, sub *SubAbStateDef) Abno
 	return ASE_Normal
 }
 
-// HasPartyAura indica si el AbStateDef declara al menos un PartyState1..5 válido.
+// HasPartyAura indica si el AbStateDef declara al menos un PartyState1..5 válido
+// (excluye "", "-" y "0", usado en 7 AbStates de bosses como StaMobAPU01 / StaBH_Helga*).
 func (d *AbStateDef) HasPartyAura() bool {
 	if d == nil {
 		return false
 	}
 	for _, ps := range d.PartyStates {
-		if ps != "" && ps != "-" {
+		if ps != "" && ps != "-" && ps != "0" {
 			return true
 		}
 	}
@@ -373,9 +374,12 @@ func ComputeOfficialAbStateDuration(
 		dur = time.Duration((int64(dur) * int64(abDef.KeepTimeRatio)) / 1000)
 	}
 	if empowerKeepMs > 0 {
-		dur += time.Duration(empowerKeepMs) * time.Millisecond
+		if abDef == nil || abDef.KeepTimePower != 0 || empowerKeepMs > 0 {
+			dur += time.Duration(empowerKeepMs) * time.Millisecond
+		}
 	}
 	if isBuff && keepTimeBuffUpRate > 0 {
+		// KeepTimePower == 1 en AbState.shn habilita escalado adicional por pasiva/poder (o buff normal)
 		dur += time.Duration((int64(dur) * int64(keepTimeBuffUpRate)) / 1000)
 	}
 	if dur <= 0 {
@@ -506,7 +510,7 @@ func (h *Handler) ApplyActionEffectAbStates(p *ZonePlayer, itemActionID uint16) 
 			str = 1
 		}
 		if abID, dur, def, sub, ok := h.resolveAbStateInfo(e.InxName, str); ok {
-			isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+			isBuff := IsAbStateDefBuff(def)
 			if h.applyOneAbStateToPlayerWithContext(p, p, abID, e.InxName, str, dur, isBuff, def, sub, EF_JUSTENCHANTITEMUSE, 0) {
 				applied++
 			}

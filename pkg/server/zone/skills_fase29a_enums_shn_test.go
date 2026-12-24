@@ -100,17 +100,17 @@ func TestFase29A_FixBug1_MagicFieldDurationAndTick(t *testing.T) {
 		magicDmgCount++
 		hasKeep := false
 		for _, sp := range sk.Specials {
-			if sp.Index == SS_MAGICFIELD_KEEP && sp.Value > 0 {
+			if (sp.Index == SS_MAGICFIELD_KEEP || sp.Index == SS_MAGICFIELDPARTY) && sp.Value > 0 {
 				hasKeep = true
 			}
 		}
 		dur := sk.MagicFieldDurationMs()
 		if !hasKeep && dur > 0 {
-			t.Fatalf("Skill mágica %s (ID=%d) con EffectType=SE_MAGICDAMAGE sin SS_MAGICFIELD_KEEP(14) devolvió MagicFieldDurationMs=%d",
+			t.Fatalf("Skill mágica %s (ID=%d) con EffectType=SE_MAGICDAMAGE sin SS_MAGICFIELD_KEEP(14)/SS_MAGICFIELDPARTY(49) devolvió MagicFieldDurationMs=%d",
 				sk.InxName, sk.ID, dur)
 		}
 		if hasKeep && dur == 0 {
-			t.Fatalf("Skill %s (ID=%d) con SS_MAGICFIELD_KEEP(14) devolvió MagicFieldDurationMs=0", sk.InxName, sk.ID)
+			t.Fatalf("Skill %s (ID=%d) con SS_MAGICFIELD_KEEP(14)/SS_MAGICFIELDPARTY(49) devolvió MagicFieldDurationMs=0", sk.InxName, sk.ID)
 		}
 	}
 	if magicDmgCount < 500 {

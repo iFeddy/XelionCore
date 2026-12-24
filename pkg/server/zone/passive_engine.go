@@ -494,20 +494,27 @@ func (p *ZonePlayer) RecalculatePassiveStats(ds *DataStore) {
 		if def.MoveTBUpPlus != 0 {
 			psOut.CBCPMoveTB.SetCondition(def.ID, 1000, uint32(def.MoveTBUpPlus))
 		}
-		if def.HealUpRate != 0 {
-			psOut.HealUpRate = def.HealUpRate
-		}
-		if def.KeepTimeBuffUPRate != 0 {
-			psOut.KeepTimeBuffUPRate = def.KeepTimeBuffUPRate
+		// Si ActiveSkillGroupInx != 0 (ej. HealReinforce01..04 grupo 98, BiffTimeIncrease01..04 grupo 99),
+		// sus bonos HealUpRate / KeepTimeBuffUPRate se aplican de forma acotada vía GetSkillGroupBonus,
+		// evitando doble conteo y filtración hacia skills fuera del grupo.
+		if def.ActiveSkillGroupInx == 0 {
+			if def.HealUpRate != 0 {
+				psOut.HealUpRate = def.HealUpRate
+			}
+			if def.KeepTimeBuffUPRate != 0 {
+				psOut.KeepTimeBuffUPRate = def.KeepTimeBuffUPRate
+			}
 		}
 		if def.CriDmgUpRate != 0 {
 			psOut.CriDmgUpRate = def.CriDmgUpRate
 		}
-		if def.WCRateUp > 0 {
-			psOut.WCRateUp = def.WCRateUp
-		}
-		if def.MARateUp > 0 {
-			psOut.MARateUp = def.MARateUp
+		if def.ActiveSkillGroupInx == 0 {
+			if def.WCRateUp > 0 {
+				psOut.WCRateUp = def.WCRateUp
+			}
+			if def.MARateUp > 0 {
+				psOut.MARateUp = def.MARateUp
+			}
 		}
 		if def.ActiveSkillGroupInx != 0 {
 			if psOut.ActiveSkillGroups == nil {
@@ -700,13 +707,13 @@ func (h *Handler) TriggerPassiveSetAbstate(caster *ZonePlayer, cond uint32, targ
 			if !ok {
 				continue
 			}
-			if caster.PassiveStats.KeepTimeBuffUPRate > 0 && (abDef == nil || abDef.DispelIndex != DA_DEBUFF) {
+			if caster.PassiveStats.KeepTimeBuffUPRate > 0 && IsAbStateDefBuff(abDef) {
 				dur += time.Duration((int64(dur) * int64(caster.PassiveStats.KeepTimeBuffUPRate)) / 1000)
 			}
 
 			switch t := target.(type) {
 			case *ZonePlayer:
-				isBuff := abDef == nil || abDef.DispelIndex != DA_DEBUFF
+				isBuff := IsAbStateDefBuff(abDef)
 				h.applyOneAbStateToPlayer(t, abID, entry.AbStateInx, int(entry.Strength), dur, isBuff, sub)
 				appliedAny = true
 			case *ZoneMonster:

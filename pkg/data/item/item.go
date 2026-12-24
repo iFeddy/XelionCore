@@ -210,11 +210,16 @@ type ItemInfo struct {
 	UpLimit     uint8
 	BasicUpInx  uint16 // ItemInfo.shn BasicUpInx -> UpgradeInfo.shn ID (Zone.exe so_RecalcEquipParam @ 0x004CB2CF)
 	AddUpInx    uint16 // ItemInfo.shn AddUpInx -> UpgradeInfo.shn ID
-	ShieldAC    uint32 // ItemInfo.shn ShieldAC
-	HitRatePlus uint32 // ItemInfo.shn HitRatePlus (MH / Magic Hit)
-	EvaRatePlus uint32 // ItemInfo.shn EvaRatePlus (MB / Magic Block)
-	KQItem      bool   // ItemInfoServer.shn +0xDA (exe: 0x0050FA5C sp_RemoveKQItem)
-	KQItemDrop  bool   // ItemInfoServer.shn +0xDC (exe: 0x0049701F sp_KQItemDrop)
+	ShieldAC      uint32 // ItemInfo.shn ShieldAC
+	HitRatePlus   uint32 // ItemInfo.shn HitRatePlus (MH / Magic Hit)
+	EvaRatePlus   uint32 // ItemInfo.shn EvaRatePlus (MB / Magic Block)
+	CriRate       uint32 // ItemInfo.shn CriRate (probabilidad crítica física en permille)
+	MACriPlus     uint32 // ItemInfo.shn MACriPlus (probabilidad crítica mágica en permille)
+	CriDamPlus    uint32 // ItemInfo.shn CriDamPlus (daño crítico físico adicional en permille)
+	MagCriDamPlus uint32 // ItemInfo.shn MagCriDamPlus (daño crítico mágico adicional en permille)
+	CriTB         uint32 // ItemInfo.shn CrlTB (resistencia a crítico)
+	KQItem        bool   // ItemInfoServer.shn +0xDA (exe: 0x0050FA5C sp_RemoveKQItem)
+	KQItemDrop    bool   // ItemInfoServer.shn +0xDC (exe: 0x0049701F sp_KQItemDrop)
 }
 
 // ItemUseEffect holds the official consumable recovery/buff effect parsed from ItemUseEffect.shn.
@@ -424,9 +429,14 @@ func (s *Store) LoadItemInfoFromSHN(file *shn.File) error {
 			UpLimit:     row.GetByte("UpLimit"),
 			BasicUpInx:  row.GetUint16("BasicUpInx"),
 			AddUpInx:    row.GetUint16("AddUpInx"),
-			ShieldAC:    uint32(row.GetInt("ShieldAC")),
-			HitRatePlus: uint32(row.GetInt("HitRatePlus")),
-			EvaRatePlus: uint32(row.GetInt("EvaRatePlus")),
+			ShieldAC:      uint32(row.GetInt("ShieldAC")),
+			HitRatePlus:   uint32(row.GetInt("HitRatePlus")),
+			EvaRatePlus:   uint32(row.GetInt("EvaRatePlus")),
+			CriRate:       uint32(row.GetInt("CriRate")),
+			MACriPlus:     uint32(row.GetInt("MACriPlus")),
+			CriDamPlus:    uint32(row.GetInt("CriDamPlus")),
+			MagCriDamPlus: uint32(row.GetInt("MagCriDamPlus")),
+			CriTB:         uint32(row.GetInt("CrlTB")),
 		}
 		classes[id] = cls
 		byID[id] = info

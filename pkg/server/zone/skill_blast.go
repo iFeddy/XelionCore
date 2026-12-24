@@ -151,6 +151,53 @@ func selectAoEMonsters(zMap *ZoneMap, casterX, casterY, centerX, centerY int, sk
 	return out
 }
 
+// selectAllyPlayersInArea selecciona aliados vivos (el lanzador y miembros de su party) dentro de Area/2
+// para curaciones AoE (SE_WHOLEHEAL / SS_WHOLEHEALAMOUNT / SS_HEALFRIENDRATE) y buffs/cleanses de área.
+func selectAllyPlayersInArea(zMap *ZoneMap, caster *ZonePlayer, centerX, centerY int, skill *SkillDef) []*ZonePlayer {
+	if zMap == nil || caster == nil {
+		return nil
+	}
+	radius := 200.0
+	if skill != nil && skill.Area > 0 {
+		radius = float64(skill.Area) / 2.0
+	}
+	radiusSq := radius * radius
+	hasRepo := zMap.handler != nil && zMap.handler.charRepo != nil
+
+	type plyDist struct {
+		p      *ZonePlayer
+		distSq float64
+	}
+	var candidates []plyDist
+	for _, p := range zMap.GetPlayers() {
+		if p == nil || p.Char == nil || p.State == 3 || p.Char.CurHP <= 0 {
+			continue
+		}
+		if p != caster && hasRepo && !arePlayersInSameParty(caster, p) {
+			continue
+		}
+		px, py := p.GetPosition()
+		dx := float64(px - centerX)
+		dy := float64(py - centerY)
+		dSq := dx*dx + dy*dy
+		if dSq <= radiusSq {
+			candidates = append(candidates, plyDist{p: p, distSq: dSq})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].distSq < candidates[j].distSq
+	})
+	limit := len(candidates)
+	if skill != nil && skill.TargetNumber > 0 && skill.TargetNumber < limit {
+		limit = skill.TargetNumber
+	}
+	out := make([]*ZonePlayer, 0, limit)
+	for i := 0; i < limit; i++ {
+		out = append(out, candidates[i].p)
+	}
+	return out
+}
+
 // calcOfficialSkillAggro calcula el aggro oficial de ActiveSkillInfoServer.shn:
 // aggro = (dmg * AggroPerDmg) / 1000 + AbsoluteAggro.
 func calcOfficialSkillAggro(skill *SkillDef, dmg int) int {
@@ -187,6 +234,11 @@ func applyOfficialSkillAggro(zMap *ZoneMap, caster *ZonePlayer, mob *ZoneMonster
 		}
 	}
 	officialAggro := calcOfficialSkillAggro(skill, dmg)
+	if zMap != nil && zMap.handler != nil && zMap.handler.dataStore != nil && skill != nil {
+		if aggroBonus := GetSkillGroupBonus(caster, skill, SEIT_AGGRO_RATE_INCREASE, zMap.handler.dataStore); aggroBonus != 0 {
+			officialAggro += (officialAggro * aggroBonus) / 1000
+		}
+	}
 	delta := officialAggro - alreadyAddedDmg
 	if delta > 0 {
 		mob.AddAggro(caster.MapObjectID, delta)
@@ -259,8 +311,15 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			healAmt += (healAmt * caster.AbHealRate) / 1000
 		}
 		if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+			healRateUp := 0
 			if pb := h.dataStore.SkillCatalog.ComputePassiveBonuses(caster); pb.HealUpRate > 0 {
-				healAmt += (healAmt * pb.HealUpRate) / 1000
+				healRateUp += pb.HealUpRate
+			}
+			if grpHeal := GetSkillGroupBonus(caster, skill, SEIT_HEAL_RATE_INCREASE, h.dataStore); grpHeal != 0 {
+				healRateUp += grpHeal
+			}
+			if healRateUp != 0 {
+				healAmt += (healAmt * healRateUp) / 1000
 			}
 		}
 		if tp, ok := target.(*ZonePlayer); ok && tp.Char != nil {
@@ -298,18 +357,17 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}
 	}
 
-	// 1b. Buff / Party-Buff / Cure / Dispel / Detect / Debuff puro (sin daño ni heal directo)
+	// 1b. Buff / Party-Buff / Cure / Dispel / Detect / StealEnchant / HPConvertSP / Debuff puro (sin daño ni heal directo)
 	if skill != nil && skill.IsPureBuff() {
 		if skill.HasSpecial(SS_DETECT) {
 			RevealHiddenPlayersInRange(caster.CurrentMap, caster, float64(skill.Area))
 		}
-		isCure, isDispelEnemy, maxRemove := skill.CureDispelSpec()
+		if skill.HasSpecial(SS_HPCONVERTSP) || skill.HasSpecial(SS_STEALENCHANT) {
+			h.ApplySkillCoreSpecials(caster, target, skill, 0)
+		}
 		switch te := target.(type) {
 		case *ZonePlayer:
-			dispelled := false
-			if isCure || isDispelEnemy {
-				dispelled = h.applyCureOrDispel(te, isCure, isDispelEnemy, maxRemove)
-			}
+			dispelled := h.ApplySkillDispelOrCure(caster, te, skill)
 			appliedAb := h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
 			var restHP uint32
 			if te.Char != nil {
@@ -322,6 +380,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				IsAbState: appliedAb || dispelled,
 			}, false
 		case *ZoneMonster:
+			dispelled := h.ApplySkillDispelOrCure(caster, te, skill)
 			appliedAb := h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
 			if caster != nil && caster.CurrentMap != nil {
 				applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, 0, 0)
@@ -333,7 +392,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				Handle:    te.Handle,
 				Damage:    0,
 				RestHP:    uint32(te.CurHP),
-				IsAbState: appliedAb,
+				IsAbState: appliedAb || dispelled,
 			}, false
 		}
 	}
@@ -368,12 +427,17 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		BreakPlayerHide(caster.CurrentMap, caster)
 	}
 
-	// SE_EXT_TEVA_MAXHP_DAMAGE (16) / SS_EXT_TEVA_MAXHP_RATE (81): daño porcentual sobre MaxHP del objetivo
+	// SE_EXT_TEVA_MAXHP_DAMAGE (16) / SS_EXT_TEVA_MAXHP_RATE (81) y SE_PYRATEDAMAGE (15) / SS_HPRATE (39, ej. ECrabAtkSkill=700):
+	// daño porcentual sobre MaxHP del objetivo.
 	var res ROEResult
-	if effRes.IsMaxHPDamage && staticDmg == 0 {
+	if (effRes.IsMaxHPDamage || (effRes.IsPyRateDamage && skill != nil && skill.HasSpecial(SS_HPRATE))) && staticDmg == 0 {
 		ratePermille := 0
 		if skill != nil {
-			ratePermille = skill.SpecialVal(SS_EXT_TEVA_MAXHP_RATE)
+			if effRes.IsMaxHPDamage {
+				ratePermille = skill.SpecialVal(SS_EXT_TEVA_MAXHP_RATE)
+			} else {
+				ratePermille = skill.SpecialVal(SS_HPRATE)
+			}
 		}
 		if ratePermille <= 0 {
 			ratePermille = 100
@@ -383,7 +447,10 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		case *ZoneMonster:
 			targetMaxHP = te.MaxHP
 		case *ZonePlayer:
-			targetMaxHP = te.MaxHP
+			targetMaxHP = int(te.EffectiveMaxHP())
+			if targetMaxHP <= 0 {
+				targetMaxHP = te.MaxHP
+			}
 		}
 		pctDmg := (targetMaxHP * ratePermille) / 1000
 		if pctDmg < 1 {
@@ -391,17 +458,12 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}
 		res = ROEResult{Hit: true, Damage: pctDmg, HitRatePermille: 1000, AngleRate: 1000, LvGapRate: 1000}
 	} else {
-		skillRate := 1000
-		if effRes.IsPyRateDamage && skill != nil && skill.MinWCRate > 0 {
-			// SE_PYRATEDAMAGE (15): escalado físico porcentual adicional
-			skillRate = 1000 + skill.MinWCRate
-		}
 		res = ROEEvaluate(ruleKind, ROEArg{
 			Attacker:      caster,
 			Defender:      target,
 			Skill:         skill,
 			EmpDmg:        empDmg,
-			SkillRate:     skillRate,
+			SkillRate:     1000,
 			DmgMultiplier: dmgMult,
 			AttAttr:       effRes.ElementAttr,
 			AngleDeg:      -1,
@@ -477,6 +539,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 	var appliedAb bool
 	switch te := target.(type) {
 	case *ZoneMonster:
+		if extraDmg := h.ApplySkillCoreSpecials(caster, te, skill, dmg); extraDmg > 0 {
+			dmg += extraDmg
+		}
 		if dmg > 0 {
 			BreakCaptivateOnDamage(caster.CurrentMap, te)
 		}
@@ -485,8 +550,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
 			h.ApplyDmgCoolTimeDown(caster, time.Now())
 		}
-		h.ApplySkillCoreSpecials(caster, te, skill, dmg)
 		if !isDead {
+			h.ApplyCriticalStunIfTriggered(caster.CurrentMap, caster, te, res)
+			h.ApplySkillDispelOrCure(caster, te, skill)
 			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
 			appliedAb = h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
 			h.ApplyDebuffTimeAddSpecials(te, skill, time.Now())
@@ -509,6 +575,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}, isDead
 	case *ZonePlayer:
 		if te.Char != nil {
+			if extraDmg := h.ApplySkillCoreSpecials(caster, te, skill, dmg); extraDmg > 0 {
+				dmg += extraDmg
+			}
 			if !res.IsImmune && dmg > 0 {
 				dmg = te.AbsorbDamageWithShield(caster.CurrentMap, dmg)
 			}
@@ -517,9 +586,6 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				restHP, isDead = ApplyPlayerDamageWithMinHP(te, dmg)
 				if te.IsHidden() {
 					BreakPlayerHide(caster.CurrentMap, te)
-				}
-				if isDead {
-					TriggerPlayerKilledAbStateActors(h, caster.CurrentMap, te)
 				}
 			} else {
 				restHP = uint32(te.Char.CurHP)
@@ -534,10 +600,22 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 				ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
 				h.ApplyDmgCoolTimeDown(caster, time.Now())
 				if counterDmg, ok := ConsumeCrossCounter(te, dmg, time.Now()); ok && counterDmg > 0 && caster.Char != nil {
-					ApplyPlayerDamageWithMinHP(caster, counterDmg)
+					cRest, cDead := ApplyPlayerDamageWithMinHP(caster, counterDmg)
+					if caster.Client != nil {
+						hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+						hpCmd.WriteUint32(cRest)
+						hpCmd.WriteUint16(caster.NextHPChangeOrder())
+						_ = caster.Client.SendPacket(hpCmd)
+					}
+					if cDead && caster.CurrentMap != nil {
+						emitReallyKill(caster.CurrentMap, caster.MapObjectID, te.MapObjectID)
+						sendCharDeadMenu(caster)
+					}
 				}
 			}
 			if !isDead {
+				h.ApplyCriticalStunIfTriggered(caster.CurrentMap, caster, te, res)
+				h.ApplySkillDispelOrCure(caster, te, skill)
 				appliedAb = h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
 				h.ApplyDebuffTimeAddSpecials(te, skill, time.Now())
 				h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
@@ -783,6 +861,9 @@ func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlaye
 	keepTimeUpRate := 0
 	if caster != nil {
 		keepTimeUpRate = caster.PassiveStats.KeepTimeBuffUPRate
+		if h != nil && h.dataStore != nil {
+			keepTimeUpRate += GetSkillGroupBonus(caster, skill, SEIT_KEEPTIME_RATE_INCREASE, h.dataStore)
+		}
 	}
 	for _, entry := range skill.AbStates {
 		if entry.Name == "" || entry.Name == "-" || entry.SucRate <= 0 {
@@ -795,7 +876,7 @@ func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlaye
 		if !ok {
 			continue
 		}
-		isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+		isBuff := IsAbStateDefBuff(def)
 		baseDur = ResolveSkillAbKeepTimeOverride(skill, baseDur)
 		dur := ComputeOfficialAbStateDuration(baseDur, def, extraMs, keepTimeUpRate, isBuff)
 
@@ -1087,9 +1168,12 @@ func (h *Handler) restorePlayerAbStates(player *ZonePlayer, states []*database.C
 		if cat != nil {
 			if abDef := cat.LookupAbStateByIndex(abID); abDef != nil {
 				st.Name = abDef.InxName
-				st.IsDebuff = abDef.DispelIndex == 2
-				st.IsBuff = !st.IsDebuff
+				st.IsBuff = IsAbStateDefBuff(abDef)
+				st.IsDebuff = !st.IsBuff
 				if sub := cat.LookupSubAbState(abDef.SubAbState, strength); sub != nil {
+					st.StateType = uint16(sub.Type)
+					st.SubType = uint16(sub.SubType)
+					st.Actions = sub.Actions
 					applySubAbStateActions(st, sub.Actions, player.MaxHP)
 				}
 			}

@@ -222,15 +222,24 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): emite acción/emote sin consumir el ítem
+	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): emite acción/emote y aplica ActionEffectAbState.shn si corresponde
 	if info.Class == 27 {
 		var emoticonID uint8
+		var itemActionID uint16
 		if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
 			if row := tbl.FindRow("InxName", inxName); row != nil {
 				if e := row.GetUint16("EmoticonID"); e > 0 {
 					emoticonID = uint8(e)
 				}
+				if aid := row.GetUint16("ItemActionID"); aid > 0 {
+					itemActionID = aid
+				} else if id := row.GetUint16("ID"); id > 0 {
+					itemActionID = id
+				}
 			}
+		}
+		if itemActionID > 0 {
+			h.ApplyActionEffectAbStates(player, itemActionID)
 		}
 		if player.Client != nil && emoticonID > 0 {
 			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_ACTIONBYITEM_ACK)

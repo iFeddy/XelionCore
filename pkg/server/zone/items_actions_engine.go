@@ -2,7 +2,6 @@ package zone
 
 import (
 	"math/rand"
-	"strings"
 	"time"
 )
 
@@ -142,22 +141,8 @@ func (h *Handler) evaluateItemAction(player *ZonePlayer, actionID uint32) bool {
 	if act.EffectID > 0 {
 		_, _ = h.lookupItemActionEffect(act.EffectID)
 	}
-	// Aplicar AbState vinculado en ActionEffectAbState.shn si existe
-	if abTbl := h.getSHN("ActionEffectAbState"); abTbl != nil {
-		for i := range abTbl.Rows {
-			r := &abTbl.Rows[i]
-			if uint32(r.GetInt("ItemActionID")) == actionID {
-				abInx := strings.TrimSpace(r.GetString("InxName"))
-				str := r.GetInt("Strength")
-				if str <= 0 {
-					str = 1
-				}
-				if abID, dur := h.resolveAbStateByInx(abInx); abID > 0 {
-					h.applyOneAbStateToPlayer(player, abID, abInx, str, dur, true, nil)
-				}
-			}
-		}
-	}
+	// Aplicar AbState vinculado en ActionEffectAbState.shn vía catálogo oficial (SubAbState + DispelAttr + EF_JUSTENCHANTITEMUSE)
+	h.ApplyActionEffectAbStates(player, uint16(actionID))
 	if act.CoolTime > 0 {
 		if player.ItemCooldowns == nil {
 			player.ItemCooldowns = make(map[uint16]time.Time)

@@ -143,6 +143,11 @@ func (h *Handler) evaluateEquippedSetEffects(player *ZonePlayer, equipped []*dat
 	}
 
 	var active []ActiveSetEffect
+	var groupBonuses map[uint32]map[uint32]int
+	var skillCat *SkillCatalog
+	if h.dataStore != nil {
+		skillCat = h.dataStore.SkillCatalog
+	}
 	for i := range setTbl.Rows {
 		r := &setTbl.Rows[i]
 		idx := strings.TrimSpace(r.GetString("Index"))
@@ -158,9 +163,42 @@ func (h *Handler) evaluateEquippedSetEffects(player *ZonePlayer, equipped []*dat
 		if er := effTbl.FindRow("Effect", effName); er != nil {
 			ae.SkillGroup = strings.TrimSpace(er.GetString("SkillGroup"))
 			ae.Argument = er.GetUint32("Argument")
+			seType := er.GetUint32("Index")
+			if ae.SkillGroup != "" && ae.SkillGroup != "-" && ae.Argument > 0 && skillCat != nil {
+				// En SetItemEffect.shn Argument viene en escala base 1000 (ej. 1200 = +200 permille, 800 = -200 permille)
+				delta := int(ae.Argument) - 1000
+				if seType == SEIT_COOLTIME_RATE_DECREASE || seType == SEIT_USESP_RATE_DECREASE {
+					if delta < 0 {
+						delta = -delta
+					}
+				}
+				if delta != 0 {
+					prefix := strings.ToLower(ae.SkillGroup)
+					seenGroup := make(map[uint32]bool)
+					for skInx, grpIDs := range skillCat.ActiveSkillGroupsByInx {
+						if !strings.HasPrefix(skInx, prefix) {
+							continue
+						}
+						for _, gID := range grpIDs {
+							if gID == 0 || seenGroup[gID] {
+								continue
+							}
+							seenGroup[gID] = true
+							if groupBonuses == nil {
+								groupBonuses = make(map[uint32]map[uint32]int)
+							}
+							if groupBonuses[gID] == nil {
+								groupBonuses[gID] = make(map[uint32]int)
+							}
+							groupBonuses[gID][seType] += delta
+						}
+					}
+				}
+			}
 		}
 		active = append(active, ae)
 	}
+	player.SkillGroupBonuses = groupBonuses
 	return active
 }
 

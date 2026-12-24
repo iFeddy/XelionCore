@@ -181,10 +181,18 @@ func TestFase29C_AllPassiveColumns(t *testing.T) {
 		WCRateUp:            50,
 		MARateUp:            80,
 		HealUpRate:          120,
-		KeepTimeBuffUPRate:  200, // +20% duración de buffs
+		KeepTimeBuffUPRate:  200, // +20% duración de buffs (global: ActiveSkillGroupInx == 0)
 		CriDmgUpRate:        300,
-		ActiveSkillGroupInx: 42,
+		ActiveSkillGroupInx: 0,
 		DMGMinusRate:        150,
+	}
+	const synthGrpID uint16 = 952
+	ds.SkillCatalog.PassivesByID[synthGrpID] = &PassiveSkillDef{
+		ID:                  synthGrpID,
+		DBID:                PassiveSkillIDOffset + synthGrpID,
+		InxName:             "SynthGroupPassive",
+		ActiveSkillGroupInx: 42,
+		HealUpRate:          250, // acotado a grupo 42 (NO debe pisar global HealUpRate=120)
 	}
 
 	p := &ZonePlayer{
@@ -199,7 +207,8 @@ func TestFase29C_AllPassiveColumns(t *testing.T) {
 		},
 		BaseLP: 100,
 		LearnedSkills: map[uint16]*database.CharacterSkill{
-			PassiveSkillIDOffset + synthID: {SkillNo: PassiveSkillIDOffset + synthID, SkillLevel: 1},
+			PassiveSkillIDOffset + synthID:    {SkillNo: PassiveSkillIDOffset + synthID, SkillLevel: 1},
+			PassiveSkillIDOffset + synthGrpID: {SkillNo: PassiveSkillIDOffset + synthGrpID, SkillLevel: 1},
 		},
 	}
 
@@ -223,17 +232,16 @@ func TestFase29C_AllPassiveColumns(t *testing.T) {
 		p.PassiveStats.DMGMinusRate != 150 {
 		t.Fatalf("unexpected PassiveStats values: %+v", p.PassiveStats)
 	}
-	if p.PassiveStats.ActiveSkillGroups[42] != synthID {
-		t.Fatalf("expected ActiveSkillGroups[42] == %d, got %v", synthID, p.PassiveStats.ActiveSkillGroups)
+	if p.PassiveStats.ActiveSkillGroups[42] != synthGrpID {
+		t.Fatalf("expected ActiveSkillGroups[42] == %d, got %v", synthGrpID, p.PassiveStats.ActiveSkillGroups)
 	}
 
-	// Verificar KeepTimeBuffUPRate (+20%) aplicado al lanzar un buff con applySkillAbStatesToPlayerWithCaster
+	// Verificar KeepTimeBuffUPRate (+20%) aplicado al lanzar un buff real (DispelIndex == DA_GOOD, sin aura ni KeepTimeRatio)
 	h := &Handler{dataStore: ds}
-	// Buscar un AbState real con KeepTime > 0 que sea buff (DispelIndex != 2)
 	var buffName string
 	var baseDurMs int
-	for _, ab := range ds.SkillCatalog.AbStateByInx {
-		if ab == nil || ab.DispelIndex == DA_DEBUFF || ab.PartyStates[0] != "" && ab.PartyStates[0] != "-" {
+	for _, ab := range ds.SkillCatalog.AbStateByIndex {
+		if ab == nil || !IsAbStateDefBuff(ab) || ab.DispelIndex != DA_GOOD || ab.HasPartyAura() || ab.KeepTimeRatio != 0 {
 			continue
 		}
 		if sub := ds.SkillCatalog.LookupSubAbState(ab.SubAbState, 1); sub != nil && sub.KeepTimeMs >= 5000 {

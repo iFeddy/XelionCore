@@ -234,8 +234,29 @@ func (s *SkillDef) IsTeleportSkill() bool {
 	}
 	for _, sp := range s.Specials {
 		switch sp.Index {
-		case SS_TELEPORT, SS_WARPING, SS_DASH, SS_DASH2, SS_JUMP, SS_MOVE_CHR:
+		case SS_TELEPORT, SS_WARPING, SS_DASH, SS_DASH2, SS_JWALK, SS_JUMP, SS_MOVE_CHR, SS_RECALL, SS_EXT_SUDDEN_SLASH:
 			return true
+		}
+	}
+	return false
+}
+
+// IsHealSkill indica si la skill es una curación directa o de área (SS_HEALAMOUNT, SS_WHOLEHEALAMOUNT,
+// SS_HEALFRIENDRATE, SS_EXT_KAREN_HEAL_RATE, SE_HEALING, SE_WHOLEHEAL).
+// Excluye explícitamente skills ofensivas como PowerDrain (SS_THHPUP/SS_HPUPRATE) y ECrabAtkSkill (SS_HPRATE).
+func (s *SkillDef) IsHealSkill() bool {
+	if s == nil {
+		return false
+	}
+	if s.EffectType == SE_HEALING || s.EffectType == SE_WHOLEHEAL {
+		return true
+	}
+	for _, sp := range s.Specials {
+		switch sp.Index {
+		case SS_HEALAMOUNT, SS_WHOLEHEALAMOUNT, SS_HEALFRIENDRATE, SS_EXT_KAREN_HEAL_RATE:
+			if sp.Value > 0 {
+				return true
+			}
 		}
 	}
 	return false
@@ -255,13 +276,13 @@ func (s *SkillDef) HasAnyAbState() bool {
 }
 
 // MagicFieldDurationMs retorna la duración en ms si la skill crea una zona persistente en el suelo
-// (ActiveSkill.shn: SS_MAGICFIELD_KEEP == 14).
+// (ActiveSkill.shn: SS_MAGICFIELD_KEEP == 14 o SS_MAGICFIELDPARTY == 49, ej. CrossDrop01..03 = 30000ms).
 func (s *SkillDef) MagicFieldDurationMs() int {
 	if s == nil {
 		return 0
 	}
 	for _, sp := range s.Specials {
-		if sp.Index == SS_MAGICFIELD_KEEP && sp.Value > 0 {
+		if (sp.Index == SS_MAGICFIELD_KEEP || sp.Index == SS_MAGICFIELDPARTY) && sp.Value > 0 {
 			return sp.Value
 		}
 	}
@@ -284,45 +305,88 @@ func (s *SkillDef) MagicFieldTickMs() int {
 
 // CureDispelSpec retorna si la skill cura debuffs en aliados (SS_CURE, SS_DISPELDEBUFF/CURSE/POISON/DISEASE/DEEPER,
 // SS_BOMBDISPELALL, SE_CURE) o disipa buffs en enemigos (SS_DISPEL, SS_DISPELALL, SS_DISPELONE, SS_DISPELRANDOM,
-// SS_DISPELBUFF, SS_DISPELABSTATE, SE_DISPEL), junto con el máximo de estados a remover (0 = todos).
+// SS_DISPELBUFF, SS_DISPELABSTATE, SE_DISPEL), respetando la composición de ActiveSkill.shn donde
+// SS_DISPELALL/ONE/RANDOM se combinan con filtros explícitos (ej. DispelPillar01: SS_DISPELALL + SS_DISPELDEBUFF/POISON/DISEASE/CURSE).
 func (s *SkillDef) CureDispelSpec() (isCure bool, isDispelEnemy bool, maxRemove int) {
 	if s == nil {
 		return false, false, 0
 	}
+	hasDebuffFilter := false
+	hasBuffFilter := false
+	hasSpecificAb := false
+	hasMode := false
+	modeVal := 0
+	isOne := false
 	for _, sp := range s.Specials {
 		switch sp.Index {
 		case SS_CURE, SS_DISPELDEBUFF, SS_DISPELCURSE, SS_DISPELPOISON, SS_DISPELDISEASE, SS_DISPELDEEPER, SS_BOMBDISPELALL:
-			return true, false, sp.Value
-		case SS_DISPEL, SS_DISPELALL, SS_DISPELRANDOM, SS_DISPELBUFF, SS_DISPELABSTATE:
-			return false, true, sp.Value
-		case SS_DISPELONE:
-			maxR := sp.Value
-			if maxR == 0 {
-				maxR = 1
+			hasDebuffFilter = true
+			if sp.Value > 0 && modeVal == 0 {
+				modeVal = sp.Value
 			}
-			return false, true, maxR
+		case SS_DISPELBUFF:
+			hasBuffFilter = true
+			if sp.Value > 0 && modeVal == 0 {
+				modeVal = sp.Value
+			}
+		case SS_DISPELABSTATE:
+			hasSpecificAb = true
+			modeVal = sp.Value
+		case SS_DISPEL, SS_DISPELALL, SS_DISPELRANDOM:
+			hasMode = true
+			if sp.Value > 0 {
+				modeVal = sp.Value
+			}
+		case SS_DISPELONE:
+			hasMode = true
+			isOne = true
+			if sp.Value > 0 {
+				modeVal = sp.Value
+			}
 		}
+	}
+	if hasDebuffFilter && !hasBuffFilter {
+		if isOne && modeVal == 0 {
+			modeVal = 1
+		}
+		return true, false, modeVal
+	}
+	if hasBuffFilter || hasSpecificAb {
+		if isOne && modeVal == 0 {
+			modeVal = 1
+		}
+		return false, true, modeVal
+	}
+	if hasMode {
+		if isOne && modeVal == 0 {
+			modeVal = 1
+		}
+		return false, true, modeVal
 	}
 	if s.EffectType == SE_CURE {
 		return true, false, 1
 	}
-	if s.EffectType == SE_DISPEL {
+	// StealEnchant01 tiene EffectType=SE_DISPEL pero su único especial es SS_STEALENCHANT (no dispel genérico)
+	if s.EffectType == SE_DISPEL && !s.HasSpecial(SS_STEALENCHANT) {
 		return false, true, 1
 	}
 	return false, false, 0
 }
 
-// IsPureBuff indica si la skill aplica únicamente AbStates o Cure/Dispel sin daño ni curación directa.
+// IsPureBuff indica si la skill aplica únicamente AbStates, Cure/Dispel, StealEnchant o HPConvertSP sin daño ni curación directa.
 func (s *SkillDef) IsPureBuff() bool {
-	if s == nil || s.HealAmount() > 0 {
+	if s == nil || s.HealAmount() > 0 || s.IsHealSkill() {
 		return false
 	}
 	if s.MinWC > 0 || s.MaxWC > 0 || s.MinWCRate > 0 || s.MaxWCRate > 0 ||
 		s.MinMA > 0 || s.MaxMA > 0 || s.MinMARate > 0 || s.MaxMARate > 0 {
 		return false
 	}
+	if s.HasSpecial(SS_MANABURN) || s.HasSpecial(SS_HPRATE) || s.HasSpecial(SS_EXT_TEVA_MAXHP_RATE) {
+		return false
+	}
 	isCure, isDispel, _ := s.CureDispelSpec()
-	return s.HasAnyAbState() || isCure || isDispel
+	return s.HasAnyAbState() || isCure || isDispel || s.HasSpecial(SS_STEALENCHANT) || s.HasSpecial(SS_HPCONVERTSP)
 }
 
 // AbStateDef representa una entrada oficial de Abstate.shn (todos los 792 estados anormales del cliente).
@@ -346,7 +410,20 @@ type AbStateDef struct {
 	Duplicate          uint8
 }
 
-// AbStateSaveTypeRule representa una fila oficial de AbStateSaveTypeInfo.shn.
+// IsAbStateDefBuff clasifica oficialmente un AbStateDef según DispelAttr (Zone.pdb enum DispelAttr 0..11):
+// Son debuffs (false): DA_DEBUFF(2), DA_DISEASE(3), DA_POISON(4), DA_CURSE(5), DA_STUN(6), DA_FEAR(7), DA_DEEPER(8), DA_BOMB(10).
+// Son buffs/neutros (true): DA_NONE(0), DA_GOOD(1), DA_HIDE(9), DA_CHARGED(11).
+func IsAbStateDefBuff(def *AbStateDef) bool {
+	if def == nil {
+		return true
+	}
+	switch def.DispelIndex {
+	case DA_DEBUFF, DA_DISEASE, DA_POISON, DA_CURSE, DA_STUN, DA_FEAR, DA_DEEPER, DA_BOMB:
+		return false
+	default:
+		return true
+	}
+}
 type AbStateSaveTypeRule struct {
 	SaveType     int
 	IsSaveLink   bool
@@ -541,6 +618,7 @@ type SkillCatalog struct {
 	UseClassMatrix   map[uint32][28]bool         // índice 1..27 = Job ID oficial (Fig=1 .. Sav=27)
 	AbStateByInx     map[string]*AbStateDef      // índice: lower(InxName) desde Abstate.shn
 	AbStateByIndex   map[uint16]*AbStateDef      // índice: AbStataIndex (0..791) desde Abstate.shn
+	AbStateByRawID   map[uint16]*AbStateDef      // índice: ID crudo (columna ID de Abstate.shn, ej. 4306, 8908, 9010)
 	SubAbStateByKey  map[string]*SubAbStateDef   // índice: lower(InxName)#Strength desde SubAbstate.shn
 	AbStateSaveTypes map[int]AbStateSaveTypeRule // índice: AbStateSaveType (0..3) desde AbStateSaveTypeInfo.shn
 
@@ -665,14 +743,16 @@ func (c *SkillCatalog) ComputePassiveBonuses(p *ZonePlayer) PassiveBonusSummary 
 				out.WeaponFlatPlus = plVal
 			}
 		}
-		if ps.WCRateUp > 0 {
-			out.WCRateUp = ps.WCRateUp
-		}
-		if ps.MARateUp > 0 {
-			out.MARateUp = ps.MARateUp
-		}
-		if ps.HealUpRate != 0 {
-			out.HealUpRate = ps.HealUpRate
+		if ps.ActiveSkillGroupInx == 0 {
+			if ps.WCRateUp > 0 {
+				out.WCRateUp = ps.WCRateUp
+			}
+			if ps.MARateUp > 0 {
+				out.MARateUp = ps.MARateUp
+			}
+			if ps.HealUpRate != 0 {
+				out.HealUpRate = ps.HealUpRate
+			}
 		}
 		if ps.DMGMinusRate != 0 {
 			out.DMGMinusRate = ps.DMGMinusRate
@@ -738,6 +818,29 @@ func (c *SkillCatalog) LookupAbStateByIndex(idx uint16) *AbStateDef {
 		return nil
 	}
 	return c.AbStateByIndex[idx]
+}
+
+// LookupAbStateByAnyID resuelve un AbState oficial aceptando tanto AbStataIndex (0..791)
+// como el ID crudo de fila en AbState.shn (ej. 4306, 8893, 8907, 8908, 8963, 9010 usados en
+// SAA_SETABSTATE* y SS_SETABSTATE*).
+func (c *SkillCatalog) LookupAbStateByAnyID(id uint16) *AbStateDef {
+	if c == nil {
+		return nil
+	}
+	if id < 792 && c.AbStateByIndex != nil {
+		if def := c.AbStateByIndex[id]; def != nil {
+			return def
+		}
+	}
+	if c.AbStateByRawID != nil {
+		if def := c.AbStateByRawID[id]; def != nil {
+			return def
+		}
+	}
+	if c.AbStateByIndex != nil {
+		return c.AbStateByIndex[id]
+	}
+	return nil
 }
 
 // AbStateSaveRule retorna la regla oficial de AbStateSaveTypeInfo.shn para un SaveType (0..3).
@@ -849,6 +952,7 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 		UseClassMatrix:        make(map[uint32][28]bool),
 		AbStateByInx:          make(map[string]*AbStateDef),
 		AbStateByIndex:        make(map[uint16]*AbStateDef),
+		AbStateByRawID:        make(map[uint16]*AbStateDef),
 		SubAbStateByKey:       make(map[string]*SubAbStateDef),
 		AbStateSaveTypes:      make(map[int]AbStateSaveTypeRule),
 		ActiveSkillGroupByInx:  make(map[string]uint32),
@@ -1221,6 +1325,9 @@ func BuildSkillCatalog(ds *DataStore) *SkillCatalog {
 			}
 			cat.AbStateByInx[strings.ToLower(inx)] = def
 			cat.AbStateByIndex[def.ID] = def
+			if def.RawID != 0 {
+				cat.AbStateByRawID[def.RawID] = def
+			}
 		}
 	}
 	if subSHN := ds.GetSHN("SubAbstate"); subSHN != nil {

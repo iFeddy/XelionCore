@@ -154,38 +154,26 @@ func (h *Handler) executeOneMultiHit(player *ZonePlayer, mh *PendingMultiHit) {
 	var hitTargets []skillDamageTarget
 	var deadEntities []GridEntity
 
-	// Determinar centro de impacto y lista de objetivos
+	// Determinar centro de impacto y lista de objetivos (aplicando peso de píxel AreaBMP cuando exista)
 	if mh.IsField {
-		mobs, usedArea := SelectAreaSkillMonsters(
+		if areaHits, usedArea := SelectAreaSkillMonstersWithRates(
 			player.CurrentMap, h.dataStore,
 			px, py, int(mh.FldX), int(mh.FldY), player.Rotation,
-			skillDef, mh.Element.ASStep,
-		)
-		if !usedArea {
-			mobs = selectAoEMonsters(player.CurrentMap, px, py, int(mh.FldX), int(mh.FldY), skillDef)
-		}
-		for _, mob := range mobs {
-			res, dead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, mh.EmpDmg, mh.EmpKeep, dmgMult)
-			if !dead && !res.IsMissed {
-				h.applyMultiHitAbState(player, mob, mh.Element)
+			skillDef, mh.Element.ASStep, 0,
+		); usedArea {
+			for _, ah := range areaHits {
+				effMult := (dmgMult * ah.RatePermille) / 1000
+				res, dead := h.resolveSkillBlastOnEntityWithMult(player, ah.Mob, skillDef, mh.EmpDmg, mh.EmpKeep, effMult)
+				if !dead && !res.IsMissed {
+					h.applyMultiHitAbState(player, ah.Mob, mh.Element)
+				}
+				hitTargets = append(hitTargets, res)
+				if dead {
+					deadEntities = append(deadEntities, ah.Mob)
+				}
 			}
-			hitTargets = append(hitTargets, res)
-			if dead {
-				deadEntities = append(deadEntities, mob)
-			}
-		}
-	} else {
-		targetEntity := player.CurrentMap.GetEntity(mh.TargetObj)
-		tx, ty := px, py
-		if targetEntity != nil {
-			tx, ty = targetEntity.GetPosition()
-		}
-		mobs, usedArea := SelectAreaSkillMonsters(
-			player.CurrentMap, h.dataStore,
-			px, py, tx, ty, player.Rotation,
-			skillDef, mh.Element.ASStep,
-		)
-		if usedArea {
+		} else {
+			mobs := selectAoEMonsters(player.CurrentMap, px, py, int(mh.FldX), int(mh.FldY), skillDef)
 			for _, mob := range mobs {
 				res, dead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, mh.EmpDmg, mh.EmpKeep, dmgMult)
 				if !dead && !res.IsMissed {
@@ -196,8 +184,32 @@ func (h *Handler) executeOneMultiHit(player *ZonePlayer, mh *PendingMultiHit) {
 					deadEntities = append(deadEntities, mob)
 				}
 			}
-		} else if skillDef.Area > 0 && skillDef.TargetNumber > 1 && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
-			mobs = selectAoEMonsters(player.CurrentMap, px, py, tx, ty, skillDef)
+		}
+	} else {
+		targetEntity := player.CurrentMap.GetEntity(mh.TargetObj)
+		tx, ty := px, py
+		if targetEntity != nil {
+			tx, ty = targetEntity.GetPosition()
+		}
+		areaHits, usedArea := SelectAreaSkillMonstersWithRates(
+			player.CurrentMap, h.dataStore,
+			px, py, tx, ty, player.Rotation,
+			skillDef, mh.Element.ASStep, 0,
+		)
+		if usedArea {
+			for _, ah := range areaHits {
+				effMult := (dmgMult * ah.RatePermille) / 1000
+				res, dead := h.resolveSkillBlastOnEntityWithMult(player, ah.Mob, skillDef, mh.EmpDmg, mh.EmpKeep, effMult)
+				if !dead && !res.IsMissed {
+					h.applyMultiHitAbState(player, ah.Mob, mh.Element)
+				}
+				hitTargets = append(hitTargets, res)
+				if dead {
+					deadEntities = append(deadEntities, ah.Mob)
+				}
+			}
+		} else if skillDef.Area > 0 && skillDef.TargetNumber > 1 && !skillDef.IsHealSkill() && !skillDef.IsPureBuff() {
+			mobs := selectAoEMonsters(player.CurrentMap, px, py, tx, ty, skillDef)
 			for _, mob := range mobs {
 				res, dead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, mh.EmpDmg, mh.EmpKeep, dmgMult)
 				if !dead && !res.IsMissed {
@@ -257,7 +269,7 @@ func (h *Handler) applyMultiHitAbState(caster *ZonePlayer, target GridEntity, el
 	}
 	switch te := target.(type) {
 	case *ZonePlayer:
-		isBuff := abDef != nil && abDef.DispelIndex != DA_DEBUFF
+		isBuff := IsAbStateDefBuff(abDef)
 		h.applyOneAbStateToPlayer(te, abID, elem.AbIndex, int(elem.AbStr), dur, isBuff, sub)
 	case *ZoneMonster:
 		if caster.CurrentMap == nil {
