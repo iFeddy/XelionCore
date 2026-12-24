@@ -2280,9 +2280,6 @@ func (m *ZoneMap) tickMobCombatAgainstPet(
 	mob.mu.Lock()
 	mob.LastAttackAt = now
 	mob.AIState = MobAIAttack
-	minWC := int(mob.MinWC)
-	maxWC := int(mob.MaxWC)
-	mobLv := int(mob.Level)
 	mob.mu.Unlock()
 
 	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
@@ -2294,20 +2291,8 @@ func (m *ZoneMap) tickMobCombatAgainstPet(
 	swingStart.WriteUint8(1)
 	m.Broadcast(swingStart, 0)
 
-	if maxWC <= 0 {
-		minWC = 4 + mobLv*2
-		maxWC = 8 + mobLv*3
-	}
-	if maxWC < minWC {
-		maxWC = minWC
-	}
-	atkRoll := minWC
-	if maxWC > minWC {
-		atkRoll += rand.Intn(maxWC - minWC + 1)
-	}
-
 	if m.handler != nil {
-		m.handler.DamagePet(m, owner, mob.Handle, atkRoll)
+		m.handler.DamagePet(m, owner, mob.Handle, 0)
 	}
 	if owner.Pet == nil {
 		mob.RemoveAggroTarget(petH)
@@ -2546,26 +2531,59 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 	swingStart.WriteUint8(1)
 	m.Broadcast(swingStart, 0)
 
-	// Determinar ataque mágico (enum ATKTYPE AT_MAGIC = 2) vs físico
-	// Zone.exe RulesOfEngagement:
-	//   - roe_TH (0x004FC700) / NormalMA::roe_HitRate (0x00502321): hit = max(1, Dex) + weaponHit
-	//   - roe_TB (0x004FC950): evade = max(1, target.Dex) + target.EquipTB
-	isMagic := atkType == 2 || ((minMA > 0 || maxMA > 0) && maxWC == 0)
-	var hitStat, evadeStat int
-	if isMagic {
-		hitStat = mob.EffectiveTH(mh)
-		if skillDef != nil && skillDef.MaHitRate > 0 {
-			hitStat += skillDef.MaHitRate / 100
-		}
-		evadeStat = int(target.EffectiveTB())
-	} else {
-		hitStat = mob.EffectiveTH(th)
-		if skillDef != nil && skillDef.PyHitRate > 0 {
-			hitStat += skillDef.PyHitRate / 100
-		}
-		evadeStat = int(target.EffectiveTB())
+	// Determinar ataque mágico (enum ATKTYPE AT_MAGIC = 2) vs físico y skill oficial de ActiveSkill.shn
+	var activeSkill *SkillDef
+	if skillName != "" && ds != nil && ds.SkillCatalog != nil {
+		activeSkill = ds.SkillCatalog.GetByInx(skillName)
 	}
-	if !CheckHit(hitStat, evadeStat) {
+	isMagic := atkType == 2 || ((minMA > 0 || maxMA > 0) && maxWC == 0) || (activeSkill != nil && activeSkill.IsMagical())
+	ruleKind := ROENormalPY
+	if isMagic {
+		ruleKind = ROENormalMA
+		if activeSkill != nil || skillDef != nil {
+			ruleKind = ROEMagicalSkill
+		}
+	} else if activeSkill != nil || skillDef != nil {
+		ruleKind = ROEPhysicalSkill
+	}
+
+	// Parámetros efectivos de arma/skill del mob para roe_engine.go (MobWeapon.shn + MobSkillDef)
+	var overrideMin, overrideMax, overrideHit int
+	if isMagic {
+		overrideMin, overrideMax = mob.EffectiveMA(minMA, maxMA)
+		overrideHit = mob.EffectiveTH(mh)
+		if activeSkill == nil && skillDef != nil && skillDef.MaxMA > 0 {
+			overrideMin += int(skillDef.MinMA)
+			overrideMax += int(skillDef.MaxMA)
+		}
+	} else {
+		overrideMin, overrideMax = mob.EffectiveWC(minWC, maxWC)
+		overrideHit = mob.EffectiveTH(th)
+		if activeSkill == nil && skillDef != nil && skillDef.MaxWC > 0 {
+			overrideMin += int(skillDef.MinWC)
+			overrideMax += int(skillDef.MaxWC)
+		}
+	}
+	critBonus := int(dex)*10/20 - 50
+	if critBonus < -40 {
+		critBonus = -40
+	}
+
+	// Evaluación unificada 1:1 sobre RulesOfEngagement (roe_engine.go):
+	// HitRate, ShieldBlock, IsDamageImmune, Crit 2.0x, DamageByAngle, so_ply_DecreaseDmgPassiveSkill,
+	// DamageLvGapEVP.shn, AbDmgDownRate, RangeIntercept y LastDmgRatio.
+	res := ROEEvaluate(ruleKind, ROEArg{
+		Attacker:       mob,
+		Defender:       target,
+		Skill:          activeSkill,
+		CritBonus:      critBonus,
+		AngleDeg:       -1,
+		OverrideMinAtk: overrideMin,
+		OverrideMaxAtk: overrideMax,
+		OverrideHit:    overrideHit,
+	}, ds)
+
+	if res.IsMissed || res.IsBlocked {
 		var curHP uint32
 		if target.Char != nil {
 			curHP = uint32(target.Char.CurHP)
@@ -2574,57 +2592,36 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 		return
 	}
 
-	// Zone.exe roe_MinWC/roe_MaxWC (0x004FDCD0/0x004FEA10) suman MobInfoServer.Str;
-	// roe_MinMA/roe_MaxMA (0x004FD640/0x004FD910) suman MobInfoServer.Int.
-	var rawMin, rawMax int
-	if isMagic {
-		rawMin, rawMax = mob.EffectiveMA(minMA, maxMA)
-		if skillDef != nil && skillDef.MaxMA > 0 {
-			rawMin += int(skillDef.MinMA)
-			rawMax += int(skillDef.MaxMA)
+	if res.AbsorbToHeal && target.Char != nil {
+		target.Char.CurHP += res.Damage
+		if target.Char.CurHP > target.MaxHP {
+			target.Char.CurHP = target.MaxHP
 		}
-	} else {
-		rawMin, rawMax = mob.EffectiveWC(minWC, maxWC)
-		if skillDef != nil && skillDef.MaxWC > 0 {
-			rawMin += int(skillDef.MinWC)
-			rawMax += int(skillDef.MaxWC)
+		if target.Client != nil {
+			hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+			hpCmd.WriteUint32(uint32(target.Char.CurHP))
+			hpCmd.WriteUint16(target.NextHPChangeOrder())
+			_ = target.Client.SendPacket(hpCmd)
 		}
-	}
-	if rawMax < rawMin {
-		rawMax = rawMin
-	}
-	atkRoll := rawMin
-	if rawMax > rawMin {
-		atkRoll += rand.Intn(rawMax - rawMin + 1)
-	}
-	px, py = target.GetPosition()
-	mx, my := mob.GetPosition()
-	angle := CalculateAngleDeg(float64(mx), float64(my), float64(px), float64(py), int16(target.Rotation)*2)
-	critRate := int(dex) / 20
-	if critRate < 1 {
-		critRate = 1
-	} else if critRate > 25 {
-		critRate = 25
-	}
-	isCrit := CheckCrit(critRate, 0)
-	var combatStore = dsCombatStore(ds)
-	defStat := int(target.EffectiveAC())
-	if isMagic {
-		defStat = int(target.EffectiveMR())
-	}
-	dmg := CalculatePhysicalDamage(atkRoll, defStat, angle, false, 0, 1000, isCrit, combatStore)
-	if dmg < 1 {
-		dmg = 1
+		return
 	}
 
-	m.applyMonsterDamageToPlayer(mob, target, dmg, isCrit)
+	dmg := res.Damage
+	isCrit := res.IsCrit
+	if res.IsImmune {
+		dmg = 0
+		isCrit = false
+	}
 
-	// Zone.exe ShineMob::smo_SwingDamage (0x00433A70): aplicar MobWeapon.StaName/StaStrength/StaRate y AggroInitialize
-	if staName != "" && staRate > 0 && rand.Intn(1000) < int(staRate) {
-		m.mu.RLock()
-		h := m.handler
-		m.mu.RUnlock()
-		if h != nil {
+	m.applyMonsterDamageToPlayerROE(mob, target, dmg, isCrit, true)
+
+	// Zone.exe ShineMob::smo_SwingDamage (0x00433A70): aplicar MobWeapon.StaName/StaStrength/StaRate,
+	// AbStates de la ActiveSkill del mob y AggroInitialize.
+	m.mu.RLock()
+	h := m.handler
+	m.mu.RUnlock()
+	if h != nil {
+		if staName != "" && staRate > 0 && rand.Intn(1000) < int(staRate) {
 			str := int(staStrength)
 			if str <= 0 {
 				str = 1
@@ -2634,25 +2631,38 @@ func (m *ZoneMap) executeMonsterAttack(mob *ZoneMonster, target *ZonePlayer, now
 				h.applyOneAbStateToPlayer(target, abID, staName, str, dur, isBuff, sub)
 			}
 		}
+		if activeSkill != nil {
+			for _, ab := range activeSkill.AbStates {
+				if ab.Name == "" || ab.SucRate <= 0 {
+					continue
+				}
+				if rand.Intn(1000) < ab.SucRate {
+					str := ab.Strength
+					if str <= 0 {
+						str = 1
+					}
+					if abID, dur, def, sub, ok := h.resolveAbStateInfo(ab.Name, str); ok {
+						isBuff := def == nil || def.DispelIndex != 2
+						h.applyOneAbStateToPlayer(target, abID, ab.Name, str, dur, isBuff, sub)
+					}
+				}
+			}
+		}
 	}
 	if aggroInit > 0 && rand.Intn(1000) < int(aggroInit) {
 		mob.RemoveAggroTarget(target.MapObjectID)
 	}
 }
 
-func dsCombatStore(ds *DataStore) interface {
-	GetAngleDamageRate(isMonster bool, angle int) int
-	GetSoulDamageRate(demandSoul int, soulCount int) int
-} {
-	if ds != nil && ds.CombatStore != nil {
-		return ds.CombatStore
-	}
-	return nil
+func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlayer, dmg int, isCrit bool) {
+	m.applyMonsterDamageToPlayerROE(mob, target, dmg, isCrit, false)
 }
 
-// Reemplazamos con tipado directo en la llamada si CombatStore es nil-safe; usemos helper con *combat.Store.
-func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlayer, dmg int, isCrit bool) {
-	if target == nil || target.Char == nil || dmg <= 0 {
+func (m *ZoneMap) applyMonsterDamageToPlayerROE(mob *ZoneMonster, target *ZonePlayer, dmg int, isCrit bool, roeApplied bool) {
+	if target == nil || target.Char == nil || dmg < 0 {
+		return
+	}
+	if dmg == 0 && !roeApplied {
 		return
 	}
 	if target.State == 3 {
@@ -2666,10 +2676,12 @@ func (m *ZoneMap) applyMonsterDamageToPlayer(mob *ZoneMonster, target *ZonePlaye
 		dmg = 0
 		isCrit = false
 	} else {
-		if target.AbDmgDownRate > 0 {
+		if !roeApplied && target.AbDmgDownRate > 0 {
 			dmg = ApplyNormalDamageDown(dmg, target.AbDmgDownRate)
 		}
-		dmg = target.AbsorbDamageWithShield(m, dmg)
+		if dmg > 0 {
+			dmg = target.AbsorbDamageWithShield(m, dmg)
+		}
 	}
 	var restHP uint32
 	var isDead bool

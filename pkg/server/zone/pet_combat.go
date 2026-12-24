@@ -2,7 +2,6 @@ package zone
 
 import (
 	"math"
-	"math/rand"
 	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -215,27 +214,18 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 	pet.mu.Lock()
 	pet.LastAttackAt = now
 	pet.LastCombatAt = now
-	minD, maxD := pet.MinDmg, pet.MaxDmg
-	hitRate := pet.HitRate
-	critRate := pet.CritRate
 	petReg := pet.PetRegNum
 	pet.mu.Unlock()
 
-	if maxD < minD {
-		maxD = minD
-	}
-	dmg := minD
-	if maxD > minD {
-		dmg += rand.Intn(maxD - minD + 1)
-	}
-	// Precisión basada en TH (DEX) de la mascota frente al nivel del mob (35%..98%)
-	hitPct := 80 + (hitRate - int(targetMob.Level)*2)
-	if hitPct < 35 {
-		hitPct = 35
-	} else if hitPct > 98 {
-		hitPct = 98
-	}
-	if rand.Intn(100) >= hitPct {
+	// Evaluación unificada sobre RulesOfEngagement (roe_engine.go):
+	// HitRate, CritRate (2.0x oficial), DamageByAngle, DamageLvGapPVE.shn e IsDamageImmune.
+	res := ROEEvaluate(ROENormalPY, ROEArg{
+		Attacker: pet,
+		Defender: targetMob,
+		AngleDeg: -1,
+	}, h.dataStore)
+
+	if res.IsMissed || res.IsBlocked {
 		targetMob.AddAggro(petHandle, 1)
 		zMap.stopMonsterMovement(targetMob)
 		zMap.faceMonsterToward(targetMob, petX, petY, true)
@@ -243,12 +233,11 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 		return
 	}
 
-	isCrit := rand.Float64()*100.0 < critRate
-	if isCrit {
-		dmg = int(math.Round(float64(dmg) * 1.5))
-	}
-	if dmg < 1 {
-		dmg = 1
+	dmg := res.Damage
+	isCrit := res.IsCrit
+	if res.IsImmune {
+		dmg = 0
+		isCrit = false
 	}
 
 	// Aplicar daño al mob y registrar participación de la pet y del dueño
@@ -290,30 +279,43 @@ func (h *Handler) TickPetCombat(player *ZonePlayer, now time.Time) {
 	}
 }
 
-// DamagePet aplica daño de un mob a la mascota activa (con evasión/defensa y animación de muerte 501000).
+// DamagePet aplica daño de un atacante a la mascota activa unificado sobre roe_engine.go
+// (con HitRate, Crit 2.0x, DamageLvGapEVP.shn, DamageByAngle y animación de muerte 501000).
 func (h *Handler) DamagePet(zMap *ZoneMap, player *ZonePlayer, attackerHandle uint16, rawDmg int) {
-	if h == nil || zMap == nil || player == nil || player.Pet == nil || rawDmg <= 0 {
+	if h == nil || zMap == nil || player == nil || player.Pet == nil {
 		return
 	}
 	pet := player.Pet
-	pet.mu.Lock()
-	// Evasión basada en TB (DEX) de la pet (cap 35%)
-	evaChance := pet.Evasion / 6
-	if evaChance > 35 {
-		evaChance = 35
+	attacker := zMap.GetEntity(attackerHandle)
+
+	dmg := rawDmg
+	isCrit := false
+	if attacker != nil {
+		res := ROEEvaluate(ROENormalPY, ROEArg{
+			Attacker: attacker,
+			Defender: pet,
+			AngleDeg: -1,
+		}, h.dataStore)
+		if res.IsMissed || res.IsBlocked {
+			pet.mu.RLock()
+			petH := pet.Handle
+			curHP := pet.CurHP
+			pet.mu.RUnlock()
+			emitSwingDamage(zMap, attacker, pet, attackerHandle, petH, 0, uint32(curHP), false, true, false, 1)
+			return
+		}
+		if res.IsImmune {
+			dmg = 0
+		} else {
+			dmg = res.Damage
+			isCrit = res.IsCrit
+		}
 	}
-	if evaChance > 0 && rand.Intn(100) < evaChance {
-		petH := pet.Handle
-		curHP := pet.CurHP
-		pet.mu.Unlock()
-		emitSwingDamage(zMap, zMap.GetEntity(attackerHandle), pet, attackerHandle, petH, 0, uint32(curHP), false, true, false, 1)
+	if dmg <= 0 {
 		return
 	}
 
-	dmg := rawDmg - pet.Def/2
-	if dmg < 1 {
-		dmg = 1
-	}
+	pet.mu.Lock()
 	if pet.CurHP <= dmg {
 		pet.CurHP = 0
 	} else {
@@ -344,7 +346,7 @@ func (h *Handler) DamagePet(zMap *ZoneMap, player *ZonePlayer, attackerHandle ui
 	if dmg > 65535 {
 		wireDmg = 65535
 	}
-	emitSwingDamage(zMap, zMap.GetEntity(attackerHandle), pet, attackerHandle, petH, wireDmg, restHP, false, false, isDead, 1)
+	emitSwingDamage(zMap, attacker, pet, attackerHandle, petH, wireDmg, restHP, isCrit, false, isDead, 1)
 
 	if isDead {
 		diePkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_EVENT_CODE_ACTION_CMD)

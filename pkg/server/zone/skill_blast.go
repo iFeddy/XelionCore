@@ -247,8 +247,14 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		return skillDamageTarget{}, false
 	}
 
-	// 1. Curación (Zone.exe 0x005817CE..0x00581980 + bono PassiveSkill HealUPRate)
-	if healAmt := calcOfficialSkillHeal(skill, empDmg); healAmt > 0 {
+	// 1. Curación (Zone.exe 0x005817CE..0x00581980 + bono PassiveSkill HealUPRate + curaciones porcentuales 29G-1)
+	healAmt := calcOfficialSkillHeal(skill, empDmg)
+	if healAmt == 0 && skill != nil {
+		if tp, ok := target.(*ZonePlayer); ok && tp != nil {
+			healAmt = CalcSpecialPercentHeal(skill, int(tp.EffectiveMaxHP()))
+		}
+	}
+	if healAmt > 0 {
 		if caster != nil && caster.AbHealRate != 0 {
 			healAmt += (healAmt * caster.AbHealRate) / 1000
 		}
@@ -479,6 +485,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
 			h.ApplyDmgCoolTimeDown(caster, time.Now())
 		}
+		h.ApplySkillCoreSpecials(caster, te, skill, dmg)
 		if !isDead {
 			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
 			appliedAb = h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)

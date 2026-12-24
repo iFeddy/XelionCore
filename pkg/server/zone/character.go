@@ -377,6 +377,7 @@ type ZonePlayer struct {
 	AbSubBloodingDmg  int
 	AbSubPoisonDmg    int
 	AbCastTimeMod     int
+	IsHiddenSkill     bool
 	AbCastDelayMs     int
 	AbDelCastTime     bool
 	AbIgnoreCoolTime  bool

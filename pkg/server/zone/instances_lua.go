@@ -721,8 +721,35 @@ func (h *Handler) handleGuildTournamentUseSkillReq(client *network.Client, pkt *
 	skillNo, _ := pkt.Reader.ReadUint16()
 	var errCode uint16
 	if h.dataStore != nil && h.dataStore.GTCatalog != nil {
-		if sk, ok := h.dataStore.GTCatalog.Skills[uint32(skillNo)]; ok && sk.StaName != "" {
-			player.CurrentMap.bridgeApplyAbstateByName(uint32(player.MapObjectID), sk.StaName, 1, 30000)
+		if sk, ok := h.dataStore.GTCatalog.Skills[uint32(skillNo)]; ok {
+			// Verificar cooldown oficial de GuildTournamentSkill.shn (DelayTime)
+			gtCdKey := uint16(0xF000) | skillNo
+			now := time.Now()
+			if player.SkillCooldowns != nil {
+				if readyAt, exists := player.SkillCooldowns[gtCdKey]; exists && now.Before(readyAt) {
+					errCode = 1
+				}
+			}
+			if errCode == 0 {
+				if sk.DelayTime > 0 {
+					if player.SkillCooldowns == nil {
+						player.SkillCooldowns = make(map[uint16]time.Time)
+					}
+					cdDur := time.Duration(sk.DelayTime) * time.Millisecond
+					if sk.DelayTime < 1000 {
+						cdDur = time.Duration(sk.DelayTime) * time.Second
+					}
+					player.SkillCooldowns[gtCdKey] = now.Add(cdDur)
+				}
+				if sk.StaName != "" {
+					if abID, dur, def, sub, okAb := h.resolveAbStateInfo(sk.StaName, 1); okAb {
+						isBuff := def == nil || def.DispelIndex != 2
+						h.applyOneAbStateToPlayer(player, abID, sk.StaName, 1, dur, isBuff, sub)
+					} else {
+						player.CurrentMap.bridgeApplyAbstateByName(uint32(player.MapObjectID), sk.StaName, 1, 30000)
+					}
+				}
+			}
 		}
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_USESKILL_ACK)

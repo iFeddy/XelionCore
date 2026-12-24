@@ -330,16 +330,23 @@ func (d *ZoneDroppedItem) GetClient() *network.Client {
 
 // ActiveMagicField representa una zona persistente de daño/control en el suelo (Inferno, FrostNova, etc.).
 type ActiveMagicField struct {
-	Caster       *ZonePlayer
-	SkillDef     *SkillDef
-	X            int32
-	Y            int32
-	EmpDmg       uint8
-	EmpKeep      uint8
-	CastIndex    uint16
-	ExpiresAt    time.Time
-	LastTickAt   time.Time
-	TickInterval time.Duration
+	Handle             uint16
+	Caster             *ZonePlayer
+	SkillDef           *SkillDef
+	X                  int32
+	Y                  int32
+	Radius             uint16
+	EmpDmg             uint8
+	EmpKeep            uint8
+	CastIndex          uint16
+	ExpiresAt          time.Time
+	FirstTickAt        time.Time
+	LastTickAt         time.Time
+	TickInterval       time.Duration
+	RotationSpeedRight int
+	RotationAngle      float64
+	IsPartyHeal        bool
+	IsAoEMagicField    bool
 }
 
 // ZoneMap manages the players and entities inside a single map instance with spatial grid AOI.
@@ -352,10 +359,11 @@ type ZoneMap struct {
 	Width              int
 	Height             int
 	IsInside           bool
-	nextObjID          uint16
-	nextDropHandle     uint16
-	nextMoverHandle    uint16
-	nextPetHandle      uint16
+	nextObjID            uint16
+	nextDropHandle       uint16
+	nextMoverHandle      uint16
+	nextPetHandle        uint16
+	nextMagicFieldHandle uint16
 	players            map[uint16]*ZonePlayer
 	npcs               map[uint16]*ZoneNPC
 	mobs               map[uint16]*ZoneMonster

@@ -1485,19 +1485,8 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		}
 	}
 
-	if durMs := skillDef.MagicFieldDurationMs(); durMs > 0 && !skillDef.IsPureBuff() {
-		player.CurrentMap.AddMagicField(&ActiveMagicField{
-			Caster:       player,
-			SkillDef:     skillDef,
-			X:            int32(tx),
-			Y:            int32(ty),
-			EmpDmg:       empDmg,
-			EmpKeep:      empKeep,
-			CastIndex:    castIndex,
-			ExpiresAt:    now.Add(time.Duration(durMs) * time.Millisecond),
-			LastTickAt:   now,
-			TickInterval: time.Second,
-		})
+	if (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) && !skillDef.IsPureBuff() {
+		player.CurrentMap.SpawnMagicField(player, skillDef, int32(tx), int32(ty), empDmg, empKeep, castIndex)
 	}
 }
 
@@ -1864,19 +1853,8 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 		emitReallyKill(player.CurrentMap, deadH, player.MapObjectID)
 	}
 
-	if durMs := skillDef.MagicFieldDurationMs(); durMs > 0 && !skillDef.IsPureBuff() {
-		player.CurrentMap.AddMagicField(&ActiveMagicField{
-			Caster:       player,
-			SkillDef:     skillDef,
-			X:            fldX,
-			Y:            fldY,
-			EmpDmg:       empDmg,
-			EmpKeep:      empKeep,
-			CastIndex:    castIndex,
-			ExpiresAt:    now.Add(time.Duration(durMs) * time.Millisecond),
-			LastTickAt:   now,
-			TickInterval: time.Second,
-		})
+	if (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) && !skillDef.IsPureBuff() {
+		player.CurrentMap.SpawnMagicField(player, skillDef, fldX, fldY, empDmg, empKeep, castIndex)
 	}
 }
 

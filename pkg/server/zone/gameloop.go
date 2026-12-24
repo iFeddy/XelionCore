@@ -465,14 +465,24 @@ func (gl *MapGameLoop) tickMagicFields(now time.Time) {
 	}
 	active := gl.zMap.magicFields[:0]
 	var ready []*ActiveMagicField
+	var expired []*ActiveMagicField
 	for _, mf := range gl.zMap.magicFields {
 		if mf == nil || mf.Caster == nil || mf.SkillDef == nil || now.After(mf.ExpiresAt) {
+			if mf != nil && mf.Handle != 0 {
+				expired = append(expired, mf)
+			}
 			continue
 		}
 		if mf.Caster.CurrentMap != gl.zMap || mf.Caster.State == 3 {
+			if mf.Handle != 0 {
+				expired = append(expired, mf)
+			}
 			continue
 		}
 		active = append(active, mf)
+		if !mf.FirstTickAt.IsZero() && now.Before(mf.FirstTickAt) {
+			continue
+		}
 		interval := mf.TickInterval
 		if interval <= 0 {
 			interval = time.Second
@@ -485,28 +495,14 @@ func (gl *MapGameLoop) tickMagicFields(now time.Time) {
 	gl.zMap.magicFields = active
 	gl.zMap.mu.Unlock()
 
+	for _, mf := range expired {
+		gl.zMap.emitMagicFieldExpire(mf)
+	}
 	if gl.zMap.handler == nil {
 		return
 	}
 	for _, mf := range ready {
-		mobs := selectAoEMonsters(gl.zMap, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
-		if len(mobs) == 0 {
-			continue
-		}
-		var hitTargets []skillDamageTarget
-		var deadHandles []uint16
-		for _, mob := range mobs {
-			res, isDead := gl.zMap.handler.resolveSkillBlastOnEntity(mf.Caster, mob, mf.SkillDef, mf.EmpDmg, mf.EmpKeep)
-			hitTargets = append(hitTargets, res)
-			if isDead {
-				deadHandles = append(deadHandles, mob.Handle)
-			}
-		}
-		emitSkillBashHitDamage(gl.zMap, mf.CastIndex, mf.Caster.MapObjectID, hitTargets)
-		emitSkillBashHitBlast(gl.zMap, mf.CastIndex, mf.Caster.MapObjectID, mf.SkillDef.ID)
-		for _, dh := range deadHandles {
-			emitReallyKill(gl.zMap, dh, mf.Caster.MapObjectID)
-		}
+		gl.zMap.executeMagicFieldTick(mf)
 	}
 }
 

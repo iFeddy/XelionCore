@@ -32,11 +32,14 @@ type ROEArg struct {
 	AngleDeg      int   // Si < 0 se calcula automáticamente desde posiciones y encaramiento del defensor
 	AttAttr       int   // Atributo elemental ofensivo (0x0050605C)
 	DefAttr       int   // Atributo elemental defensivo (0x0050606D)
-	ForceHit      bool  // Garantiza impacto (ej. GM staticdamage / forcecritical)
-	ForceCrit     bool  // Fuerza golpe crítico (ej. GM &critical true)
-	DisableCrit   bool  // Deshabilita golpe crítico
-	StaticDamage  int   // Override GM &staticdamage (> 0 omite el cálculo de daño)
-	RandFn        func(n int) int
+	ForceHit       bool  // Garantiza impacto (ej. GM staticdamage / forcecritical)
+	ForceCrit      bool  // Fuerza golpe crítico (ej. GM &critical true)
+	DisableCrit    bool  // Deshabilita golpe crítico
+	StaticDamage   int   // Override GM &staticdamage (> 0 omite el cálculo de daño)
+	OverrideMinAtk int   // Override opcional de ataque mínimo (ej. MobWeapon.shn + MobSkillDef)
+	OverrideMaxAtk int   // Override opcional de ataque máximo
+	OverrideHit    int   // Override opcional de TH/MH (ej. MobWeapon.shn)
+	RandFn         func(n int) int
 }
 
 // ROEResult encapsula el resultado completo de una evaluación de RulesOfEngagement.
@@ -481,16 +484,24 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 	useMagicHit := (kind == ROENormalMA) || (kind == ROEMagicalSkill && hitType == SHT_FROM_MA_NORMAL_HITRATE)
 
 	if useMagicHit {
-		switch a := arg.Attacker.(type) {
-		case *ZonePlayer:
-			atkHit = float64(a.EffectiveMH())
-			if atkHit <= 0 {
-				atkHit = float64(a.EffectiveTH())
+		if arg.OverrideHit > 0 {
+			atkHit = float64(arg.OverrideHit)
+		} else {
+			switch a := arg.Attacker.(type) {
+			case *ZonePlayer:
+				atkHit = float64(a.EffectiveMH())
+				if atkHit <= 0 {
+					atkHit = float64(a.EffectiveTH())
+				}
+			case *ZoneMonster:
+				atkHit = float64(a.EffectiveTH(a.MH))
+			case *ZonePet:
+				a.mu.RLock()
+				atkHit = float64(a.HitRate)
+				a.mu.RUnlock()
+			default:
+				atkHit = 10
 			}
-		case *ZoneMonster:
-			atkHit = float64(a.EffectiveTH(a.MH))
-		default:
-			atkHit = 10
 		}
 		switch d := arg.Defender.(type) {
 		case *ZonePlayer:
@@ -501,17 +512,29 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 			defFreeEva = d.FreeBonus.EvasionRate
 		case *ZoneMonster:
 			defEva = float64(d.EffectiveTB())
+		case *ZonePet:
+			d.mu.RLock()
+			defEva = float64(d.Evasion)
+			d.mu.RUnlock()
 		default:
 			defEva = 1
 		}
 	} else {
-		switch a := arg.Attacker.(type) {
-		case *ZonePlayer:
-			atkHit = float64(a.EffectiveTH())
-		case *ZoneMonster:
-			atkHit = float64(a.EffectiveTH(a.TH))
-		default:
-			atkHit = 10
+		if arg.OverrideHit > 0 {
+			atkHit = float64(arg.OverrideHit)
+		} else {
+			switch a := arg.Attacker.(type) {
+			case *ZonePlayer:
+				atkHit = float64(a.EffectiveTH())
+			case *ZoneMonster:
+				atkHit = float64(a.EffectiveTH(a.TH))
+			case *ZonePet:
+				a.mu.RLock()
+				atkHit = float64(a.HitRate)
+				a.mu.RUnlock()
+			default:
+				atkHit = 10
+			}
 		}
 		switch d := arg.Defender.(type) {
 		case *ZonePlayer:
@@ -519,6 +542,10 @@ func ROECalcHitRate(kind ROERuleKind, arg ROEArg, ds *DataStore) (hitRate int, b
 			defFreeEva = d.FreeBonus.EvasionRate
 		case *ZoneMonster:
 			defEva = float64(d.EffectiveTB())
+		case *ZonePet:
+			d.mu.RLock()
+			defEva = float64(d.Evasion)
+			d.mu.RUnlock()
 		default:
 			defEva = 1
 		}
@@ -575,6 +602,10 @@ func ROECalcCritRate(kind ROERuleKind, arg ROEArg, ds *DataStore) int {
 		}
 	case *ZoneMonster:
 		baseCri = 50 // Base crítica de mob si no tiene override
+	case *ZonePet:
+		a.mu.RLock()
+		baseCri = int(math.Round(a.CritRate * 10.0)) // Escala porcentaje -> permille oficial (0..1000)
+		a.mu.RUnlock()
 	}
 
 	rate := ROEFreeStatCriRate(baseCri+passiveMACri-defCriResist+arg.CritBonus, freeCri)
@@ -590,56 +621,66 @@ func roeCalcAttackPower(kind ROERuleKind, arg ROEArg, ds *DataStore) float64 {
 	var minBase, maxBase float64
 	isMag := kind == ROENormalMA || kind == ROEMagicalSkill
 
-	switch a := arg.Attacker.(type) {
-	case *ZonePlayer:
-		if isMag {
-			minBase = float64(a.ROERawMinMA())
-			maxBase = float64(a.ROERawMaxMA())
-		} else {
-			minBase = float64(a.ROERawMinWC())
-			maxBase = float64(a.ROERawMaxWC())
-		}
-		if a.PassiveStats.Computed {
-			// ChangeByConditionParam (HpDownDamegeUp / DownDamegeHp, 0x0050672F / 0x0050699F)
-			curHP := a.MaxHP
-			if a.Char != nil {
-				curHP = a.Char.CurHP
-			}
-			maxHP := int(a.EffectiveMaxHP())
+	if arg.OverrideMinAtk > 0 || arg.OverrideMaxAtk > 0 {
+		minBase = float64(arg.OverrideMinAtk)
+		maxBase = float64(arg.OverrideMaxAtk)
+	} else {
+		switch a := arg.Attacker.(type) {
+		case *ZonePlayer:
 			if isMag {
-				minBase += float64(a.PassiveStats.CondMinMABonus(curHP, maxHP))
-				maxBase += float64(a.PassiveStats.CondMaxMABonus(curHP, maxHP))
+				minBase = float64(a.ROERawMinMA())
+				maxBase = float64(a.ROERawMaxMA())
 			} else {
-				minBase += float64(a.PassiveStats.CondMinWCBonus(curHP, maxHP))
-				maxBase += float64(a.PassiveStats.CondMaxWCBonus(curHP, maxHP))
+				minBase = float64(a.ROERawMinWC())
+				maxBase = float64(a.ROERawMaxWC())
 			}
-		} else if ds != nil && ds.SkillCatalog != nil {
-			pb := ds.SkillCatalog.ComputePassiveBonuses(a)
-			if pb.WeaponFlatPlus > 0 {
-				minBase += float64(pb.WeaponFlatPlus)
-				maxBase += float64(pb.WeaponFlatPlus)
+			if a.PassiveStats.Computed {
+				// ChangeByConditionParam (HpDownDamegeUp / DownDamegeHp, 0x0050672F / 0x0050699F)
+				curHP := a.MaxHP
+				if a.Char != nil {
+					curHP = a.Char.CurHP
+				}
+				maxHP := int(a.EffectiveMaxHP())
+				if isMag {
+					minBase += float64(a.PassiveStats.CondMinMABonus(curHP, maxHP))
+					maxBase += float64(a.PassiveStats.CondMaxMABonus(curHP, maxHP))
+				} else {
+					minBase += float64(a.PassiveStats.CondMinWCBonus(curHP, maxHP))
+					maxBase += float64(a.PassiveStats.CondMaxWCBonus(curHP, maxHP))
+				}
+			} else if ds != nil && ds.SkillCatalog != nil {
+				pb := ds.SkillCatalog.ComputePassiveBonuses(a)
+				if pb.WeaponFlatPlus > 0 {
+					minBase += float64(pb.WeaponFlatPlus)
+					maxBase += float64(pb.WeaponFlatPlus)
+				}
+				rateBoost := pb.WeaponRatePermille
+				if isMag {
+					rateBoost += pb.MARateUp
+				} else {
+					rateBoost += pb.WCRateUp
+				}
+				if rateBoost > 0 {
+					minBase += (minBase * float64(rateBoost)) / 1000.0
+					maxBase += (maxBase * float64(rateBoost)) / 1000.0
+				}
 			}
-			rateBoost := pb.WeaponRatePermille
+		case *ZoneMonster:
 			if isMag {
-				rateBoost += pb.MARateUp
+				lo, hi := a.EffectiveMA(a.MinMA, a.MaxMA)
+				minBase, maxBase = float64(lo), float64(hi)
 			} else {
-				rateBoost += pb.WCRateUp
+				lo, hi := a.EffectiveWC(a.MinWC, a.MaxWC)
+				minBase, maxBase = float64(lo), float64(hi)
 			}
-			if rateBoost > 0 {
-				minBase += (minBase * float64(rateBoost)) / 1000.0
-				maxBase += (maxBase * float64(rateBoost)) / 1000.0
-			}
+		case *ZonePet:
+			a.mu.RLock()
+			minBase = float64(a.MinDmg)
+			maxBase = float64(a.MaxDmg)
+			a.mu.RUnlock()
+		default:
+			minBase, maxBase = 1, 1
 		}
-	case *ZoneMonster:
-		if isMag {
-			lo, hi := a.EffectiveMA(a.MinMA, a.MaxMA)
-			minBase, maxBase = float64(lo), float64(hi)
-		} else {
-			lo, hi := a.EffectiveWC(a.MinWC, a.MaxWC)
-			minBase, maxBase = float64(lo), float64(hi)
-		}
-	default:
-		minBase, maxBase = 1, 1
 	}
 
 	if arg.Skill != nil && (kind == ROEPhysicalSkill || kind == ROEMagicalSkill) {
@@ -705,6 +746,14 @@ func roeCalcDefendPower(kind ROERuleKind, arg ROEArg) float64 {
 		} else {
 			def = float64(d.EffectiveAC())
 		}
+	case *ZonePet:
+		d.mu.RLock()
+		if isMag {
+			def = float64(d.MDef)
+		} else {
+			def = float64(d.Def)
+		}
+		d.mu.RUnlock()
 	default:
 		def = 1.0
 	}
@@ -932,8 +981,10 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 		cat = ds.SkillCatalog
 	}
 	_, attIsPly := arg.Attacker.(*ZonePlayer)
+	_, attIsPet := arg.Attacker.(*ZonePet)
 	_, defIsPly := arg.Defender.(*ZonePlayer)
-	res.LvGapRate = ROELevelGapRate(cat, attIsPly, defIsPly, attLv, defLv)
+	_, defIsPet := arg.Defender.(*ZonePet)
+	res.LvGapRate = ROELevelGapRate(cat, attIsPly || attIsPet, defIsPly || defIsPet, attLv, defLv)
 	dmgInt = (dmgInt * res.LvGapRate) / 1000
 
 	// Paso 10: Piso mínimo 1 (0x005061C9..0x005061D4)
