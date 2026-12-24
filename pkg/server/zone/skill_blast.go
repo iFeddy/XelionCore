@@ -332,22 +332,16 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}
 	}
 
-	// 2. Daño físico, mágico o HealAttack (SS_UNDEADTODMG) vía motor oficial RulesOfEngagement (roe_engine.go)
+	// 2. Daño físico, mágico, elemental, Volley, PyRate, Teva MaxHP% o HealAttack (SS_UNDEADTODMG)
+	// vía motor oficial RulesOfEngagement (roe_engine.go) con soporte completo de SkillEffectType (0..16).
 	forceCrit := caster != nil && caster.Char != nil && getGMForceCritical(caster.Char.ID)
 	staticDmg := 0
 	if caster != nil && caster.Char != nil {
 		staticDmg = getGMStaticDamage(caster.Char.ID)
 	}
 
-	ruleKind := ROEPhysicalSkill
-	if skill != nil && skill.HasSpecial(SS_UNDEADTODMG) {
-		if mob, isMob := target.(*ZoneMonster); isMob && mob.RaceType == 0x10 {
-			ruleKind = ROEHealAttack
-		}
-	}
-	if ruleKind != ROEHealAttack && skill != nil && skill.IsMagical() {
-		ruleKind = ROEMagicalSkill
-	}
+	effRes := ResolveSkillEffectType(skill, target)
+	ruleKind := effRes.RuleKind
 
 	var ds *DataStore
 	if h != nil {
@@ -368,18 +362,48 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		BreakPlayerHide(caster.CurrentMap, caster)
 	}
 
-	res := ROEEvaluate(ruleKind, ROEArg{
-		Attacker:      caster,
-		Defender:      target,
-		Skill:         skill,
-		EmpDmg:        empDmg,
-		SkillRate:     1000,
-		DmgMultiplier: dmgMult,
-		AngleDeg:      -1,
-		ForceHit:      staticDmg > 0 || forceCrit,
-		ForceCrit:     forceCrit,
-		StaticDamage:  staticDmg,
-	}, ds)
+	// SE_EXT_TEVA_MAXHP_DAMAGE (16) / SS_EXT_TEVA_MAXHP_RATE (81): daño porcentual sobre MaxHP del objetivo
+	var res ROEResult
+	if effRes.IsMaxHPDamage && staticDmg == 0 {
+		ratePermille := 0
+		if skill != nil {
+			ratePermille = skill.SpecialVal(SS_EXT_TEVA_MAXHP_RATE)
+		}
+		if ratePermille <= 0 {
+			ratePermille = 100
+		}
+		var targetMaxHP int
+		switch te := target.(type) {
+		case *ZoneMonster:
+			targetMaxHP = te.MaxHP
+		case *ZonePlayer:
+			targetMaxHP = te.MaxHP
+		}
+		pctDmg := (targetMaxHP * ratePermille) / 1000
+		if pctDmg < 1 {
+			pctDmg = 1
+		}
+		res = ROEResult{Hit: true, Damage: pctDmg, HitRatePermille: 1000, AngleRate: 1000, LvGapRate: 1000}
+	} else {
+		skillRate := 1000
+		if effRes.IsPyRateDamage && skill != nil && skill.MinWCRate > 0 {
+			// SE_PYRATEDAMAGE (15): escalado físico porcentual adicional
+			skillRate = 1000 + skill.MinWCRate
+		}
+		res = ROEEvaluate(ruleKind, ROEArg{
+			Attacker:      caster,
+			Defender:      target,
+			Skill:         skill,
+			EmpDmg:        empDmg,
+			SkillRate:     skillRate,
+			DmgMultiplier: dmgMult,
+			AttAttr:       effRes.ElementAttr,
+			AngleDeg:      -1,
+			ForceHit:      staticDmg > 0 || forceCrit,
+			ForceCrit:     forceCrit,
+			StaticDamage:  staticDmg,
+		}, ds)
+	}
 
 	// Fallo / bloqueo -> flag 0x0004 (ismissed) en PROTO_NC_BAT_SKILLBASH_HIT_DAMAGE_CMD
 	if res.IsMissed || res.IsBlocked {
@@ -453,10 +477,12 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)
 		if dmg > 0 {
 			ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
+			h.ApplyDmgCoolTimeDown(caster, time.Now())
 		}
 		if !isDead {
 			applyOfficialSkillAggro(caster.CurrentMap, caster, te, skill, dmg, dmg)
 			appliedAb = h.applySkillAbStatesToMonsterWithCaster(caster.CurrentMap, caster, te, skill, empKeep)
+			h.ApplyDebuffTimeAddSpecials(te, skill, time.Now())
 			h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
 			if skill != nil && skill.Area > 0 {
 				h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
@@ -499,9 +525,14 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			}
 			if dmg > 0 {
 				ApplyReflectionDamage(caster.CurrentMap, te, caster, dmg)
+				h.ApplyDmgCoolTimeDown(caster, time.Now())
+				if counterDmg, ok := ConsumeCrossCounter(te, dmg, time.Now()); ok && counterDmg > 0 && caster.Char != nil {
+					ApplyPlayerDamageWithMinHP(caster, counterDmg)
+				}
 			}
 			if !isDead {
 				appliedAb = h.applySkillAbStatesToPlayerWithCaster(caster, te, skill, empKeep)
+				h.ApplyDebuffTimeAddSpecials(te, skill, time.Now())
 				h.TriggerPassiveSetAbstate(caster, PS_CBOWATKRATEKNOCKBACK, te, true, nil)
 				if skill != nil && skill.Area > 0 {
 					h.TriggerPassiveSetAbstate(caster, PS_AREAENEMYSPDOWN, te, true, nil)
@@ -758,6 +789,7 @@ func (h *Handler) applySkillAbStatesToPlayerWithCaster(caster, target *ZonePlaye
 			continue
 		}
 		isBuff := def == nil || def.DispelIndex != DA_DEBUFF
+		baseDur = ResolveSkillAbKeepTimeOverride(skill, baseDur)
 		dur := ComputeOfficialAbStateDuration(baseDur, def, extraMs, keepTimeUpRate, isBuff)
 
 		// Si el estado es un portador de aura (Party/GldAca/WedCpl con PartyState1..5),
@@ -825,6 +857,7 @@ func (h *Handler) applySkillAbStatesToMonsterWithCaster(zMap *ZoneMap, caster *Z
 			}
 		}
 
+		baseDur = ResolveSkillAbKeepTimeOverride(skill, baseDur)
 		dur := ComputeOfficialAbStateDuration(baseDur, abDef, extraMs, 0, false)
 		st := &ActiveAbState{
 			ID:          abID,

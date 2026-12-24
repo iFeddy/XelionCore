@@ -366,6 +366,7 @@ type ZoneMap struct {
 	gates              []*ZoneNPC
 	droppedItems       map[uint16]*ZoneDroppedItem
 	magicFields        []*ActiveMagicField
+	skillSummons       []*ActiveSkillSummon
 	tents              map[uint16]uint16 // MapObjectID -> tentID
 	grid               *SpatialGrid
 	blockInfo          *blockinfo.MapBlockInformation

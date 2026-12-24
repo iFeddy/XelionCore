@@ -877,30 +877,32 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 
 	// Paso 7: DamageByAngle.json × arg.DmgMultiplier / 1000.0 (0x00506100..0x00506187)
 	angleRate := 1000
-	if ds != nil && ds.CombatStore != nil {
-		angleDeg := arg.AngleDeg
-		if angleDeg < 0 && arg.Attacker != nil && arg.Defender != nil {
-			ax, ay := arg.Attacker.GetPosition()
-			dx, dy := arg.Defender.GetPosition()
-			var defFacing int16
-			switch d := arg.Defender.(type) {
-			case *ZoneMonster:
-				defFacing = d.GetDirect()
-			case *ZonePlayer:
-				defFacing = int16(d.Rotation) * 2
-			}
-			angleDeg = CalculateAngleDeg(float64(ax), float64(ay), float64(dx), float64(dy), defFacing)
+	computedAngleDeg := arg.AngleDeg
+	if computedAngleDeg < 0 && arg.Attacker != nil && arg.Defender != nil {
+		ax, ay := arg.Attacker.GetPosition()
+		dx, dy := arg.Defender.GetPosition()
+		var defFacing int16
+		switch d := arg.Defender.(type) {
+		case *ZoneMonster:
+			defFacing = d.GetDirect()
+		case *ZonePlayer:
+			defFacing = int16(d.Rotation) * 2
 		}
-		if angleDeg >= 0 {
-			_, defIsMob := arg.Defender.(*ZoneMonster)
-			angleRate = ds.CombatStore.GetAngleDamageRate(defIsMob, angleDeg)
-		}
+		computedAngleDeg = CalculateAngleDeg(float64(ax), float64(ay), float64(dx), float64(dy), defFacing)
+	}
+	if ds != nil && ds.CombatStore != nil && computedAngleDeg >= 0 {
+		_, defIsMob := arg.Defender.(*ZoneMonster)
+		angleRate = ds.CombatStore.GetAngleDamageRate(defIsMob, computedAngleDeg)
 	}
 	res.AngleRate = angleRate
 
 	dmgMult := arg.DmgMultiplier
 	if dmgMult <= 0 {
 		dmgMult = 1000
+	}
+	// Extensiones 9.7.7: SS_EXT_UTMOST_ARROW (74) y SS_EXT_BACKSTAB (77, espalda >= 135°)
+	if arg.Skill != nil {
+		dmgMult = ApplySkillBackStabAndUtmostMultiplier(arg.Skill, arg.Attacker, arg.Defender, dmgMult, computedAngleDeg)
 	}
 	if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil && attP.AbDamageRate != 0 {
 		dmgMult += attP.AbDamageRate
@@ -910,6 +912,11 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 	}
 
 	dmgInt := int(((dmgFloat * float64(angleRate)) / 1000.0) * float64(dmgMult) / 1000.0)
+
+	// SS_TARGETHPDOWNDMGUPRATE (57) (re/XelZone.exe @ 0x00581B09..0x00581B96)
+	if arg.Skill != nil && arg.Skill.HasSpecial(SS_TARGETHPDOWNDMGUPRATE) {
+		dmgInt = ApplyTargetHPDownDmgUpRate(arg.Skill, arg.Defender, dmgInt)
+	}
 
 	// Paso 8: defender.so_ply_DecreaseDmgPassiveSkill (0x005651E0)
 	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
@@ -954,5 +961,66 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 	dmgInt = ApplyLastDmgRatioByDef(arg.Defender, dmgInt, time.Now())
 
 	res.Damage = dmgInt
+	return res
+}
+
+// SkillEffectResolution clasifica los 17 valores de SkillEffectType (0..16) para el motor ROE y skill_blast.
+type SkillEffectResolution struct {
+	RuleKind       ROERuleKind
+	ElementAttr    int  // Atributo elemental ofensivo para SE_FIREDAMAGE/SE_COLDDAMAGE/SE_LIGHTNINGDAMAGE
+	IsPyRateDamage bool // SE_PYRATEDAMAGE (15): daño físico escalado/porcentual
+	IsMaxHPDamage  bool // SE_EXT_TEVA_MAXHP_DAMAGE (16) / SS_EXT_TEVA_MAXHP_RATE (81)
+	IsVolley       bool // SE_VOLLEY (12): proyectil/descarga múltiple física
+}
+
+// ResolveSkillEffectType clasifica el SkillEffectType oficial (0..16) de ActiveSkill.shn
+// en la subclase de RulesOfEngagement y atributos elementales correspondientes.
+func ResolveSkillEffectType(skill *SkillDef, target GridEntity) SkillEffectResolution {
+	res := SkillEffectResolution{RuleKind: ROEPhysicalSkill}
+	if skill == nil {
+		return res
+	}
+	if skill.HasSpecial(SS_UNDEADTODMG) {
+		if mob, isMob := target.(*ZoneMonster); isMob && mob.RaceType == 0x10 {
+			res.RuleKind = ROEHealAttack
+			return res
+		}
+	}
+	if skill.EffectType == SE_EXT_TEVA_MAXHP_DAMAGE || skill.HasSpecial(SS_EXT_TEVA_MAXHP_RATE) {
+		res.RuleKind = ROEMagicalSkill
+		res.IsMaxHPDamage = true
+		return res
+	}
+	switch skill.EffectType {
+	case SE_PHYSICDAMAGE:
+		res.RuleKind = ROEPhysicalSkill
+	case SE_MAGICDAMAGE:
+		res.RuleKind = ROEMagicalSkill
+	case SE_FIREDAMAGE:
+		res.RuleKind = ROEMagicalSkill
+		res.ElementAttr = 64 // Bono elemental fuego (escala /1024 en ROEApplyAttrFactor)
+	case SE_COLDDAMAGE:
+		res.RuleKind = ROEMagicalSkill
+		res.ElementAttr = 64 // Bono elemental hielo
+	case SE_LIGHTNINGDAMAGE:
+		res.RuleKind = ROEMagicalSkill
+		res.ElementAttr = 64 // Bono elemental rayo
+	case SE_VOLLEY:
+		res.RuleKind = ROEPhysicalSkill
+		res.IsVolley = true
+	case SE_PYRATEDAMAGE:
+		res.RuleKind = ROEPhysicalSkill
+		res.IsPyRateDamage = true
+	case SE_HEALING, SE_TELEPORT, SE_REVIVAL, SE_CURE, SE_DISPEL, SE_WHOLEHEAL, SE_DEFAULT, SE_SUMMON, SE_METAMORPHOSIS:
+		if skill.IsMagical() {
+			res.RuleKind = ROEMagicalSkill
+		} else {
+			res.RuleKind = ROEPhysicalSkill
+		}
+	default:
+		if skill.IsMagical() {
+			res.RuleKind = ROEMagicalSkill
+		}
+	}
 	return res
 }

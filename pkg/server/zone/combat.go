@@ -1253,7 +1253,7 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 			IsField:   false,
 			TargetObj: targetObj,
 			ExecuteAt: now.Add(time.Duration(castMs) * time.Millisecond),
-			IsMoving:  skillDef.IsMovingSkill,
+			IsMoving:  skillDef.IsMovingSkill || skillDef.HasSpecial(SS_FLYDURINGCAST),
 			HPCost:    hpCost,
 			SPCost:    spCost,
 			LPCost:    lpCost,
@@ -1376,35 +1376,90 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 		return
 	}
 
-	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
-	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, false, targetObj, 0, 0, empDmg, empKeep, soulDmgRate, now) {
+	// SS_SUMMON (32) / SE_SUMMON (13): invocar trampa/totem/mob desde SkillMechanics.json
+	if skillDef != nil && IsSkillSummon(skillDef) {
+		h.SpawnSkillSummon(player, targetEntity, 0, 0, skillDef, now)
+		h.ApplySkillSpecialPostCastHooks(player, targetEntity, skillDef, empKeep, now)
 		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
 		sendSkillCoolTime(player.Client, skillID, skillCD)
 		return
 	}
 
-	// Resolver impacto usando motor oficial smo_SkillBlast (daño físico/mágico, heal, AreaSkill/AreaBMP, AoE, AbStates)
+	// SS_METAMORPHOSIS (33) / SE_METAMORPHOSIS (14): transformación completa (0x10AF)
+	if skillDef != nil && IsSkillMetamorphosis(skillDef) {
+		polyTarget := player
+		if tp, ok := targetEntity.(*ZonePlayer); ok && tp != nil {
+			polyTarget = tp
+		}
+		h.ApplySkillMetamorphosis(player, polyTarget, skillDef, empKeep)
+		h.ApplySkillSpecialPostCastHooks(player, targetEntity, skillDef, empKeep, now)
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
+	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, false, targetObj, 0, 0, empDmg, empKeep, soulDmgRate, now) {
+		h.ApplySkillSpecialPostCastHooks(player, targetEntity, skillDef, empKeep, now)
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// Resolver impacto usando motor oficial smo_SkillBlast (ChainLightning, RandomTarget, AreaSkill/AreaBMP, AoE, DmgShare, NotTarget)
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
 	var hitTargets []skillDamageTarget
 	var deadEntities []GridEntity
 
-	if areaMobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0); usedArea && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
-		for _, m := range areaMobs {
-			res, dead := h.resolveSkillBlastOnEntityWithMult(player, m, skillDef, empDmg, empKeep, soulDmgRate)
+	if HasChainLightningSpecial(skillDef) {
+		hitTargets, deadEntities = h.ExecuteChainLightningSkill(player, targetEntity, skillDef, castIndex, empDmg, empKeep, soulDmgRate, nil)
+	} else if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGET) && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+		centerX, centerY := tx, ty
+		if IsSkillCenteredOnCaster(skillDef) {
+			centerX, centerY = px, py
+		}
+		randTargets := ExcludePrimaryTarget(SelectRandomTargetsInArea(player.CurrentMap, player, centerX, centerY, skillDef, nil), targetObj, skillDef)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(randTargets))
+		for _, ent := range randTargets {
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, mult)
 			hitTargets = append(hitTargets, res)
 			if dead {
-				deadEntities = append(deadEntities, m)
+				deadEntities = append(deadEntities, ent)
+			}
+		}
+	} else if areaMobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0); usedArea && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
+		ents := make([]GridEntity, 0, len(areaMobs))
+		for _, m := range areaMobs {
+			ents = append(ents, m)
+		}
+		ents = ExcludePrimaryTarget(ents, targetObj, skillDef)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(ents))
+		for _, ent := range ents {
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, mult)
+			hitTargets = append(hitTargets, res)
+			if dead {
+				deadEntities = append(deadEntities, ent)
 			}
 		}
 	} else if skillDef != nil && skillDef.Area > 0 && skillDef.TargetNumber > 1 && skillDef.HealAmount() == 0 && !skillDef.IsPureBuff() {
 		// Skill objetivo con AoE alrededor del target (sbe_BlastObject 0x00583BC0)
-		mobs := selectAoEMonsters(player.CurrentMap, px, py, tx, ty, skillDef)
+		centerX, centerY := tx, ty
+		if IsSkillCenteredOnCaster(skillDef) {
+			centerX, centerY = px, py
+		}
+		mobs := selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
+		ents := make([]GridEntity, 0, len(mobs))
 		for _, m := range mobs {
-			res, dead := h.resolveSkillBlastOnEntityWithMult(player, m, skillDef, empDmg, empKeep, soulDmgRate)
+			ents = append(ents, m)
+		}
+		ents = ExcludePrimaryTarget(ents, targetObj, skillDef)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(ents))
+		for _, ent := range ents {
+			res, dead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, mult)
 			hitTargets = append(hitTargets, res)
 			if dead {
-				deadEntities = append(deadEntities, m)
+				deadEntities = append(deadEntities, ent)
 			}
 		}
 	} else {
@@ -1414,6 +1469,8 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 			deadEntities = append(deadEntities, targetEntity)
 		}
 	}
+
+	h.ApplySkillSpecialPostCastHooks(player, targetEntity, skillDef, empKeep, now)
 
 	if skillDef == nil || !skillDef.IsPureBuff() {
 		emitSkillBashHitDamage(player.CurrentMap, castIndex, player.MapObjectID, hitTargets)
@@ -1633,7 +1690,7 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 			FldX:      fldX,
 			FldY:      fldY,
 			ExecuteAt: now.Add(time.Duration(castMs) * time.Millisecond),
-			IsMoving:  skillDef.IsMovingSkill,
+			IsMoving:  skillDef.IsMovingSkill || skillDef.HasSpecial(SS_FLYDURINGCAST),
 			HPCost:    hpCost,
 			SPCost:    spCost,
 			LPCost:    lpCost,
@@ -1730,33 +1787,73 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 	someoneFld.WriteUint16(castIndex)
 	player.CurrentMap.broadcastSkillAOI(someoneFld, player.MapObjectID, player.MapObjectID)
 
-	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
-	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, true, 0, fldX, fldY, empDmg, empKeep, soulDmgRate, now) {
+	// SS_SUMMON (32) / SE_SUMMON (13): invocar trampa/totem/mob desde SkillMechanics.json en FLD
+	if skillDef != nil && IsSkillSummon(skillDef) {
+		h.SpawnSkillSummon(player, nil, fldX, fldY, skillDef, now)
+		h.ApplySkillSpecialPostCastHooks(player, nil, skillDef, empKeep, now)
 		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
 		sendSkillCoolTime(player.Client, skillID, skillCD)
 		return
 	}
 
-	// Selección oficial AoE: AreaSkill.shn + AreaBMP/ si existe, sino sbe_BlastLocate (Area/2, cono, qsort, TargetNumber)
+	// SS_METAMORPHOSIS (33) / SE_METAMORPHOSIS (14): transformación completa (0x10AF)
+	if skillDef != nil && IsSkillMetamorphosis(skillDef) {
+		h.ApplySkillMetamorphosis(player, player, skillDef, empKeep)
+		h.ApplySkillSpecialPostCastHooks(player, nil, skillDef, empKeep, now)
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// MultiHitType.shn (213 skills con HitID != 0): encola impactos escalonados en tick100ms
+	if skillDef != nil && skillDef.HitID != 0 && h.EnqueueMultiHits(player, skillDef, castIndex, true, 0, fldX, fldY, empDmg, empKeep, soulDmgRate, now) {
+		h.ApplySkillSpecialPostCastHooks(player, nil, skillDef, empKeep, now)
+		emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
+		sendSkillCoolTime(player.Client, skillID, skillCD)
+		return
+	}
+
+	// Selección oficial AoE: SS_RANDOMTARGETSPOT, SS_RANDOMTARGET, AreaSkill.shn + AreaBMP/ o sbe_BlastLocate
 	px, py := player.GetPosition()
+	centerX, centerY := int(fldX), int(fldY)
+	if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGETSPOT) {
+		r := skillDef.SpecialVal(SS_RANDOMTARGETSPOT)
+		if r <= 0 {
+			r = skillDef.Area / 2
+		}
+		centerX, centerY = SelectRandomTargetSpot(centerX, centerY, r, nil)
+	}
 	var hitTargets []skillDamageTarget
 	var deadHandles []uint16
 	if skillDef != nil && skillDef.IsPureBuff() {
 		res, _ := h.resolveSkillBlastOnEntityWithMult(player, player, skillDef, empDmg, empKeep, soulDmgRate)
 		hitTargets = append(hitTargets, res)
-	} else {
-		mobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, int(fldX), int(fldY), player.Rotation, skillDef, 0)
-		if !usedArea {
-			mobs = selectAoEMonsters(player.CurrentMap, px, py, int(fldX), int(fldY), skillDef)
+	} else if skillDef != nil && skillDef.HasSpecial(SS_RANDOMTARGET) {
+		randTargets := SelectRandomTargetsInArea(player.CurrentMap, player, centerX, centerY, skillDef, nil)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(randTargets))
+		for _, ent := range randTargets {
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, ent, skillDef, empDmg, empKeep, mult)
+			hitTargets = append(hitTargets, res)
+			if isDead {
+				deadHandles = append(deadHandles, ent.GetHandle())
+			}
 		}
+	} else {
+		mobs, usedArea := SelectAreaSkillMonsters(player.CurrentMap, h.dataStore, px, py, centerX, centerY, player.Rotation, skillDef, 0)
+		if !usedArea {
+			mobs = selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
+		}
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(mobs))
 		for _, mob := range mobs {
-			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, empDmg, empKeep, soulDmgRate)
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, empDmg, empKeep, mult)
 			hitTargets = append(hitTargets, res)
 			if isDead {
 				deadHandles = append(deadHandles, mob.Handle)
 			}
 		}
 	}
+
+	h.ApplySkillSpecialPostCastHooks(player, nil, skillDef, empKeep, now)
 
 	if skillDef == nil || !skillDef.IsPureBuff() {
 		emitSkillBashHitDamage(player.CurrentMap, castIndex, player.MapObjectID, hitTargets)

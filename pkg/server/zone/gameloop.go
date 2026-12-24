@@ -104,6 +104,7 @@ func (gl *MapGameLoop) tick100ms() {
 
 	now := time.Now()
 	gl.zMap.TickMonsters100ms(now)
+	TickSkillSummons(gl.zMap, now)
 
 	for _, p := range players {
 		if IsEntityFeared(p) {

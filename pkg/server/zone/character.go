@@ -452,6 +452,9 @@ type ZonePlayer struct {
 	SkillCooldowns        map[uint16]time.Time
 	SkillGroupCooldowns   map[int]time.Time // Cooldowns compartidos por DlyGroupNum (ActiveSkill.shn)
 	MoverSkillCooldowns   map[uint16]time.Time
+	CrossCounterUntil     time.Time // SS_CROSSCOUNTER (34): postura activa de contraataque
+	CrossCounterRate      int
+	CrossCounterSkillID   uint16
 	PendingRevive         bool
 	PendingReviveRate     uint16
 	ActiveStates          map[uint16]*ActiveAbState
