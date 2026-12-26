@@ -938,24 +938,34 @@ func (h *Handler) sendShopOpenTable(player *ZonePlayer, npc *ZoneNPC) {
 	if (!ok || merchant == nil) && npc.RoleArg != "" && npc.RoleArg != merchantKey {
 		merchant, ok = h.dataStore.NPCItem.GetMerchant(npc.RoleArg)
 	}
-	if !ok || merchant == nil {
-		return
-	}
-
 	type shopEntry struct {
 		slot uint8
 		id   uint16
 	}
 	var entries []shopEntry
-	for _, it := range merchant.GetAllItems() {
-		info, found := h.itemStore.GetItemInfoByName(it.Item)
-		if !found || info == nil {
-			continue
+	if ok && merchant != nil {
+		for _, it := range merchant.GetAllItems() {
+			info, found := h.itemStore.GetItemInfoByName(it.Item)
+			if !found || info == nil {
+				continue
+			}
+			entries = append(entries, shopEntry{slot: it.Slot, id: info.ID})
+			if len(entries) >= 80 {
+				break
+			}
 		}
-		entries = append(entries, shopEntry{slot: it.Slot, id: info.ID})
-		if len(entries) >= 80 {
-			break
+	} else if player.CurrentMap != nil && npc.RoleArg != "" {
+		// Fallback oficial de NPCRole_Merchant::nrm_ShopMenuOpen (0x004C287E): ItemMerchantInfo.shn + ItemInfoServer.shn
+		cityItems := h.resolveMerchantCityItems(player.CurrentMap.MapID, npc.RoleArg)
+		for idx, info := range cityItems {
+			if idx >= 80 {
+				break
+			}
+			entries = append(entries, shopEntry{slot: uint8(idx), id: info.ID})
 		}
+	}
+	if len(entries) == 0 {
+		return
 	}
 
 	opCode := protocol.PROTO_NC_MENU_SHOPOPENTABLE_ITEM_CMD

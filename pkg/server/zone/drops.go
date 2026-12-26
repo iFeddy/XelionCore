@@ -1087,13 +1087,26 @@ func (h *Handler) rollAndSpawnDropEntry(
 
 	opts := h.RollItemRandomOptions(info.InxName)
 	dx, dy := offsetPos()
-	di := zMap.SpawnMonsterDrop(info.ID, uint32(qty), flags, dx, dy, mobHandle, ownerCharID, DefaultDropOwnershipDuration, allCanLoot, false, opts)
-	if di != nil && upgradeLv > 0 {
-		di.UpgradeLevel = upgradeLv
+	ownerDur := DefaultDropOwnershipDuration
+	if info.LootingMs > 0 {
+		ownerDur = time.Duration(info.LootingMs) * time.Millisecond
+	}
+	di := zMap.SpawnMonsterDrop(info.ID, uint32(qty), flags, dx, dy, mobHandle, ownerCharID, ownerDur, allCanLoot, false, opts)
+	if di != nil {
+		if upgradeLv > 0 {
+			di.UpgradeLevel = upgradeLv
+		}
+		if info.VanishMs > 0 {
+			di.DespawnAfter = time.Duration(info.VanishMs) * time.Millisecond
+		}
 	}
 
 	if h.gameLogDispatcher != nil {
 		h.gameLogDispatcher.EnqueueType6(1, ownerCharID, zMap.MapID, int(dx), int(dy), 0, int(info.ID), int64(qty))
+	}
+	if h.shouldLogItemDrop(info.ID) {
+		log.Printf("[Zone][ItemDropLog] Map=%s OwnerChar=%d ItemID=%d(%s) Qty=%d Upg=+%d Opts=%d Pos=(%d,%d)",
+			zMap.MapID, ownerCharID, info.ID, info.InxName, qty, upgradeLv, len(opts), dx, dy)
 	}
 }
 
@@ -1226,24 +1239,10 @@ func (h *Handler) RollItemRandomOptions(itemInx string) []item.ItemStatOption {
 	return nil
 }
 
+// resolveMoneyItemID devuelve el ItemID oficial de la moneda Cen en ItemInfo.shn.
+// Nota: ItemMoney.shn es la tabla de precios de ítems por monedas alternativas (IM_ItemIDX/IM_MoneyIDX/IM_MoneyLot),
+// no el catálogo de IDs de Cen en el suelo.
 func (h *Handler) resolveMoneyItemID() uint16 {
-	if h.dataStore != nil {
-		if f := h.dataStore.GetSHN("ItemMoney"); f != nil && len(f.Rows) > 0 {
-			for _, row := range f.Rows {
-				if id := row.GetUint16("ItemID"); id > 0 {
-					return id
-				}
-				if id := row.GetUint16("ID"); id > 0 {
-					return id
-				}
-				if inx := strings.TrimSpace(row.GetString("InxName")); inx != "" {
-					if info, ok := h.itemStore.GetItemInfoByName(inx); ok && info != nil {
-						return info.ID
-					}
-				}
-			}
-		}
-	}
 	if h.itemStore != nil {
 		for _, cand := range []string{"Money", "Money01", "Money00", "Gold"} {
 			if info, ok := h.itemStore.GetItemInfoByName(cand); ok && info != nil {
@@ -1251,7 +1250,32 @@ func (h *Handler) resolveMoneyItemID() uint16 {
 			}
 		}
 	}
-	return 20 // Money01 fallback ID estándar cuando ItemMoney.shn sólo define rangos gráficos
+	return 20
+}
+
+// persistPickedDropOptions persiste en tItemOptions todas las opciones de un ZoneDroppedItem recién recogido
+// sin colisionar RandomOption Type 0 (STR) con iotUpgradeGrade (0).
+func (h *Handler) persistPickedDropOptions(newItem *database.Item, dropped *ZoneDroppedItem) {
+	if h == nil || h.charRepo == nil || newItem == nil || dropped == nil {
+		return
+	}
+	if len(dropped.SavedOptions) > 0 {
+		for k, v := range dropped.SavedOptions {
+			_ = h.charRepo.SetItemOption(newItem.ItemKey, k, v)
+		}
+		return
+	}
+	h.initItemDefaultOptions(newItem)
+	if dropped.UpgradeLevel > 0 {
+		_ = h.charRepo.SetItemOption(newItem.ItemKey, iotUpgradeGrade, int64(dropped.UpgradeLevel))
+	}
+	for i, opt := range dropped.StatOptions {
+		if i >= 8 {
+			break
+		}
+		encoded := (int64(opt.Type) << 16) | int64(opt.Value)
+		_ = h.charRepo.SetItemOption(newItem.ItemKey, iotRandomOptSlotBase+int16(i), encoded)
+	}
 }
 
 // distributePickedCen reparte el Cen recogido en partes iguales entre los miembros cercanos de la party
@@ -1341,11 +1365,9 @@ func (h *Handler) autoPickDroppedItem(zMap *ZoneMap, player *ZonePlayer, di *Zon
 	if err := h.charRepo.CreateItem(newItem); err != nil {
 		return
 	}
-	for _, opt := range consumed.StatOptions {
-		_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
-	}
+	h.persistPickedDropOptions(newItem, consumed)
 	if player.Client != nil {
-		h.sendCellChangeWithOptions(player.Client, 9, freeSlot, newItem, consumed.StatOptions, consumed.UpgradeLevel, 0xFFFF)
+		h.sendCellChangeFull(player.Client, 9, freeSlot, newItem, 0xFFFF)
 	}
 }
 
@@ -1353,27 +1375,11 @@ func (h *Handler) sendCellChangeWithOptions(client *network.Client, box uint8, s
 	if client == nil {
 		return
 	}
-	if len(opts) == 0 && upgrade == 0 {
-		h.sendCellChange(client, box, slot, it, exchange)
+	if it != nil && it.ItemKey > 0 {
+		h.sendCellChangeFull(client, box, slot, it, exchange)
 		return
 	}
-	loc := (uint16(box) << 10) | (uint16(slot) & 0x03FF)
-	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_CELLCHANGE_CMD)
-	pw.WriteUint16(exchange)
-	pw.WriteUint16(loc)
-	if it == nil || it.ItemID == 0xFFFF {
-		pw.WriteUint16(0xFFFF)
-	} else {
-		pw.WriteUint16(it.ItemID)
-		var attrBuf []byte
-		if h.itemStore != nil {
-			attrBuf = h.itemStore.BuildItemAttr(it.ItemID, uint32(it.Flags), opts, int(upgrade))
-		} else {
-			attrBuf = []byte{byte(it.Flags)}
-		}
-		pw.WriteBytes(attrBuf)
-	}
-	_ = client.SendPacket(pw)
+	h.sendCellChange(client, box, slot, it, exchange)
 }
 
 // buildMobSlayerPacket construye PROTO_NC_BAT_MOBSLAYER_CMD (0x244C) según Zone.pdb

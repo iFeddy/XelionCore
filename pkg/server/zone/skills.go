@@ -1,6 +1,9 @@
 package zone
 
 import (
+	"time"
+
+	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -477,7 +480,7 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 	}
 
 	// 2. Slot fuera de rango del inventario box 9 (Zone.exe 0x00540DD8 -> 0x312A, ItemInventory::vtable[+8] = 192)
-	if invenSlot >= 192 {
+	if int16(invenSlot) >= bagPhysicalMaxSlots(9) {
 		sendUseSkillAck(0x312A)
 		return
 	}
@@ -492,29 +495,57 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 		sendUseSkillAck(0x312D)
 		return
 	}
+	now := time.Now()
+	if player.ItemCooldowns != nil {
+		if cdEnd, ok := player.ItemCooldowns[it.ItemID]; ok && now.Before(cdEnd) {
+			sendUseSkillAck(0x3129)
+			return
+		}
+	}
 
-	// 4. Nivel requerido DemandLv (Zone.exe 0x00540E8C -> 0x312C) y resolución de skill activa
-	var skillDef *SkillDef
+	// 4. Nivel requerido DemandLv (Zone.exe 0x00540E8C -> 0x312C) y resolución de ItemInfo
+	var itemInfo *item.ItemInfo
 	if h.dataStore != nil && h.dataStore.ItemStore != nil {
-		if itemInfo, ok := h.dataStore.ItemStore.GetItemInfo(it.ItemID); ok && itemInfo != nil {
-			if itemInfo.DemandLv > 0 && uint32(player.Char.Level) < itemInfo.DemandLv {
+		if info, ok := h.dataStore.ItemStore.GetItemInfo(it.ItemID); ok && info != nil {
+			itemInfo = info
+			if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
 				sendUseSkillAck(0x312C)
 				return
 			}
 		}
 	}
 
-	// 5. Restricción de mapa (Zone.exe 0x00540F0C -> 0x312B)
+	// 5. Restricción de mapa (Zone.exe 0x00540F0C -> 0x312B) y PK_KQ_USE (ItemInfoServer.shn @ 0x00540F1F)
 	if player.CurrentMap == nil || !h.mapCanUseSkill(player.CurrentMap) {
 		sendUseSkillAck(0x312B)
 		return
 	}
+	if itemInfo != nil && itemInfo.PKKQUse {
+		// XelZone.exe 0x00540F16..0x00540F26: en mapas KQ/PK, PK_KQ_USE == 1 prohíbe usar el ítem -> 0x312B
+		if fe := mapFieldEntry(player.CurrentMap); fe != nil && fe.IsKingdomQuest() {
+			sendUseSkillAck(0x312B)
+			return
+		}
+	}
 
-	// 6. Resolver skill activa vinculada al ítem (Zone.exe 0x00540F50..0x00540FE0 -> 0x312E)
+	// 6. Resolver skill activa vinculada al ítem vía ItemInfo.ItemUseSkill (Zone.exe 0x00540F50..0x00540FE0 -> 0x312E)
+	var skillDef *SkillDef
 	if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
-		skillDef = h.dataStore.SkillCatalog.Get(it.ItemID)
+		if itemInfo != nil && itemInfo.ItemUseSkill != "" && itemInfo.ItemUseSkill != "-" {
+			skillDef = h.dataStore.SkillCatalog.GetByInx(itemInfo.ItemUseSkill)
+		}
+		if skillDef == nil {
+			skillDef = h.dataStore.SkillCatalog.Get(it.ItemID)
+		}
 		if skillDef == nil {
 			sendUseSkillAck(0x312E)
+			return
+		}
+	}
+	// Si está montado en Mover, validar MoverUseSkill.shn
+	if (player.MoverHandle > 0 || player.ActiveMoverItemKey > 0) && skillDef != nil {
+		if !h.canPlayerUseSkillWhileMounted(player, skillDef.InxName) {
+			sendUseSkillAck(0x312B)
 			return
 		}
 	}
@@ -552,6 +583,14 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 					return
 				}
 			}
+			// Validación de línea de visión (Zone.exe 0x005412F0 -> 0x3131)
+			if player.CurrentMap != nil {
+				px, py := player.GetPosition()
+				if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(mx), float64(my)) {
+					sendUseSkillAck(0x3131)
+					return
+				}
+			}
 		case *ZonePlayer:
 			if te.HasAbState(0x1F3) || te.State == 3 {
 				sendUseSkillAck(0x312F)
@@ -560,10 +599,16 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 		}
 	}
 
-	// 8. Consumir 1 unidad del ítem en inventario box 9
+	// 8. Consumir 1 unidad del ítem en inventario box 9 y registrar cooldown si corresponde
 	if !h.consumeItemUnits(player, it, 1) {
 		sendUseSkillAck(0x312D)
 		return
+	}
+	if skillDef != nil && skillDef.DlyTimeMs > 0 {
+		if player.ItemCooldowns == nil {
+			player.ItemCooldowns = make(map[uint16]time.Time)
+		}
+		player.ItemCooldowns[it.ItemID] = now.Add(time.Duration(skillDef.DlyTimeMs) * time.Millisecond)
 	}
 
 	// 9. Ejecutar el blast de la skill activa del ítem (OBJ si hay targetHnd, FLD si hay coords)

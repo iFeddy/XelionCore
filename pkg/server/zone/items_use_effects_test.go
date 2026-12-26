@@ -78,7 +78,7 @@ func TestUseEffect_StatClearSkillEraseAmountHPStateItemChargedBuffRecall(t *test
 		clearCapture(conn)
 	}
 
-	// 4. UseItemRecallScroll (StageRouRecallScroll)
+	// 4. UseItemRecallScroll (StageRouRecallScroll -> RecallCoord.json: Rou (7597, 4492), StageEldRecallScroll -> Eld)
 	if info, ok := h.itemStore.GetItemInfoByName("StageRouRecallScroll"); ok && info != nil {
 		it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 3, ItemID: info.ID, Flags: 1}
 		_ = h.charRepo.CreateItem(it)
@@ -86,8 +86,20 @@ func TestUseEffect_StatClearSkillEraseAmountHPStateItemChargedBuffRecall(t *test
 		req.WriteByte(3)
 		req.WriteByte(9)
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
-		if player.CurrentMap == nil || player.CurrentMap.MapID != "RouN" {
-			t.Fatalf("RecallScroll expected warp to RouN, got %v", player.CurrentMap)
+		if player.CurrentMap == nil || player.CurrentMap.MapID != "Rou" || player.Char.XPos != 7597 || player.Char.YPos != 4492 {
+			t.Fatalf("StageRouRecallScroll expected warp to Rou (7597, 4492), got map=%v pos=(%d,%d)", player.CurrentMap, player.Char.XPos, player.Char.YPos)
+		}
+		clearCapture(conn)
+	}
+	if info, ok := h.itemStore.GetItemInfoByName("StageEldRecallScroll"); ok && info != nil {
+		it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 4, ItemID: info.ID, Flags: 1}
+		_ = h.charRepo.CreateItem(it)
+		req := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USE_REQ)
+		req.WriteByte(4)
+		req.WriteByte(9)
+		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
+		if player.CurrentMap == nil || player.CurrentMap.MapID != "Eld" {
+			t.Fatalf("StageEldRecallScroll expected warp to Eld, got %v", player.CurrentMap)
 		}
 		clearCapture(conn)
 	}

@@ -118,8 +118,9 @@ func TestBlock7_AmountPoolSubclassesCooldownsAndMinimon(t *testing.T) {
 		h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 
 		opts, _ := h.charRepo.GetItemOptions(wpn.ItemKey)
-		if opts[iotWPLicenseMob] != int64(wtlInfo.ID) {
-			t.Errorf("WTL_Ratman expected iotWPLicenseMob=%d, got %d", wtlInfo.ID, opts[iotWPLicenseMob])
+		wantMobID := int64(h.resolveWTLMobID(wtlInfo))
+		if opts[iotWPLicenseMob] != wantMobID || wantMobID == int64(wtlInfo.ID) {
+			t.Errorf("WTL_Ratman expected real MobID iotWPLicenseMob=%d (not itemID %d), got %d", wantMobID, wtlInfo.ID, opts[iotWPLicenseMob])
 		}
 	}
 	if lcInfo, ok := h.itemStore.GetItemInfoByName("LicenseClear"); ok && lcInfo != nil {
@@ -140,7 +141,7 @@ func TestBlock7_AmountPoolSubclassesCooldownsAndMinimon(t *testing.T) {
 		}
 	}
 
-	// 5. UseItemPet (Class 36: P_Slime): invoca sin consumir y emite PROTO_NC_BRIEFINFO_REGENPET_CMD
+	// 5. UseItemPet (Class 36: P_Slime): registra en tPetNew, consume la cápsula del inventario (diseño intencional Class 36) y emite PROTO_NC_BRIEFINFO_REGENPET_CMD
 	if petInfo, ok := h.itemStore.GetItemInfoByName("P_Slime"); ok && petInfo != nil {
 		petIt := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 5, ItemID: petInfo.ID, Flags: 1}
 		_ = h.charRepo.CreateItem(petIt)
@@ -153,8 +154,8 @@ func TestBlock7_AmountPoolSubclassesCooldownsAndMinimon(t *testing.T) {
 		if player.Pet == nil || player.Pet.ItemID != petInfo.ID || player.Pet.PupID != 1 || player.ActivePet == nil || player.ActivePet.PetID == 0 {
 			t.Fatalf("UseItemPet expected summoned P_Slime (ItemID=%d, PupID=1), got Pet=%+v ActivePet=%+v", petInfo.ID, player.Pet, player.ActivePet)
 		}
-		if h.findItemAt(player.Char.ID, 9, 5) == nil {
-			t.Errorf("UseItemPet should NOT delete the pet item")
+		if h.findItemAt(player.Char.ID, 9, 5) != nil {
+			t.Errorf("UseItemPet (Class 36 intentional design) should move pet capsule out of inventory into tPetNew")
 		}
 		if pkts := conn.findByOpcode(protocol.PROTO_NC_BRIEFINFO_REGENPET_CMD); len(pkts) == 0 {
 			t.Errorf("expected PROTO_NC_BRIEFINFO_REGENPET_CMD (0x1C1C)")

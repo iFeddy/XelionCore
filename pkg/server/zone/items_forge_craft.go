@@ -111,7 +111,8 @@ type upgradeRowRates struct {
 	criFail    int
 	downFail   int
 	normalFail int
-	addRate    int
+	addRate    int // columna nCon (+0x0A)
+	luckySuc   int // columna LuckySuc (+0x0C)
 }
 
 // getSingleDataValue lee SingleData.shn (CSingleDataMap::GetValue, Zone.exe VA 0x0062EFC0).
@@ -215,32 +216,73 @@ func (h *Handler) rollIsRareMover(failCount int, subGrade int) bool {
 	return rate >= roll
 }
 
-func (h *Handler) lookupItemUpRatios(itemID uint16) (upSucRatio, upFailRatio int) {
+// lookupItemUpRatios lee UpSucRatio y UpLuckRatio (tasa de crítico +2) desde ItemInfo.shn.
+func (h *Handler) lookupItemUpRatios(itemID uint16) (upSucRatio, upLuckRatio int) {
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(itemID); ok && info != nil {
+			return int(info.UpSucRatio), int(info.UpLuckRatio)
+		}
+	}
 	tbl := h.getSHN("ItemInfo")
 	if tbl == nil {
 		return 0, 0
 	}
 	if row := tbl.FindRowInt("ID", int64(itemID)); row != nil {
 		upSucRatio = row.GetInt("UpSucRatio")
-		upFailRatio = row.GetInt("UpFailRatio")
+		upLuckRatio = row.GetInt("UpLuckRatio")
 	}
-	return upSucRatio, upFailRatio
+	return upSucRatio, upLuckRatio
 }
 
-// lookupEquipUpgradeRates implementa Item_Upgrade (Zone.exe VA 0x0053CD20..0x0053CE29):
-//   - Bracelet: BRAccUpgrade.shn (cols: ID, CriFail, DownFail, NormalFail, nCon, LuckySuc)
-//   - Amulet (Class == 4): AccUpgrade.shn por índice curLv
+// lookupEquipUpgradeRates implementa Item_Upgrade (Zone.exe VA 0x0053CD20..0x0053CE29) y BRAccUpgradeDataBox::GetBRAccUpgrade (0x0043B850):
+//   - Bracelet (Class 38): BRAccUpgrade.shn agrupado por ID == equip.Grade, tomando el curLv-ésimo registro del grupo
+//   - Amulet (Class 4): AccUpgrade.shn por índice (equip.Grade - 1) * 12 + curLv
 //   - Normal: ItemUpgrade.shn por índice (equip.Grade - 1) * 12 + curLv
+//   - Las 3 tablas tienen columnas oficiales: ID, CriFail, DownFail, NormalFail, nCon, LuckySuc.
 func (h *Handler) lookupEquipUpgradeRates(eqInfo *item.ItemInfo, curLv int, isBracelet bool) upgradeRowRates {
-	out := upgradeRowRates{criFail: 50, downFail: 100, normalFail: 50, addRate: 0}
+	out := upgradeRowRates{criFail: 50, downFail: 100, normalFail: 50, addRate: 0, luckySuc: 0}
 	if eqInfo == nil {
 		return out
 	}
 	if isBracelet {
 		if tbl := h.getSHN("BRAccUpgrade"); tbl != nil {
+			targetGrade := int(eqInfo.Grade)
+			if targetGrade < 1 {
+				targetGrade = 1
+			}
+			seen := 0
+			for i := range tbl.Rows {
+				if tbl.Rows[i].GetInt("ID") != targetGrade {
+					continue
+				}
+				if seen == curLv {
+					row := tbl.Rows[i]
+					out.criFail = row.GetInt("CriFail")
+					out.downFail = row.GetInt("DownFail")
+					out.normalFail = row.GetInt("NormalFail")
+					out.addRate = row.GetInt("nCon")
+					out.luckySuc = row.GetInt("LuckySuc")
+					return out
+				}
+				seen++
+			}
+			// Fallback si el grado supera los grupos definidos
+			if curLv >= 0 && curLv < len(tbl.Rows) {
+				row := tbl.Rows[curLv]
+				out.criFail = row.GetInt("CriFail")
+				out.downFail = row.GetInt("DownFail")
+				out.normalFail = row.GetInt("NormalFail")
+				out.addRate = row.GetInt("nCon")
+				out.luckySuc = row.GetInt("LuckySuc")
+			}
+		}
+		return out
+	}
+	if eqInfo.Class == 4 {
+		if tbl := h.getSHN("AccUpgrade"); tbl != nil {
 			idx := curLv
 			if eqInfo.Grade >= 1 {
-				cand := int(eqInfo.Grade-1)*15 + curLv
+				cand := int(eqInfo.Grade-1)*12 + curLv
 				if cand >= 0 && cand < len(tbl.Rows) {
 					idx = cand
 				}
@@ -250,19 +292,10 @@ func (h *Handler) lookupEquipUpgradeRates(eqInfo *item.ItemInfo, curLv int, isBr
 				out.criFail = row.GetInt("CriFail")
 				out.downFail = row.GetInt("DownFail")
 				out.normalFail = row.GetInt("NormalFail")
-				out.addRate = row.GetInt("LuckySuc")
+				out.addRate = row.GetInt("nCon")
+				out.luckySuc = row.GetInt("LuckySuc")
+				return out
 			}
-		}
-		return out
-	}
-	if eqInfo.Class == 4 {
-		if tbl := h.getSHN("AccUpgrade"); tbl != nil && curLv >= 0 && curLv < len(tbl.Rows) {
-			row := tbl.Rows[curLv]
-			out.criFail = row.GetInt("CriFail")
-			out.downFail = row.GetInt("DownFail")
-			out.normalFail = row.GetInt("NormalFail")
-			out.addRate = row.GetInt("AddRate")
-			return out
 		}
 	}
 	if tbl := h.getSHN("ItemUpgrade"); tbl != nil {
@@ -275,17 +308,121 @@ func (h *Handler) lookupEquipUpgradeRates(eqInfo *item.ItemInfo, curLv int, isBr
 			out.criFail = row.GetInt("CriFail")
 			out.downFail = row.GetInt("DownFail")
 			out.normalFail = row.GetInt("NormalFail")
-			out.addRate = row.GetInt("AddRate")
+			out.addRate = row.GetInt("nCon")
+			out.luckySuc = row.GetInt("LuckySuc")
 			return out
 		}
 		if row := tbl.FindRowInt("ID", int64(curLv+1)); row != nil {
 			out.criFail = row.GetInt("CriFail")
 			out.downFail = row.GetInt("DownFail")
 			out.normalFail = row.GetInt("NormalFail")
-			out.addRate = row.GetInt("AddRate")
+			out.addRate = row.GetInt("nCon")
+			out.luckySuc = row.GetInt("LuckySuc")
 		}
 	}
 	return out
+}
+
+// applyAccUpgradeOptionRoll implementa AccUpgradeDataBox::augdb_RandomOptionUpgrade (Zone.exe @ 0x005C5C60):
+// al mejorar un accesorio Class 4 (Amulet/Ring/Earring), consulta AccUpGradeInfo.shn por ID == BasicUpInx
+// y Success == (1 en éxito, 0 en fallo/downgrade), tira [Min<lv>, Max<lv>] acotado por Limit<lv> y persiste en iotAccUpgOptBase..+7.
+func (h *Handler) applyAccUpgradeOptionRoll(itemKey int64, basicUpInx uint16, newLv int, isSuccess bool) {
+	if h == nil || h.charRepo == nil || itemKey <= 0 || basicUpInx == 0 || newLv <= 0 {
+		return
+	}
+	tbl := h.getSHN("AccUpGradeInfo")
+	if tbl == nil {
+		return
+	}
+	lv := newLv
+	if lv > 12 {
+		lv = 12
+	}
+	wantSuc := 0
+	if isSuccess {
+		wantSuc = 1
+	}
+	minCol := fmt.Sprintf("Min%d", lv)
+	maxCol := fmt.Sprintf("Max%d", lv)
+	limCol := fmt.Sprintf("Limit%d", lv)
+
+	opts, _ := h.charRepo.GetItemOptions(itemKey)
+	existing := make(map[uint8]uint16)
+	var order []uint8
+	for s := int16(0); s < 8; s++ {
+		if enc, ok := opts[iotAccUpgOptBase+s]; ok && enc > 0 {
+			tp := uint8(enc >> 16)
+			vl := uint16(enc & 0xFFFF)
+			if _, seen := existing[tp]; !seen {
+				order = append(order, tp)
+			}
+			existing[tp] = vl
+		}
+	}
+
+	changed := false
+	for i := range tbl.Rows {
+		r := &tbl.Rows[i]
+		if r.GetUint16("ID") != basicUpInx || r.GetInt("Success") != wantSuc {
+			continue
+		}
+		minV := r.GetInt(minCol)
+		maxV := r.GetInt(maxCol)
+		limV := r.GetInt(limCol)
+		if maxV <= 0 && minV <= 0 {
+			continue
+		}
+		if maxV < minV {
+			maxV = minV
+		}
+		roll := minV
+		if maxV > minV {
+			roll += rand.Intn(maxV - minV + 1)
+		}
+		if roll <= 0 {
+			continue
+		}
+		tp := uint8(r.GetInt("UpFactor"))
+		curVal := int(existing[tp])
+		if isSuccess {
+			curVal += roll
+		} else {
+			curVal -= roll
+			if curVal < 0 {
+				curVal = 0
+			}
+		}
+		if limV > 0 && curVal > limV {
+			curVal = limV
+		}
+		if _, seen := existing[tp]; !seen && len(order) < 8 {
+			order = append(order, tp)
+		}
+		existing[tp] = uint16(curVal)
+		changed = true
+	}
+
+	if !changed {
+		return
+	}
+	slot := int16(0)
+	for _, tp := range order {
+		if slot >= 8 {
+			break
+		}
+		vl := existing[tp]
+		if vl == 0 {
+			continue
+		}
+		enc := (int64(tp) << 16) | int64(vl)
+		_ = h.charRepo.SetItemOption(itemKey, iotAccUpgOptBase+slot, enc)
+		slot++
+	}
+	for ; slot < 8; slot++ {
+		if opts[iotAccUpgOptBase+slot] != 0 {
+			_ = h.charRepo.SetItemOption(itemKey, iotAccUpgOptBase+slot, 0)
+		}
+	}
 }
 
 func (h *Handler) handleItemUpgradeReq(client *network.Client, pkt *protocol.Packet) {
@@ -504,8 +641,8 @@ func (h *Handler) executeEquipmentUpgrade(player *ZonePlayer, equipSlot, rawSlot
 	resCode := cFail
 
 	if r1 > failThreshold {
-		// Roll 3 (0x0053D127..0x0053D1B0): crítico (+2) desactivado en Tier 6+
-		critRate := rawFail + leftFail + rightFail + midFail
+		// Roll 3 (0x0053D127..0x0053D1B0): crítico (+2) usa UpLuckRatio + LuckySuc; desactivado en Tier 6+
+		critRate := rawFail + leftFail + rightFail + midFail + rates.luckySuc
 		if !tier6Mode && curLv+2 <= upLimit && critRate > 0 && rand.Intn(1000) < critRate {
 			newLv = curLv + 2
 			resCode = cCrit
@@ -562,10 +699,27 @@ func (h *Handler) executeEquipmentUpgrade(player *ZonePlayer, equipSlot, rawSlot
 	if destroy != 0 {
 		h.sendCellChangeFull(player.Client, 9, int16(equipSlot), nil, 0xFFFF)
 	} else {
+		// Class 4 (Amulet/Ring/Earring): actualizar ShineItemAttr_Amulet::UpgradeOption vía AccUpGradeInfo.shn
+		if eqInfo != nil && eqInfo.Class == 4 && eqInfo.BasicUpInx > 0 {
+			if resCode == cSucc || resCode == cCrit {
+				h.applyAccUpgradeOptionRoll(eq.ItemKey, eqInfo.BasicUpInx, newLv, true)
+			} else if resCode == cDown {
+				h.applyAccUpgradeOptionRoll(eq.ItemKey, eqInfo.BasicUpInx, curLv, false)
+			}
+		}
 		h.sendCellChangeFull(player.Client, 9, int16(equipSlot), eq, 0xFFFF)
 	}
 
 	sendAck(resCode)
+
+	// AnnounceSystem_ItemUpgrade (Zone.exe @ 0x005B8E50): notificar mejoras altas (+9 o superior)
+	if destroy == 0 && (resCode == cSucc || resCode == cCrit) && newLv >= 9 && eqInfo != nil && player.CurrentMap != nil {
+		msg := fmt.Sprintf("[Upgrade] %s ha mejorado %s a +%d!", player.Char.Name, eqInfo.Name, newLv)
+		notice := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+		notice.WriteByte(byte(len(msg)))
+		notice.WriteBytes([]byte(msg))
+		player.CurrentMap.Broadcast(notice, 0)
+	}
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
 		h.gameLogDispatcher.EnqueueType7(1, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(eq.ItemID), newLv, failCount)
@@ -681,6 +835,7 @@ func (h *Handler) handleItemMoverUpgradeReq(client *network.Client, pkt *protoco
 				sendAck(errMoverUpgradeDBFail, 0, 0, mainSlot, nil)
 				return
 			}
+			h.initItemDefaultOptions(newRare)
 			h.consumeItemUnits(player, mainIt, 1)
 			h.consumeItemUnits(player, subIt, 1)
 			h.sendCellChangeFull(client, 9, freeSlot, newRare, 0xFFFF)
@@ -781,12 +936,15 @@ func (h *Handler) handleItemEnchantAddNewSocketReq(client *network.Client, pkt *
 		sendAck(errEnchantSocketMax, uint8(curCreated))
 		return
 	}
-	// Consultar tasa oficial de EnchantSocketRate.shn
+	// Consultar tasa oficial de EnchantSocketRate.shn por ItemGradeType y slot destino (curTotal+1 -> Socket1/Socket2)
 	if h.itemStore != nil {
-		if eqInfo, ok := h.itemStore.GetItemInfo(eq.ItemID); ok && eqInfo != nil && !h.rollEnchantSocketSuccess(uint8(eqInfo.Grade), int(curTotal)) {
-			h.consumeItemUnits(player, drill, 1)
-			sendAck(0x20A6, uint8(curCreated))
-			return
+		if eqInfo, ok := h.itemStore.GetItemInfo(eq.ItemID); ok && eqInfo != nil {
+			targetSlot := int(curTotal) + 1
+			if !h.rollEnchantSocketSuccess(uint8(eqInfo.ItemGradeType), targetSlot) {
+				h.consumeItemUnits(player, drill, 1)
+				sendAck(0x20A6, uint8(curCreated))
+				return
+			}
 		}
 	}
 	newCount, _, err := h.charRepo.EnchantAddSocket(player.Char.ID, eq.ItemKey, spDeleteKeyIfLast(drill), iotCreatedSocket)
@@ -843,10 +1001,24 @@ func (h *Handler) handleItemEnchantAddGemReq(client *network.Client, pkt *protoc
 			sendAck(errEnchantAddGemNotWeapon, 0, 0)
 			return
 		}
-		// 0x00522957: gem.ItemType != 0x22 (34) -> 0x2084
-		if gemOk && gemInfo != nil && gemInfo.Class != 0x22 {
-			sendAck(errEnchantAddGemNotGem, 0, 0)
-			return
+		// Gemas de encantamiento reales en ItemInfo.shn son Class 35 (0x23, 61000.. EnM_*);
+		// Class 34 (0x22) son proyectiles de evento (BallSnow01), solo aceptado si figura en ActionEffectItem.shn.
+		if gemOk && gemInfo != nil && gemInfo.Class != 35 {
+			inActionEffect := false
+			if gemInfo.Class == 34 {
+				if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
+					for _, row := range tbl.Rows {
+						if uint16(row.GetInt("SHINE_ITEM_ID")) == gem.ItemID {
+							inActionEffect = true
+							break
+						}
+					}
+				}
+			}
+			if !inActionEffect {
+				sendAck(errEnchantAddGemNotGem, 0, 0)
+				return
+			}
 		}
 		// 0x005226AD: gem.Grade != equip.Grade -> 0x2087
 		if eqOk && gemOk && eqInfo != nil && gemInfo != nil && gemInfo.Grade != eqInfo.Grade {
@@ -1276,6 +1448,25 @@ func (h *Handler) handleItemDismantleReq(client *network.Client, pkt *protocol.P
 		return
 	}
 
+	// Verificar espacio (o stack existente de Karis con hueco) ANTES de destruir el ítem a desmantelar
+	canFit := false
+	if _, hasFree := h.findFreeInvenSlot(player.Char.ID); hasFree {
+		canFit = true
+	} else if kInfo, ok := h.itemStore.GetItemInfo(rewardItemID); ok && kInfo != nil && kInfo.MaxLot > 1 {
+		if allIt, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+			for _, ex := range allIt {
+				if ex != nil && ex.StorageType == 9 && ex.ItemID == rewardItemID && uint32(ex.Flags)+qty <= kInfo.MaxLot {
+					canFit = true
+					break
+				}
+			}
+		}
+	}
+	if !canFit {
+		sendAck(errDismantleFull)
+		return
+	}
+
 	h.consumeItemUnits(player, it, 1)
 	if _, added := h.addItemToInventory(player, rewardItemID, qty, nil); !added {
 		sendAck(errDismantleFull)
@@ -1429,37 +1620,65 @@ func (h *Handler) handleActProduceCastReq(client *network.Client, pkt *protocol.
 		return
 	}
 
-	// Validar y consumir todos los materiales Raw0..Raw7 con Quantity0..Quantity7
+	// Validar NeededMasteryType / NeededMasteryGain (Produce.shn) cuando el jugador tiene mastery inicializada o requisito > 0
+	needMasteryType := uint32(row.GetInt("NeededMasteryType"))
+	needMasteryGain := uint32(row.GetInt("NeededMasteryGain"))
+	if needMasteryGain > 0 && player.ProduceMastery != nil {
+		if player.ProduceMastery[needMasteryType] < needMasteryGain {
+			sendFail(errProduceBadState)
+			return
+		}
+	}
+
+	// Validar y acumular materiales Raw0..Raw7 con Quantity0..Quantity7 a través de MÚLTIPLES stacks en Box 9
 	items, _ := h.charRepo.GetCharacterItems(player.Char.ID)
 	type matNeed struct {
 		it  *database.Item
 		qty uint32
 	}
 	var toConsume []matNeed
+	reservedByKey := make(map[int64]uint32)
 	for i := 0; i < 8; i++ {
 		rawName := strings.TrimSpace(row.GetString(fmt.Sprintf("Raw%d", i)))
 		qInt := row.GetInt(fmt.Sprintf("Quantity%d", i))
 		if qInt <= 0 || rawName == "" || rawName == "-" {
 			continue
 		}
-		qty := uint32(qInt)
+		need := uint32(qInt)
 		rawInfo, rOk := h.itemStore.GetItemInfoByName(rawName)
 		if !rOk || rawInfo == nil {
 			sendFail(errProduceNoMat)
 			return
 		}
-		var matched *database.Item
+		var gathered uint32
 		for _, it := range items {
-			if it != nil && it.StorageType == 9 && it.ItemID == rawInfo.ID && uint32(it.Flags) >= qty {
-				matched = it
+			if it == nil || it.StorageType != 9 || it.ItemID != rawInfo.ID {
+				continue
+			}
+			cur := uint32(it.Flags)
+			if cur == 0 {
+				cur = 1
+			}
+			used := reservedByKey[it.ItemKey]
+			if cur <= used {
+				continue
+			}
+			avail := cur - used
+			take := need - gathered
+			if take > avail {
+				take = avail
+			}
+			reservedByKey[it.ItemKey] += take
+			toConsume = append(toConsume, matNeed{it: it, qty: take})
+			gathered += take
+			if gathered >= need {
 				break
 			}
 		}
-		if matched == nil {
+		if gathered < need {
 			sendFail(errProduceNoMat)
 			return
 		}
-		toConsume = append(toConsume, matNeed{it: matched, qty: qty})
 	}
 
 	prodIdx := strings.TrimSpace(row.GetString("Product"))
@@ -1477,9 +1696,10 @@ func (h *Handler) handleActProduceCastReq(client *network.Client, pkt *protocol.
 		return
 	}
 
-	castMs := row.GetInt("CastTime")
-	if castMs <= 0 {
-		castMs = 1000
+	// Produce.shn no define columna CastTime; tiempo estándar oficial 2000ms (o SingleData)
+	castMs := 2000
+	if v, ok := h.getSingleDataValue("ProduceCastTime"); ok && v > 0 {
+		castMs = int(v)
 	}
 	mats := make([]ProduceMaterialReq, 0, len(toConsume))
 	for _, c := range toConsume {
@@ -1494,6 +1714,8 @@ func (h *Handler) handleActProduceCastReq(client *network.Client, pkt *protocol.
 		ProductID:    prodID,
 		ResultItemID: prodInfo.ID,
 		ResultLot:    prodLot,
+		MasteryType:  uint32(row.GetInt("MasteryType")),
+		MasteryGain:  uint32(row.GetInt("MasteryGain")),
 		StartedAt:    now,
 		CompleteAt:   now.Add(time.Duration(castMs) * time.Millisecond),
 		CastMillis:   castMs,
@@ -1559,6 +1781,21 @@ func (h *Handler) tickActiveProduce(player *ZonePlayer, now time.Time) {
 	if !ok {
 		sendFail(errProduceFull)
 		return
+	}
+
+	// Otorgar MasteryGain de Produce.shn escalado por ChargedBonuses.CraftExpRatePermille (ExpertKnowhow enum 25)
+	if sess.MasteryGain > 0 {
+		gain := sess.MasteryGain
+		if player.ChargedBonuses.CraftExpRatePermille != 0 {
+			scaled := (int(gain) * (1000 + player.ChargedBonuses.CraftExpRatePermille)) / 1000
+			if scaled > 0 {
+				gain = uint32(scaled)
+			}
+		}
+		if player.ProduceMastery == nil {
+			player.ProduceMastery = make(map[uint32]uint32)
+		}
+		player.ProduceMastery[sess.MasteryType] += gain
 	}
 
 	if player.Client != nil {

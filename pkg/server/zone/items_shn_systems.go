@@ -8,137 +8,84 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/database"
 )
 
-// ActiveSetEffect representa un efecto de set activo por cantidad de piezas equipadas (SetItem.shn + SetItemEffect.shn).
+// ActiveSetEffect representa un efecto de set activo por cantidad de piezas equipadas
+// (SetItem.shn + SetItemEffect.shn y SetEffect.shn).
 type ActiveSetEffect struct {
-	SetIndex   string
-	Pieces     int
-	EffectName string
-	SkillGroup string
-	Argument   uint32
+	SetIndex     string
+	Pieces       int
+	EffectName   string
+	SkillGroup   string
+	Argument     uint32
+	ItemActionID uint32 // SetEffect.shn ItemActionID (>0 si proviene de SetEffect.shn)
 }
 
-// WeaponAttribInfo modela una fila de WeaponAttrib.shn.
+// WeaponAttribInfo modela una fila completa de WeaponAttrib.shn (UsableDegree, IsUsableInMoving, HitRate[0..2]).
 type WeaponAttribInfo struct {
 	WeaponType       uint8
 	UsableDegree     uint16
 	IsUsableInMoving bool
-	HitRate          uint16
+	HitRate          uint16    // HitRates[0]
+	HitRates         [3]uint16 // 3 tiempos de golpe en permille de AtkSpeed (cols 3, 4, 5)
 }
 
-// applyGradeItemOptions suma los stats innatos de GradeItemOption.shn (STR, CON, DEX, INT, MEN) de un ítem equipado.
+// HitCount retorna la cantidad de golpes configurados en HitRate[0..2] (1 en armas estándar, 3 en Claw/DualSword).
+func (w WeaponAttribInfo) HitCount() int {
+	cnt := 0
+	for _, r := range w.HitRates {
+		if r > 0 {
+			cnt++
+		}
+	}
+	if cnt == 0 {
+		return 1
+	}
+	return cnt
+}
+
+// applyGradeItemOptions aplica las 15 columnas de GradeItemOption.shn de un ítem equipado.
 func (h *Handler) applyGradeItemOptions(player *ZonePlayer, info *item.ItemInfo) {
-	if h == nil || player == nil || info == nil || info.InxName == "" {
+	if h == nil || player == nil || info == nil {
 		return
 	}
-	tbl := h.getSHN("GradeItemOption")
-	if tbl == nil {
-		return
-	}
-	row := tbl.FindRow("ItemIndex", info.InxName)
-	if row == nil {
-		return
-	}
-	if v := row.GetInt("STR"); v > 0 {
-		player.EquipStr += uint32(v)
-	}
-	if v := row.GetInt("CON"); v > 0 {
-		player.EquipEnd += uint32(v)
-	}
-	if v := row.GetInt("DEX"); v > 0 {
-		player.EquipDex += uint32(v)
-	}
-	if v := row.GetInt("INT"); v > 0 {
-		player.EquipInt += uint32(v)
-	}
-	if v := row.GetInt("MEN"); v > 0 {
-		player.EquipSpr += uint32(v)
-	}
+	player.applyGradeItemOptionsToPlayer(h.dataStore, info)
 }
 
-// applyAccAndBraceletUpgradeBonus aplica bonos de mejora (+1..+12) desde AccUpGradeInfo.shn y BRAccUpgradeInfo.shn.
+// applyAccAndBraceletUpgradeBonus aplica bonos de mejora desde BRAccUpgradeInfo.shn para Class 38 (Bracelet).
+// Nota: para accesorios Class 4 (Amulet/Ring), sus bonos de upgrade viven en AccUpgradeOptions (iotAccUpgOptBase)
+// generados por applyAccUpgradeOptionRoll (AccUpGradeInfo.shn) durante la mejora y sumados en so_RecalcEquipParam.
 func (h *Handler) applyAccAndBraceletUpgradeBonus(player *ZonePlayer, info *item.ItemInfo, upgradeLv uint8) {
-	if h == nil || player == nil || info == nil || upgradeLv == 0 {
+	if h == nil || player == nil || info == nil {
 		return
 	}
-	// Brazaletes (Class 38) -> BRAccUpgradeInfo.shn
 	if info.Class == 38 {
-		if tbl := h.getSHN("BRAccUpgradeInfo"); tbl != nil {
-			if row := tbl.FindRow("InxName", info.InxName); row != nil {
-				factor := float64(row.GetInt("UpFactor"))
-				if factor <= 0 {
-					factor = 1.0
-				}
-				bonus := uint32(float64(upgradeLv) * factor)
-				if bonus == 0 {
-					bonus = uint32(upgradeLv)
-				}
-				player.EquipMinWC += bonus
-				player.EquipMaxWC += bonus
-				player.EquipAC += bonus
-				return
-			}
-		}
-	}
-	// Accesorios (Class 4: Amulet / Ring / Earring) -> AccUpGradeInfo.shn
-	if info.Class == 4 {
-		if tbl := h.getSHN("AccUpGradeInfo"); tbl != nil && len(tbl.Rows) > 0 {
-			// AccUpGradeInfo indexa por grupo/tier; aplicar escalado proporcional al nivel de upgrade
-			factor := 1.0
-			for i := range tbl.Rows {
-				r := &tbl.Rows[i]
-				if r.GetUint16("ID") == info.ID || strings.EqualFold(strings.TrimSpace(r.GetString("InxName")), info.InxName) {
-					if f := float64(r.GetInt("UpFactor")); f > 0 {
-						factor = f
-					}
-					break
-				}
-			}
-			bonus := uint32(float64(upgradeLv) * factor)
-			if bonus == 0 {
-				bonus = uint32(upgradeLv)
-			}
-			player.EquipAC += bonus
-			player.EquipMR += bonus
-		}
+		player.applyBRAccUpgradeInfoBonus(h.dataStore, info.BasicUpInx, upgradeLv)
 	}
 }
 
-// evaluateEquippedSetEffects calcula los sets activos (SetItem.shn + SetItemEffect.shn) sobre Box 8
-// y aplica sus bonos de stats al jugador.
+// evaluateEquippedSetEffects calcula los sets activos sobre Box 8 (saltando Vanity 31..44)
+// leyendo ItemInfo.SetItemIndex y evaluando TANTO SetItem.shn+SetItemEffect.shn COMO SetEffect.shn (1,417 filas).
 func (h *Handler) evaluateEquippedSetEffects(player *ZonePlayer, equipped []*database.Item) []ActiveSetEffect {
 	if h == nil || player == nil || h.itemStore == nil {
 		return nil
 	}
-	setTbl := h.getSHN("SetItem")
-	effTbl := h.getSHN("SetItemEffect")
-	if setTbl == nil || effTbl == nil {
-		return nil
-	}
 
-	// Contar piezas equipadas por prefijo/SetItem Index en ItemInfoServer.shn o SetItem.shn
+	// Contar piezas equipadas por ItemInfo.SetItemIndex (columna oficial de ItemInfo.shn)
 	setCounts := make(map[string]int)
-	srvTbl := h.getSHN("ItemInfoServer")
 	for _, it := range equipped {
-		if it == nil || it.StorageType != 8 {
+		if it == nil || (it.StorageType != 8 && it.StorageType != 0) || IsVanitySlot(byte(it.Storage)) {
 			continue
 		}
 		info, ok := h.itemStore.GetItemInfo(it.ItemID)
-		if !ok || info == nil || info.InxName == "" {
+		if !ok || info == nil {
 			continue
 		}
-		setName := ""
-		if srvTbl != nil {
-			if row := srvTbl.FindRow("InxName", info.InxName); row != nil {
-				if s := strings.TrimSpace(row.GetString("SetItemName")); s != "" && s != "-" {
-					setName = s
-				}
-			}
-		}
-		if setName != "" {
-			setCounts[setName]++
+		setName := strings.TrimSpace(info.SetItemIndex)
+		if setName != "" && setName != "-" {
+			setCounts[strings.ToLower(setName)]++
 		}
 	}
 	if len(setCounts) == 0 {
+		player.SkillGroupBonuses = nil
 		return nil
 	}
 
@@ -148,61 +95,84 @@ func (h *Handler) evaluateEquippedSetEffects(player *ZonePlayer, equipped []*dat
 	if h.dataStore != nil {
 		skillCat = h.dataStore.SkillCatalog
 	}
-	for i := range setTbl.Rows {
-		r := &setTbl.Rows[i]
-		idx := strings.TrimSpace(r.GetString("Index"))
-		need := int(r.GetUint32("Piece"))
-		if idx == "" || need <= 0 || setCounts[idx] < need {
-			continue
-		}
-		effName := strings.TrimSpace(r.GetString("Effect"))
-		if effName == "" {
-			continue
-		}
-		ae := ActiveSetEffect{SetIndex: idx, Pieces: need, EffectName: effName}
-		if er := effTbl.FindRow("Effect", effName); er != nil {
-			ae.SkillGroup = strings.TrimSpace(er.GetString("SkillGroup"))
-			ae.Argument = er.GetUint32("Argument")
-			seType := er.GetUint32("Index")
-			if ae.SkillGroup != "" && ae.SkillGroup != "-" && ae.Argument > 0 && skillCat != nil {
-				// En SetItemEffect.shn Argument viene en escala base 1000 (ej. 1200 = +200 permille, 800 = -200 permille)
-				delta := int(ae.Argument) - 1000
-				if seType == SEIT_COOLTIME_RATE_DECREASE || seType == SEIT_USESP_RATE_DECREASE {
-					if delta < 0 {
-						delta = -delta
-					}
-				}
-				if delta != 0 {
-					prefix := strings.ToLower(ae.SkillGroup)
-					seenGroup := make(map[uint32]bool)
-					for skInx, grpIDs := range skillCat.ActiveSkillGroupsByInx {
-						if !strings.HasPrefix(skInx, prefix) {
-							continue
+
+	// 1. SetItem.shn + SetItemEffect.shn (bonificadores de skill groups: daño, cooldown, SP, keep time)
+	if setTbl, effTbl := h.getSHN("SetItem"), h.getSHN("SetItemEffect"); setTbl != nil && effTbl != nil {
+		for i := range setTbl.Rows {
+			r := &setTbl.Rows[i]
+			idx := strings.TrimSpace(r.GetString("Index"))
+			need := int(r.GetByte("Piece"))
+			if idx == "" || need <= 0 || setCounts[strings.ToLower(idx)] < need {
+				continue
+			}
+			effName := strings.TrimSpace(r.GetString("Effect"))
+			if effName == "" {
+				continue
+			}
+			ae := ActiveSetEffect{SetIndex: idx, Pieces: need, EffectName: effName}
+			if er := effTbl.FindRow("Effect", effName); er != nil {
+				ae.SkillGroup = strings.TrimSpace(er.GetString("SkillGroup"))
+				ae.Argument = er.GetUint32("Argument")
+				seType := er.GetUint32("Index")
+				if ae.SkillGroup != "" && ae.SkillGroup != "-" && ae.Argument > 0 && skillCat != nil {
+					// En SetItemEffect.shn Argument viene en escala base 1000 (ej. 1200 = +200 permille, 800 = -200 permille)
+					delta := int(ae.Argument) - 1000
+					if seType == SEIT_COOLTIME_RATE_DECREASE || seType == SEIT_USESP_RATE_DECREASE {
+						if delta < 0 {
+							delta = -delta
 						}
-						for _, gID := range grpIDs {
-							if gID == 0 || seenGroup[gID] {
+					}
+					if delta != 0 {
+						prefix := strings.ToLower(ae.SkillGroup)
+						seenGroup := make(map[uint32]bool)
+						for skInx, grpIDs := range skillCat.ActiveSkillGroupsByInx {
+							if !strings.HasPrefix(skInx, prefix) {
 								continue
 							}
-							seenGroup[gID] = true
-							if groupBonuses == nil {
-								groupBonuses = make(map[uint32]map[uint32]int)
+							for _, gID := range grpIDs {
+								if gID == 0 || seenGroup[gID] {
+									continue
+								}
+								seenGroup[gID] = true
+								if groupBonuses == nil {
+									groupBonuses = make(map[uint32]map[uint32]int)
+								}
+								if groupBonuses[gID] == nil {
+									groupBonuses[gID] = make(map[uint32]int)
+								}
+								groupBonuses[gID][seType] += delta
 							}
-							if groupBonuses[gID] == nil {
-								groupBonuses[gID] = make(map[uint32]int)
-							}
-							groupBonuses[gID][seType] += delta
 						}
 					}
 				}
 			}
+			active = append(active, ae)
 		}
-		active = append(active, ae)
 	}
+
+	// 2. SetEffect.shn (1,417 filas: SetItemIndex, Count -> ItemActionID)
+	if seTbl := h.getSHN("SetEffect"); seTbl != nil {
+		for i := range seTbl.Rows {
+			r := &seTbl.Rows[i]
+			idx := strings.TrimSpace(r.GetString("SetItemIndex"))
+			need := int(r.GetByte("Count"))
+			aid := uint32(r.GetUint16("ItemActionID"))
+			if idx == "" || need <= 0 || aid == 0 || setCounts[strings.ToLower(idx)] < need {
+				continue
+			}
+			active = append(active, ActiveSetEffect{
+				SetIndex:     idx,
+				Pieces:       need,
+				ItemActionID: aid,
+			})
+		}
+	}
+
 	player.SkillGroupBonuses = groupBonuses
 	return active
 }
 
-// lookupWeaponAttrib consulta WeaponAttrib.shn por WeaponType.
+// lookupWeaponAttrib consulta WeaponAttrib.shn por WeaponType (incluyendo las 3 columnas posicionales HitRate[0..2]).
 func (h *Handler) lookupWeaponAttrib(weaponType uint8) (WeaponAttribInfo, bool) {
 	var out WeaponAttribInfo
 	if h == nil {
@@ -215,42 +185,85 @@ func (h *Handler) lookupWeaponAttrib(weaponType uint8) (WeaponAttribInfo, bool) 
 	for i := range tbl.Rows {
 		r := &tbl.Rows[i]
 		if r.GetByte("WeaponType") == weaponType {
+			h0 := r.GetUint16At(3)
+			if h0 == 0 {
+				h0 = r.GetUint16("HitRate")
+			}
+			h1 := r.GetUint16At(4)
+			h2 := r.GetUint16At(5)
 			return WeaponAttribInfo{
 				WeaponType:       weaponType,
 				UsableDegree:     r.GetUint16("UsableDegree"),
 				IsUsableInMoving: r.GetByte("IsUsableInMoving") != 0,
-				HitRate:          r.GetUint16("HitRate"),
+				HitRate:          h0,
+				HitRates:         [3]uint16{h0, h1, h2},
 			}, true
 		}
 	}
 	return out, false
 }
 
-// rollEnchantSocketSuccess consulta EnchantSocketRate.shn por (grade, existingSockets) y tira el RNG de éxito (0..100).
-func (h *Handler) rollEnchantSocketSuccess(grade uint8, existingSockets int) bool {
+// rollWeaponMaxSockets implementa EnchantSocketRateDataChild::iod_GetSocketCount (XelZone.exe @ 0x005C7FD0):
+// sortea los sockets iniciales (0, 1 o 2) de un arma según la distribución ponderada (Socket0, Socket1, Socket2)
+// de EnchantSocketRate.shn indexada por ItemInfo.ItemGradeType.
+func (h *Handler) rollWeaponMaxSockets(itemGradeType uint8) uint8 {
 	if h == nil {
-		return true
+		return 0
 	}
 	tbl := h.getSHN("EnchantSocketRate")
 	if tbl == nil || len(tbl.Rows) == 0 {
-		return true
-	}
-	gradeIdx := int(grade)
-	if gradeIdx > 0 {
-		gradeIdx--
+		return 0
 	}
 	var matchedRow = -1
 	for i := range tbl.Rows {
-		if int(tbl.Rows[i].GetByte("ItemGradeType")) == gradeIdx {
+		if tbl.Rows[i].GetByte("ItemGradeType") == itemGradeType {
 			matchedRow = i
 			break
 		}
 	}
 	if matchedRow < 0 {
+		return 0
+	}
+	r := &tbl.Rows[matchedRow]
+	s0 := int(r.GetUint16("Socket0"))
+	s1 := int(r.GetUint16("Socket1"))
+	s2 := int(r.GetUint16("Socket2"))
+	total := s0 + s1 + s2
+	if total <= 0 {
+		return 0
+	}
+	roll := rand.Intn(total)
+	if roll < s0 {
+		return 0
+	}
+	if roll < s0+s1 {
+		return 1
+	}
+	return 2
+}
+
+// rollEnchantSocketSuccess consulta EnchantSocketRate.shn por (itemGradeType, socketSlot) y tira el RNG de éxito (0..100).
+// Un rate <= 0 devuelve estrictamente false (nunca se convierte en 100%).
+func (h *Handler) rollEnchantSocketSuccess(itemGradeType uint8, socketSlot int) bool {
+	if h == nil {
+		return false
+	}
+	tbl := h.getSHN("EnchantSocketRate")
+	if tbl == nil || len(tbl.Rows) == 0 {
 		return true
 	}
+	var matchedRow = -1
+	for i := range tbl.Rows {
+		if tbl.Rows[i].GetByte("ItemGradeType") == itemGradeType {
+			matchedRow = i
+			break
+		}
+	}
+	if matchedRow < 0 {
+		return false
+	}
 	col := "Socket1"
-	switch existingSockets {
+	switch socketSlot {
 	case 0:
 		col = "Socket0"
 	case 1:
@@ -259,7 +272,10 @@ func (h *Handler) rollEnchantSocketSuccess(grade uint8, existingSockets int) boo
 		col = "Socket2"
 	}
 	rate := int(tbl.Rows[matchedRow].GetUint16(col))
-	if rate <= 0 || rate >= 100 {
+	if rate <= 0 {
+		return false
+	}
+	if rate >= 100 {
 		return true
 	}
 	return rand.Intn(100) < rate
@@ -341,8 +357,10 @@ func (h *Handler) isEventOrKQTransientItem(info *item.ItemInfo) bool {
 		return false
 	}
 	if tbl := h.getSHN("ItemInvenDel"); tbl != nil {
-		if tbl.FindRow("InxName", info.InxName) != nil {
-			return true
+		if row := tbl.FindRow("InxName", info.InxName); row != nil {
+			if cond := row.GetInt("DelCondition"); cond == 0 || cond == 1 {
+				return true
+			}
 		}
 	}
 	if info.Class == 33 || info.Class == 34 {

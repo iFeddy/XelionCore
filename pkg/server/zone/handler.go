@@ -3286,20 +3286,9 @@ func (h *Handler) recalcPlayerEquipStatsFromDB(player *ZonePlayer) {
 	player.Char.Equips = equips
 	player.Char.EquipUpgrades = upgrades
 	player.RecalculateEquipmentStatsWithDetails(h.itemStore, h.dataStore, eqItems, optsByKey)
-	if h.itemStore != nil {
-		for _, eqIt := range eqItems {
-			if eqIt == nil {
-				continue
-			}
-			if info, ok := h.itemStore.GetItemInfo(eqIt.ItemID); ok && info != nil {
-				h.applyGradeItemOptions(player, info)
-				if upg := upgrades[byte(eqIt.Storage)]; upg > 0 {
-					h.applyAccAndBraceletUpgradeBonus(player, info, upg)
-				}
-			}
-		}
-	}
+	h.applyActiveMoverAbilityBonus(player)
 	player.ActiveSetEffects = h.evaluateEquippedSetEffects(player, eqItems)
+	h.rebuildPlayerItemActions(player, eqItems, optsByKey)
 	player.RecalculatePassiveStats(h.dataStore)
 	h.CheckToggleSkillsWeaponChange(player)
 }
@@ -3456,25 +3445,57 @@ func bagMaxSlots(box uint8) int16 {
 }
 
 // bagPhysicalMaxSlots devuelve el tamaño físico del contenedor (Zone.exe ItemInventory::vtable[+8] @ 0x00643060: 0xC0 = 192).
-// Se usa para validar slots de origen/lectura (permitiendo retirar ítems de mochilas expiradas).
+// Se usa para validar slots de origen/lectura (permitiendo retirar ítems de mochilas o páginas de depósito expiradas).
 func bagPhysicalMaxSlots(box uint8) int16 {
-	if box == 9 {
+	switch box {
+	case 9:
 		return 192 // 8 mochilas * 24 slots = 0xC0
+	case 6:
+		return 720 // 20 páginas * 36 slots
+	case 13:
+		return 384 // 16 páginas * 24 slots
+	default:
+		return bagMaxSlots(box)
 	}
-	return bagMaxSlots(box)
 }
 
 // playerBagMaxSlots devuelve la capacidad de slots habilitados del jugador para `box`,
-// replicando Zone.exe ItemInventory::vtable[+4] @ 0x00643030:
-// (min(ExtraInvenPages, 6)*3 + 6) * 8 = 48 + ExtraInvenPages*24, tope 192 (0xC0, 8 mochilas).
+// replicando Zone.exe ItemInventory::vtable[+4] @ 0x00643030 para Box 9 (48 + ExtraInvenPages*24, tope 192),
+// almacén Box 6 (EffectEnum=3 AddStorageBox / EffectEnum=46 AccountExtend, tope 720) y almacén de gremio Box 13 (EffectEnum=43, tope 384).
 func playerBagMaxSlots(player *ZonePlayer, box uint8) int16 {
 	base := bagMaxSlots(box)
-	if player != nil && box == 9 && player.ChargedBonuses.ExtraInvenPages > 0 {
-		ext := base + int16(player.ChargedBonuses.ExtraInvenPages)*24
-		if ext > 192 {
-			ext = 192
+	if player == nil {
+		return base
+	}
+	switch box {
+	case 9:
+		if player.ChargedBonuses.ExtraInvenPages > 0 {
+			ext := base + int16(player.ChargedBonuses.ExtraInvenPages)*24
+			if ext > 192 {
+				ext = 192
+			}
+			return ext
 		}
-		return ext
+	case 6:
+		extraPages := player.ChargedBonuses.ExtraStoragePages
+		if player.ChargedBonuses.AccountStorageExtended {
+			extraPages++
+		}
+		if extraPages > 0 {
+			ext := base + int16(extraPages)*36
+			if ext > 720 {
+				ext = 720
+			}
+			return ext
+		}
+	case 13:
+		if player.ChargedBonuses.ExtraGuildStoragePages > 0 {
+			ext := base + int16(player.ChargedBonuses.ExtraGuildStoragePages)*24
+			if ext > 384 {
+				ext = 384
+			}
+			return ext
+		}
 	}
 	return base
 }
@@ -3544,6 +3565,29 @@ func (h *Handler) canRelocBetweenBoxes(it *database.Item, fromBox, toBox uint8) 
 		}
 	}
 	return true
+}
+
+// isItemDuringUse verifica igc_ChargedDuringUse (montura activa o mascota invocada).
+func (h *Handler) isItemDuringUse(player *ZonePlayer, it *database.Item) bool {
+	if it == nil {
+		return false
+	}
+	if player != nil {
+		if player.ActiveMoverItemKey > 0 && player.ActiveMoverItemKey == it.ItemKey {
+			return true
+		}
+		if h.IsPetItemSummoned(player, it.ItemKey) {
+			return true
+		}
+	}
+	if h.charRepo != nil && it.ItemKey > 0 {
+		if opts, err := h.charRepo.GetItemOptions(it.ItemKey); err == nil {
+			if opts[iotDuringRide] != 0 || opts[iotDuringPetSummon] != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (h *Handler) findFreeInvenSlotExcluding(charID int, exclude int16) (int16, bool) {
@@ -3658,6 +3702,11 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 		sendRelocErr(0x0243)
 		return
 	}
+	// Box 6 requiere depósito abierto o StorageAnywhere (salvo que ya esté en otra caja)
+	if (fromBox == 6 || toBox == 6) && !player.AccountStorageOpen && player.OpenNPCMobID == 0 && !player.ChargedBonuses.StorageAnywhere {
+		sendRelocErr(0x0242)
+		return
+	}
 
 	// Bounds de slot (0x00536BA4..0x00536BDF -> 0x0244):
 	// origen valida contra capacidad física (permite sacar ítems de mochilas expiradas), destino contra mochilas habilitadas.
@@ -3678,6 +3727,12 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 	}
 
 	dstItem := h.findItemAt(player.Char.ID, toBox, toSlot)
+
+	// igc_ChargedDuringUse: no mover entre cajas un ítem en uso activo (montura / mascota) -> 0x0242
+	if fromBox != toBox && (h.isItemDuringUse(player, srcItem) || (dstItem != nil && h.isItemDuringUse(player, dstItem))) {
+		sendRelocErr(0x0242)
+		return
+	}
 
 	// iba_CanInvenReloc (0x00536C1F..0x00536CB5 -> 0x024A)
 	if !h.canRelocBetweenBoxes(srcItem, fromBox, toBox) {
@@ -3888,9 +3943,16 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 		sendSplitErr(0x0442)
 		return
 	}
+	if srcOpts, oerr := h.charRepo.GetItemOptions(srcItem.ItemKey); oerr == nil && len(srcOpts) > 0 {
+		for k, v := range srcOpts {
+			_ = h.charRepo.SetItemOption(newItem.ItemKey, k, v)
+		}
+	} else {
+		h.initItemDefaultOptions(newItem)
+	}
 
-	h.sendCellChange(client, fromBox, fromSlot, srcItem, 0xFFFF)
-	h.sendCellChange(client, toBox, toSlot, newItem, 0xFFFF)
+	h.sendCellChangeFull(client, fromBox, fromSlot, srcItem, 0xFFFF)
+	h.sendCellChangeFull(client, toBox, toSlot, newItem, 0xFFFF)
 
 	sendSplitErr(0x0441)
 }
@@ -4022,12 +4084,12 @@ func (h *Handler) equipItemToSlot(player *ZonePlayer, srcItem *database.Item, in
 	}
 
 	// Validación de compatibilidad de Weapon Costume (13/43/42/11/29/44) contra arma/escudo real equipado:
-	// No permite equipar skin de arma 1H si tenés arma 2H (o tipo de arma distinto), ni escudo skin sin escudo.
+	// Zone.exe @ 0x0052BC68 retorna 0x0293 cuando la skin de arma/escudo es incompatible con el arma equipada.
 	if h.itemStore != nil {
 		if srcInfo, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && srcInfo != nil {
 			if !h.isWeaponCostumeCompatible(player, equipSlot, srcInfo) {
 				ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_EQUIP_ACK)
-				ack.WriteUint16(0x0285)
+				ack.WriteUint16(0x0293)
 				_ = client.SendPacket(ack)
 				return
 			}
@@ -4604,8 +4666,8 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		sendDropErr(0x0302)
 		return
 	}
-	// 0x0052A016..0x0052A118: MiniHouse no permite drop -> 0x030E
-	if player.InsideMiniHouseOwner != 0 {
+	// 0x0052A016..0x0052A118: MiniHouse o mapa sin permiso CanDrop -> 0x030E
+	if player.InsideMiniHouseOwner != 0 || !CanMapDrop(player.CurrentMap) {
 		sendDropErr(0x030E)
 		return
 	}
@@ -4655,7 +4717,16 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	var dropOpts []item.ItemStatOption
+	var savedOpts map[int16]int64
+	var dropUpgrade byte
 	if opts, optErr := h.charRepo.GetItemOptions(srcItem.ItemKey); optErr == nil && len(opts) > 0 {
+		savedOpts = make(map[int16]int64, len(opts))
+		for k, v := range opts {
+			savedOpts[k] = v
+		}
+		if upg, ok := opts[iotUpgradeGrade]; ok && upg > 0 {
+			dropUpgrade = byte(upg)
+		}
 		iac := NewItemAttributeFromDB(srcItem, opts, h.itemStore)
 		dropOpts = append(dropOpts, iac.StatOptions...)
 	}
@@ -4670,8 +4741,19 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	di := player.CurrentMap.SpawnDroppedItem(srcItem.ItemID, actualDrop, remFlags, dropX, dropY, player.MapObjectID, player.Char.ID)
-	if di != nil && len(dropOpts) > 0 {
-		di.StatOptions = dropOpts
+	if di != nil {
+		if len(dropOpts) > 0 {
+			di.StatOptions = dropOpts
+		}
+		if len(savedOpts) > 0 {
+			di.SavedOptions = savedOpts
+		}
+		di.UpgradeLevel = dropUpgrade
+		if h.itemStore != nil {
+			if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil && info.VanishMs > 0 {
+				di.DespawnAfter = time.Duration(info.VanishMs) * time.Millisecond
+			}
+		}
 	}
 
 	sendDropErr(0x0301)
@@ -4815,10 +4897,8 @@ func (h *Handler) handleItemPick(client *network.Client, pkt *protocol.Packet) {
 		if err != nil {
 			return
 		}
-		for _, opt := range dropped.StatOptions {
-			_ = h.charRepo.SetItemOption(newItem.ItemKey, int16(opt.Type), int64(opt.Value))
-		}
-		h.sendCellChangeWithOptions(client, 9, freeSlot, newItem, dropped.StatOptions, dropped.UpgradeLevel, 0xFFFF)
+		h.persistPickedDropOptions(newItem, dropped)
+		h.sendCellChangeFull(client, 9, freeSlot, newItem, 0xFFFF)
 	}
 
 	h.broadcastSomeonePick(player, dropped.ItemID, uint32(lot))
@@ -4884,14 +4964,12 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 	}
 
 	usedItemID := srcItem.ItemID
-	usedItemName := ""
 	if h.itemStore != nil {
 		info, ok := h.itemStore.GetItemInfo(usedItemID)
 		if !ok || info == nil {
 			sendUseErr(0x0703, usedItemID)
 			return
 		}
-		usedItemName = info.InxName
 		// 0x00541960..0x0054197F: DemandLv > Level -> 0x0708
 		if info.DemandLv > 0 && uint32(player.Char.Level) < info.DemandLv {
 			sendUseErr(0x0708, usedItemID)
@@ -4928,34 +5006,56 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 
-	// Si el ítem declara CastingTime > 0 en ItemInfoServer.shn (y no estamos completando un casteo ya vencido),
-	// iniciar barra de casteo (PROTO_NC_ACT_CREATECASTBAR 0x2047) y diferir ejecución a GameLoop.
-	if invenType == 9 && usedItemName != "" {
-		if tbl := h.getSHN("ItemInfoServer"); tbl != nil {
-			if row := tbl.FindRow("InxName", usedItemName); row != nil {
-				if castMs := row.GetUint32("CastingTime"); castMs > 0 {
-					endAt := nowUse.Add(time.Duration(castMs) * time.Millisecond)
-					player.PendingItemUse = &PendingItemUseState{
-						Slot:       slot,
-						InvenType:  invenType,
-						ItemKey:    srcItem.ItemKey,
-						ItemID:     usedItemID,
-						CompleteAt: endAt,
-						StartX:     player.Char.XPos,
-						StartY:     player.Char.YPos,
-					}
-					player.ItemUseEndAt = endAt
-					// PROTO_NC_ACT_CREATECASTBAR (0x2047, 2B: uint16 Millisec)
-					castPw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_CREATECASTBAR)
-					castPw.WriteUint16(uint16(castMs))
-					_ = client.SendPacket(castPw)
-					return
+	// Consultar CoolTime real desde MoverMain.shn / Riding.shn / ActionEffectItem->ItemAction.shn / ActiveSkill.shn
+	h.executeItemUseNow(client, player, slot, invenType)
+}
+
+// lookupItemCooldownMs resuelve el cooldown oficial en milisegundos del ítem desde sus tablas SHN reales
+// (MoverMain.shn / Riding.shn con reducción de MoverUpgradeEffect.shn, ActionEffectItem->ItemAction.shn y ActiveSkill.shn).
+func (h *Handler) lookupItemCooldownMs(info *item.ItemInfo, moverGrade uint8) uint32 {
+	if h == nil || info == nil {
+		return 0
+	}
+	if info.Class == 23 {
+		var cool uint32
+		if mv, ok := h.lookupMoverMain(info.InxName); ok && mv.CoolTime > 0 {
+			cool = mv.CoolTime
+		} else if rid, ok := h.lookupRiding(info.InxName); ok && rid.CoolTime > 0 {
+			cool = rid.CoolTime
+		}
+		if cool > 0 && moverGrade > 0 {
+			if eff, ok := h.lookupMoverUpgradeEffect(moverGrade); ok && eff.CastingCoolTime > 0 {
+				if cool > eff.CastingCoolTime {
+					cool -= eff.CastingCoolTime
+				} else {
+					cool = 0
 				}
 			}
 		}
+		return cool
 	}
-
-	h.executeItemUseNow(client, player, slot, invenType)
+	if aeiTbl := h.getSHN("ActionEffectItem"); aeiTbl != nil {
+		for i := range aeiTbl.Rows {
+			if aeiTbl.Rows[i].GetUint16("SHINE_ITEM_ID") == info.ID {
+				if aid := aeiTbl.Rows[i].GetUint16("ItemActionID"); aid > 0 {
+					if iaTbl := h.getSHN("ItemAction"); iaTbl != nil {
+						if iaRow := iaTbl.FindRowInt("ItemActionID", int64(aid)); iaRow != nil {
+							if ct := iaRow.GetUint32("CoolTime"); ct > 0 {
+								return ct
+							}
+						}
+					}
+				}
+				break
+			}
+		}
+	}
+	if info.ItemUseSkill != "" && info.ItemUseSkill != "-" && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if sk := h.dataStore.SkillCatalog.GetByInx(info.ItemUseSkill); sk != nil && sk.DlyTimeMs > 0 {
+			return uint32(sk.DlyTimeMs)
+		}
+	}
+	return 0
 }
 
 // executeItemUseNow ejecuta inmediatamente el efecto y consumo de un ítem (llamado directo o al completar CastingTime).
@@ -4986,8 +5086,11 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 	}
 	nowUse := time.Now()
 
-	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara evento/efecto sin consumir el ítem equipado
+	// sp_ItemUseReq_Equip (0x005415D0..0x0054167F): Box 8 dispara ItemActionObserveManager / efecto sin consumir el ítem equipado
 	if invenType == 8 {
+		if player.ItemActions != nil {
+			h.EventRunByItemUse(player, usedItemID)
+		}
 		if usedItemInfo != nil {
 			_ = h.applySpecialItemUseEffect(player, srcItem, usedItemInfo)
 		}
@@ -5039,16 +5142,44 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 						player.Char.CurSP = player.MaxSP
 					}
 					spChanged = true
-				case 2: // 0x0059C950: smo_CureCurse(0x21, val)
+				case 2: // 0x0059C950: smo_CureCurse(0x21 = Poison, val)
 					h.removePlayerAbStatesBySubState(player, 0x21)
-				case 3: // 0x0059C95C: smo_CureCurse(0x22, val)
+				case 3: // 0x0059C95C: smo_CureCurse(0x22 = Disease, val)
 					h.removePlayerAbStatesBySubState(player, 0x22)
-				case 4: // 0x0059C968: AbState apply (as_FromIndex) con duración oficial de AbState.shn
-					if eff.UseAbstateIndex > 0 {
-						abID := uint16(eff.UseAbstateIndex)
-						abName, abDur := h.resolveAbStateDuration(abID)
-						h.applyOneAbStateToPlayer(player, abID, abName, 1, abDur, true, nil)
+				case 4: // 0x0059C968: AbState apply (as_FromIndex): en ItemUseEffect.shn las 117 filas usan UseAbstateName + UseValue(strength)
+					strength := val
+					if strength <= 0 {
+						strength = 1
 					}
+					var abID uint16
+					var abName string
+					var abDur time.Duration
+					var sub *SubAbStateDef
+					if eff.UseAbstateName != "" && eff.UseAbstateName != "-" {
+						if id, dur, def, sDef, ok := h.resolveAbStateInfo(eff.UseAbstateName, strength); ok && id > 0 {
+							abID = id
+							abDur = dur
+							sub = sDef
+							if def != nil {
+								abName = def.InxName
+							} else {
+								abName = eff.UseAbstateName
+							}
+						} else if id, dur := h.resolveAbStateByInx(eff.UseAbstateName); id > 0 {
+							abID = id
+							abName = eff.UseAbstateName
+							abDur = dur
+						}
+					}
+					if abID == 0 && eff.UseAbstateIndex > 0 {
+						abID = uint16(eff.UseAbstateIndex)
+						abName, abDur = h.resolveAbStateDuration(abID)
+					}
+					if abID > 0 {
+						h.applyOneAbStateToPlayer(player, abID, abName, strength, abDur, true, sub)
+					}
+				case 5: // UE_CURSEREMOVE (0x23 = Curse)
+					h.removePlayerAbStatesBySubState(player, 0x23)
 				case 7: // 0x0059C860..0x0059C88E: Full HP & SP (push 0x1869F = 99999)
 					player.Char.CurHP = player.MaxHP
 					player.Char.CurSP = player.MaxSP
@@ -5058,6 +5189,8 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 					for _, ss := range []uint16{0x21, 0x22, 0x23, 0x15, 0x16, 0x17, 0x1B, 0x1C, 0x60} {
 						h.removePlayerAbStatesBySubState(player, ss)
 					}
+				case 9: // UE_ACTIONITEM: disparar ItemAction por ID de ítem
+					h.triggerItemActionsForItemID(player, usedItemID)
 				}
 			}
 			applyEff(eff.UseEffectA, eff.UseValueA)
@@ -5099,19 +5232,15 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 		_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
 	}
 
-	// Registrar y persistir cooldown si el ítem declara CoolTime > 0 en ItemInfoServer.shn
-	if tbl := h.getSHN("ItemInfoServer"); tbl != nil && usedItemName != "" {
-		if row := tbl.FindRow("InxName", usedItemName); row != nil {
-			if ct := row.GetUint32("CoolTime"); ct > 0 {
-				if player.ItemCooldowns == nil {
-					player.ItemCooldowns = make(map[uint16]time.Time)
-				}
-				cdEnd := nowUse.Add(time.Duration(ct) * time.Millisecond)
-				player.ItemCooldowns[usedItemID] = cdEnd
-				if h.charRepo != nil {
-					_ = h.charRepo.SetItemActionCoolTime(player.Char.ID, int16(usedItemID), cdEnd)
-				}
-			}
+	// Registrar y persistir cooldown desde tablas SHN reales (MoverMain/Riding/ItemAction/ActiveSkill)
+	if ct := h.lookupItemCooldownMs(usedItemInfo, 0); ct > 0 {
+		if player.ItemCooldowns == nil {
+			player.ItemCooldowns = make(map[uint16]time.Time)
+		}
+		cdEnd := nowUse.Add(time.Duration(ct) * time.Millisecond)
+		player.ItemCooldowns[usedItemID] = cdEnd
+		if h.charRepo != nil {
+			_ = h.charRepo.SetItemActionCoolTime(player.Char.ID, int16(usedItemID), cdEnd)
 		}
 	}
 
@@ -5170,8 +5299,38 @@ func (h *Handler) removePlayerAbStatesBySubState(player *ZonePlayer, subState ui
 	if player == nil || len(player.ActiveStates) == 0 {
 		return
 	}
-	for id := range player.ActiveStates {
+	var toRemove []uint16
+	var skillCat *SkillCatalog
+	if h != nil && h.dataStore != nil {
+		skillCat = h.dataStore.SkillCatalog
+	}
+	for id, st := range player.ActiveStates {
 		if id == subState {
+			toRemove = append(toRemove, id)
+			continue
+		}
+		if skillCat == nil || st == nil {
+			continue
+		}
+		def := skillCat.LookupAbStateByAnyID(id)
+		if def == nil && st.Name != "" {
+			def = skillCat.LookupAbState(st.Name)
+		}
+		if def == nil {
+			continue
+		}
+		if def.ID == subState || def.RawID == subState {
+			toRemove = append(toRemove, id)
+			continue
+		}
+		if sub := skillCat.LookupSubAbState(def.SubAbState, st.Level); sub != nil && uint16(sub.Type) == subState {
+			toRemove = append(toRemove, id)
+		}
+	}
+	for _, id := range toRemove {
+		if h != nil {
+			h.removeAndNotifyPlayerAbState(player, player.CurrentMap, id)
+		} else {
 			player.RemoveAbState(id)
 		}
 	}

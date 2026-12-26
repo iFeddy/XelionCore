@@ -1619,8 +1619,8 @@ func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packe
 				errCode = 2
 			} else {
 				_ = h.charRepo.SetWeaponTitle(wepItem.ItemKey, licItem.ItemKey, int16(mobID), player.Char.ID, player.Char.Name)
-				_ = h.charRepo.SetItemOption(wepItem.ItemKey, 200, int64(mobID))
-				_ = h.charRepo.SetItemOption(wepItem.ItemKey, 201, 0)
+				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPLicenseMob, int64(mobID))
+				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPKillCount, 0)
 			}
 		} else {
 			var clearKey int64
@@ -1628,8 +1628,9 @@ func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packe
 				clearKey = licItem.ItemKey
 			}
 			_ = h.charRepo.ClearWeaponTitle(wepItem.ItemKey, int16(mobID), clearKey, 1, 0, 0)
-			_ = h.charRepo.SetItemOption(wepItem.ItemKey, 200, 0)
-			_ = h.charRepo.SetItemOption(wepItem.ItemKey, 201, 0)
+			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPLicenseMob, 0)
+			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPKillCount, 0)
+			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPTitleID, 0)
 		}
 	}
 
@@ -1654,21 +1655,35 @@ func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 	if h == nil || player == nil || player.Char == nil || h.charRepo == nil || mobID == 0 {
 		return
 	}
-	equips, err := h.charRepo.GetItemsByStorage(player.Char.ID, 0)
-	if err != nil {
-		return
+	equips, err := h.charRepo.GetItemsByStorage(player.Char.ID, 8)
+	if err != nil || len(equips) == 0 {
+		equips, err = h.charRepo.GetItemsByStorage(player.Char.ID, 0)
+		if err != nil {
+			return
+		}
 	}
 	for _, eq := range equips {
+		if eq == nil {
+			continue
+		}
 		opts, _ := h.charRepo.GetItemOptions(eq.ItemKey)
 		if len(opts) == 0 {
 			continue
 		}
-		targetMob := uint16(opts[200])
+		targetMob := uint16(opts[iotWPLicenseMob])
+		if targetMob == 0 {
+			targetMob = uint16(opts[200])
+		}
 		if targetMob != mobID {
 			continue
 		}
-		newKills := opts[201] + 1
-		_ = h.charRepo.SetItemOption(eq.ItemKey, 201, newKills)
+		prevKills := opts[iotWPKillCount]
+		if prevKills == 0 && opts[201] > 0 {
+			prevKills = opts[201]
+		}
+		newKills := prevKills + 1
+		_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPLicenseMob, int64(mobID))
+		_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPKillCount, newKills)
 
 		if player.Client != nil {
 			incCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_MOBINC_CMD)
@@ -1679,16 +1694,21 @@ func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 		// Evaluar grado alcanzado según WeaponTitleData.shn
 		if h.dataStore != nil && h.dataStore.WeaponTitleCatalog != nil {
 			var bestGrade uint8
+			var reached bool
 			for _, def := range h.dataStore.WeaponTitleCatalog.Rows {
-				if def.MobID == mobID && uint32(newKills) >= def.MobKillCount && def.Level > bestGrade {
+				if def.MobID == mobID && uint32(newKills) >= def.MobKillCount && (!reached || def.Level >= bestGrade) {
 					bestGrade = def.Level
+					reached = true
 				}
 			}
-			if bestGrade > 0 && player.Client != nil {
-				grCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_GRADE_CMD)
-				grCmd.WriteUint16(uint16(eq.Storage))
-				grCmd.WriteByte(bestGrade)
-				_ = player.Client.SendPacket(grCmd)
+			if reached {
+				_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPTitleID, int64(mobID))
+				if player.Client != nil {
+					grCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_GRADE_CMD)
+					grCmd.WriteUint16(uint16(eq.Storage))
+					grCmd.WriteByte(bestGrade)
+					_ = player.Client.SendPacket(grCmd)
+				}
 			}
 		}
 	}

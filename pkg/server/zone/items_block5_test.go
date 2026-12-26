@@ -134,16 +134,17 @@ func TestBlock5_InitItemDefaultOptionsAndAttrSerialization(t *testing.T) {
 	player.Char.Level = 50
 	player.Char.Job = 1
 
-	// 1. Verificar roundtrip de serialización para Class 10 (Decoration 8B), Class 18 (4B), Class 24 (Amount 4B), Class 39 (1B)
-	ts := uint32(time.Now().Add(30 * 24 * time.Hour).Unix())
-	c10 := &ItemAttributeClass{ItemClass: 10, UseableDateTime: ts, DeleteDateTime: ts + 3600}
+	// 1. Verificar roundtrip de serialización para Class 10 (Decoration 8B: DeleteDateTime@0 + IsPutOnBelonged@4, Zone.pdb ShineItemAttr_Decoration),
+	//    Class 18 (4B), Class 24 (Amount 4B), Class 39 (1B)
+	ts := EncodeShineDateTime(time.Now().Add(30 * 24 * time.Hour))
+	c10 := &ItemAttributeClass{ItemClass: 10, DeleteDateTime: ts, IsPutOnBelonged: true}
 	b10 := c10.iac_fill2buffer()
 	if len(b10) != 8 {
 		t.Fatalf("Class 10 buffer len = %d, want 8", len(b10))
 	}
 	dec10 := &ItemAttributeClass{ItemClass: 10}
-	if !dec10.iac_fill2struct(b10) || dec10.UseableDateTime != ts || dec10.DeleteDateTime != ts+3600 {
-		t.Errorf("Class 10 roundtrip mismatch: got useable=%d del=%d", dec10.UseableDateTime, dec10.DeleteDateTime)
+	if !dec10.iac_fill2struct(b10) || dec10.DeleteDateTime != ts || !dec10.IsPutOnBelonged {
+		t.Errorf("Class 10 roundtrip mismatch: got del=0x%08X belonged=%v", dec10.DeleteDateTime, dec10.IsPutOnBelonged)
 	}
 
 	c24 := &ItemAttributeClass{ItemClass: 24, Lot: 1, Amount: 25000}

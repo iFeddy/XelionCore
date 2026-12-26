@@ -1,0 +1,20 @@
+Hacé una auditoría exhaustiva del departamento de **Títulos de Arma, Títulos de Personaje y Álbum de Colección / Cartas** (`NC_WT` Dept 23 — 13 opcodes, `NC_CT` Dept 24 — 10 opcodes, `NC_COLLECT` Dept 49 — 20 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - **WeaponTitle:** `data/WeaponTitleData.shn` (16 columnas: `MobID`, `Level`, `Prefix`, `Suffix`, `MobKillCount`, `MinAdd`, `MaxAdd`, `SP1..3_Reference`, `SP1..3_Type`, `SP1..3_Value`)
+   - **CharacterTitle:** `data/CharacterTitleData.shn`, `data/CharacterTitleStateServer.shn`, `data/View/CharacterTitleStateView.shn`
+   - **CollectCard:** `data/CollectCard.shn`, `data/CollectCardDropRate.shn`, `data/CollectCardGroupDesc.shn`, `data/CollectCardMobGroup.shn`, `data/CollectCardReward.shn`, `data/CollectCardStarRate.shn`, `data/CollectCardTitle.shn`, `data/View/CollectCardView.shn`
+
+2. **Código Go y DB a auditar:**
+   - `pkg/server/zone/titles_collect.go`, `minihouse_pet_wt.go`, `character.go`, `drops.go`, `phase15_catalogs.go`, `item_attr.go` (`Class 16`, `Class 30`, `Class 31`, `Class 5` mobkills/title)
+   - `pkg/database/` y `database/procedures_character.sql` (tablas de títulos y colección de cartas)
+
+3. **Qué chequear sin omitir nada:**
+   - **WeaponTitle (`NC_WT`):** que al equipar un arma con título activo se apliquen realmente los bonos de `WeaponTitleData.shn` (`MinAdd`/`MaxAdd` y `SP1..3_Reference/Type/Value`) en `RecalculateEquipmentStatsWithDetails` y en combate contra el `MobID` correspondiente; además verificar cambio de título, título personalizado (`UserTitle` 21B) y limpieza con `LicenceClear`.
+   - **CharacterTitle (`NC_CT`):** todos los triggers de desbloqueo (`CharacterTitleData.shn`), aplicación de buffs/stats del título equipado (`CharacterTitleStateServer.shn`), persistencia en DB y broadcast en `BRIEFINFO` / cambio de título.
+   - **CollectCard (`NC_COLLECT`):** drop de cartas cerradas (`Class 30`) según `CollectCardDropRate.shn` y `CollectCardMobGroup.shn`, apertura (`UseItemCardOpen`) sorteando carta y estrellas según `CollectCardStarRate.shn`, registro de cartas (`Class 31`, layout verificado `Serial@0` + `Star@4`) en el álbum, entrega de recompensas (`CollectCardReward.shn`) y títulos de colección (`CollectCardTitle.shn`).
+   - Paridad binaria de todos los opcodes C2S/S2C contra `Zone.pdb`, `XelZone.exe` y `Fiesta.bin.asm`.
+
+4. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y tabla de cobertura columna por columna de los 12 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

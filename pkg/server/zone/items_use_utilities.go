@@ -35,11 +35,19 @@ func (h *Handler) handleFoodEatCmd(client *network.Client, pkt *protocol.Packet)
 	if feedItem == nil {
 		return
 	}
-	// Buscar montura o mascota activa para aplicar iac_FoodEat
-	var iac ItemAttributeClass
-	iac.iac_SetPetID(feedItem.ItemID)
-	restored := iac.iac_FoodEat(200)
-	_ = h.charRepo.SetItemOption(feedItem.ItemKey, iotPetHungry, int64(restored))
+	foodInx := ""
+	var feedAmt uint16
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(feedItem.ItemID); ok && info != nil {
+			foodInx = info.InxName
+			if eff, hasEff := h.itemStore.GetItemUseEffect(info.InxName); hasEff && eff != nil && eff.UseValueA > 0 {
+				feedAmt = eff.UseValueA
+			}
+		}
+	}
+	if _, fed := h.feedPlayerMoverWithFood(player, foodInx, feedAmt); fed {
+		h.consumeItemUnits(player, feedItem, 1)
+	}
 }
 
 // === Dept 12: UseAbort (`0x3019`), ActionByItem (`0x2067`), Minimon (`0x3050`, `0x1124..0x112A`) ===
@@ -82,14 +90,11 @@ func (h *Handler) handleActionByItemReq(client *network.Client, pkt *protocol.Pa
 		sendAck(0x0701, 0)
 		return
 	}
-	emoticonID := uint8(1)
-	if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
-		if row := tbl.FindRow("InxName", info.InxName); row != nil {
-			if e := row.GetUint16("EmoticonID"); e > 0 {
-				emoticonID = uint8(e)
-			}
-		}
+	emoticonID := h.resolveActionItemEmoticon(info)
+	if emoticonID == 0 {
+		emoticonID = 1
 	}
+	h.triggerItemActionsForItemID(player, it.ItemID)
 	sendAck(0x0700, emoticonID)
 }
 
@@ -295,15 +300,37 @@ func (h *Handler) handleMHFurnitureEndureKitUseReq(client *network.Client, pkt *
 		return
 	}
 
-	days := uint32(30)
+	// Validar ItemFunc == 2 (ITEMFUNC_ENDUREKIT_F) si el ítem tiene definición en ItemInfo.shn
+	hours := uint32(30 * 24)
 	if h.itemStore != nil {
 		if info, ok := h.itemStore.GetItemInfo(kit.ItemID); ok && info != nil {
-			if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
-				days = uint32(eff.UseValueA)
+			if info.ItemFunc != 0 && info.ItemFunc != 2 {
+				sendAck(0, 0x1A74)
+				return
+			}
+			if ceTbl := h.getSHN("ChargedEffect"); ceTbl != nil && info.InxName != "" {
+				if ceRow := ceTbl.FindRow("ItemID", info.InxName); ceRow != nil {
+					if kh := ceRow.GetUint16("KeepTime_Hour"); kh > 0 {
+						hours = uint32(kh)
+					} else if ev := ceRow.GetUint16("EffectValue"); ev > 0 {
+						// Si EffectValue referencia un Handle de MiniHouseEndure.shn, tomar Endure[0]
+						if mheTbl := h.getSHN("MiniHouseEndure"); mheTbl != nil {
+							if mheRow := mheTbl.FindRowInt("Handle", int64(ev)); mheRow != nil && mheRow.ColumnCount() > 1 {
+								if h0 := mheRow.GetIntAt(1); h0 > 0 {
+									hours = uint32(h0)
+								}
+							}
+						} else {
+							hours = uint32(ev)
+						}
+					}
+				}
+			} else if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
+				hours = uint32(eff.UseValueA) * 24
 			}
 		}
 	}
-	newEndure := encodeShineEndTimeDays(uint32(time.Now().Unix()), days)
+	newEndure := EncodeShineDateTime(time.Now().Add(time.Duration(hours) * time.Hour))
 	_ = h.charRepo.FurnitureEndureUpdate(player.Char.ID, kit.ItemKey, 0, int16(kit.Flags), int64(furnHandle), iotEndureEndTime, int64(newEndure))
 	h.consumeItemUnits(player, kit, 1)
 
@@ -367,14 +394,25 @@ func (h *Handler) handleEndureChargeCommon(player *ZonePlayer, pkt *protocol.Pac
 	addEndure := uint32(0)
 	maxEndure := uint32(0)
 	if h.itemStore != nil {
+		ceTbl := h.getSHN("ChargedEffect")
 		if info, ok := h.itemStore.GetItemInfo(kit.ItemID); ok && info != nil {
-			if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
-				addEndure = uint32(eff.UseValueA)
+			// Validar ChargedEffect.shn (EffectEnum==27, EffectValue) primero; fallback ItemUseEffect
+			if ceTbl != nil && info.InxName != "" {
+				if row := ceTbl.FindRow("ItemID", info.InxName); row != nil && row.GetUint32("EffectEnum") == 27 {
+					if ev := row.GetUint16("EffectValue"); ev > 0 {
+						addEndure = uint32(ev)
+					}
+				}
+			}
+			if addEndure == 0 {
+				if eff, ok := h.itemStore.GetItemUseEffect(info.InxName); ok && eff != nil && eff.UseValueA > 0 {
+					addEndure = uint32(eff.UseValueA)
+				}
 			}
 		}
 		if tInfo, ok := h.itemStore.GetItemInfo(target.ItemID); ok && tInfo != nil {
-			if tbl := h.getSHN("ChargedEffect"); tbl != nil && tInfo.InxName != "" {
-				if row := tbl.FindRow("ItemID", tInfo.InxName); row != nil {
+			if ceTbl != nil && tInfo.InxName != "" {
+				if row := ceTbl.FindRow("ItemID", tInfo.InxName); row != nil && (row.GetUint32("EffectEnum") == 28 || row.GetUint16("EffectValue") > 0) {
 					if ev := row.GetUint16("EffectValue"); ev > 0 {
 						maxEndure = uint32(ev)
 					}
@@ -472,10 +510,14 @@ func (h *Handler) handleEquipBelongedCancelUseReq(client *network.Client, pkt *p
 		sendAck(0x288D)
 		return
 	}
-	// 0x0051BD03: cancel.Grade != target.Grade -> 0x288F
+	// 0x0051BCE0: validar ItemFunc == 6 (ITEMFUNC_PUTON_CLEAR -> 0x288E) y 0x0051BD03: cancel.Grade != target.Grade -> 0x288F
 	if h.itemStore != nil {
 		cInfo, cOk := h.itemStore.GetItemInfo(cancelIt.ItemID)
 		tInfo, tOk := h.itemStore.GetItemInfo(targetIt.ItemID)
+		if cOk && cInfo != nil && cInfo.ItemFunc != 0 && cInfo.ItemFunc != 6 {
+			sendAck(0x288E)
+			return
+		}
 		if cOk && tOk && cInfo != nil && tInfo != nil && cInfo.Grade != tInfo.Grade {
 			sendAck(0x288F)
 			return
@@ -527,7 +569,7 @@ func (h *Handler) handleChatColorChangeReq(client *network.Client, pkt *protocol
 		sendAck(0x3605, 0) // 0x0051E880: celda vacía o lot == 0
 		return
 	}
-	// Determinar tipo de tinte (ChatColor01=Font, ChatColor02=Balloon, ChatColor03=Both) y validar DemandLv
+	// Determinar tipo de tinte desde ChargedEffect.shn (EffectEnum==36: EffectValue 1=Font, 2=Balloon, 3=Both)
 	isFont := true
 	isBalloon := false
 	if h.itemStore != nil {
@@ -536,13 +578,28 @@ func (h *Handler) handleChatColorChangeReq(client *network.Client, pkt *protocol
 				sendAck(0x3606, 0) // 0x0051E8FE
 				return
 			}
-			switch strings.ToLower(strings.TrimSpace(info.InxName)) {
-			case "chatcolor01":
-				isFont, isBalloon = true, false
-			case "chatcolor02":
-				isFont, isBalloon = false, true
-			case "chatcolor03":
-				isFont, isBalloon = true, true
+			resolvedFromSHN := false
+			if ceTbl := h.getSHN("ChargedEffect"); ceTbl != nil && info.InxName != "" {
+				if row := ceTbl.FindRow("ItemID", info.InxName); row != nil && row.GetUint32("EffectEnum") == 36 {
+					switch row.GetUint16("EffectValue") {
+					case 1:
+						isFont, isBalloon, resolvedFromSHN = true, false, true
+					case 2:
+						isFont, isBalloon, resolvedFromSHN = false, true, true
+					case 3:
+						isFont, isBalloon, resolvedFromSHN = true, true, true
+					}
+				}
+			}
+			if !resolvedFromSHN {
+				switch strings.ToLower(strings.TrimSpace(info.InxName)) {
+				case "chatcolor01":
+					isFont, isBalloon = true, false
+				case "chatcolor02":
+					isFont, isBalloon = false, true
+				case "chatcolor03":
+					isFont, isBalloon = true, true
+				}
 			}
 		}
 	}
@@ -622,6 +679,15 @@ func (h *Handler) handleTermExtendReq(client *network.Client, pkt *protocol.Pack
 	extInfo, _ := h.itemStore.GetItemInfo(extIt.ItemID)
 	termInfo, _ := h.itemStore.GetItemInfo(termIt.ItemID)
 	addHours := uint32(24 * 7)
+	if extInfo != nil && extInfo.InxName != "" {
+		if ceTbl := h.getSHN("ChargedEffect"); ceTbl != nil {
+			if ceRow := ceTbl.FindRow("ItemID", extInfo.InxName); ceRow != nil {
+				if kh := ceRow.GetUint16("KeepTime_Hour"); kh > 0 {
+					addHours = uint32(kh)
+				}
+			}
+		}
+	}
 	if tbl := h.getSHN("TermExtendMatch"); tbl != nil && extInfo != nil && termInfo != nil {
 		matched := false
 		for _, r := range tbl.Rows {
@@ -637,25 +703,40 @@ func (h *Handler) handleTermExtendReq(client *network.Client, pkt *protocol.Pack
 		}
 	}
 
-	// 0x0051F237..0x0051F2E2: extender en horas con tope estricto now + 2160h (90 días)
+	// 0x0051F237..0x0051F2E2: extender en horas usando formato oficial ShineDateTime con tope now + 2160h (90 días)
 	opts, _ := h.charRepo.GetItemOptions(termIt.ItemKey)
-	nowSec := uint32(time.Now().Unix())
-	baseSec := uint32(opts[iotUseableDateTime])
-	if baseSec < nowSec {
-		baseSec = nowSec
+	now := time.Now()
+	baseTime := now
+	rawExisting := opts[iotUseableDateTime]
+	if rawExisting == 0 {
+		rawExisting = opts[iotDeleteDateTime]
 	}
-	newEnd := baseSec + addHours*3600
-	maxEnd := nowSec + 2160*3600 // 0x870 = 2160 horas = 90 días
-	if newEnd > maxEnd {
-		newEnd = maxEnd
+	if rawExisting > 0 {
+		if dt, ok := DecodeShineDateTime(uint32(rawExisting)); ok && dt.Year() >= 2000 && dt.Year() <= 2100 {
+			if dt.After(baseTime) {
+				baseTime = dt
+			}
+		} else if rawExisting > now.Unix() {
+			baseTime = time.Unix(rawExisting, 0)
+		}
 	}
-	_ = h.charRepo.SetItemOption(termIt.ItemKey, iotUseableDateTime, int64(newEnd))
+	newEndTime := baseTime.Add(time.Duration(addHours) * time.Hour)
+	maxEndTime := now.Add(2160 * time.Hour) // 0x870 = 2160 horas = 90 días
+	if newEndTime.After(maxEndTime) {
+		newEndTime = maxEndTime
+	}
+	newEndSDT := EncodeShineDateTime(newEndTime)
+	_ = h.charRepo.SetItemOption(termIt.ItemKey, iotUseableDateTime, int64(newEndSDT))
+	_ = h.charRepo.SetItemOption(termIt.ItemKey, iotDeleteDateTime, int64(newEndSDT))
+	if termInfo != nil && (termInfo.Class == 9 || termInfo.Class == 26 || termInfo.Class == 37) {
+		_ = h.charRepo.SetItemOption(termIt.ItemKey, iotEndureEndTime, int64(newEndSDT))
+	}
 	h.consumeItemUnits(player, extIt, 1)
 	h.sendCellChangeFull(client, 9, int16(termSlot), termIt, 0xFFFF)
 	sendAck(0x3618)
 
 	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
-		h.gameLogDispatcher.EnqueueType6(11, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(termIt.ItemID), int64(newEnd))
+		h.gameLogDispatcher.EnqueueType6(11, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, int(termIt.ItemID), int64(newEndSDT))
 	}
 }
 
@@ -733,9 +814,52 @@ func (h *Handler) handleClassChangeReq(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
+	// 0x0051FCC0..0x0051FEA0: borrar skills exclusivas del 3.er job anterior y reembolsar costo en Cen
+	var refundCen int64
+	if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if learned, err := h.charRepo.GetCharacterSkills(player.Char.ID); err == nil {
+			for _, sk := range learned {
+				if sk == nil {
+					continue
+				}
+				var remove bool
+				var scrollInx string
+				if sk.SkillNo >= PassiveSkillIDOffset {
+					if ps := h.dataStore.SkillCatalog.PassivesByID[sk.SkillNo-PassiveSkillIDOffset]; ps != nil && ps.UseClass > 0 {
+						if !h.dataStore.SkillCatalog.CanClassUseSkill(ps.UseClass, newClass) {
+							remove = true
+							scrollInx = ps.InxName
+						}
+					}
+				} else if as := h.dataStore.SkillCatalog.Get(sk.SkillNo); as != nil && as.UseClass > 0 {
+					if !h.dataStore.SkillCatalog.CanClassUseSkill(as.UseClass, newClass) {
+						remove = true
+						scrollInx = as.InxName
+					}
+				}
+				if remove {
+					_ = h.charRepo.DeleteCharacterSkill(player.Char.ID, int16(sk.SkillNo))
+					if player.LearnedSkills != nil {
+						delete(player.LearnedSkills, sk.SkillNo)
+					}
+					if scrollInx != "" && h.itemStore != nil {
+						if sInfo, ok := h.itemStore.GetItemInfoByName(scrollInx); ok && sInfo != nil && sInfo.BuyPrice > 0 {
+							refundCen += int64(sInfo.BuyPrice)
+						}
+					}
+				}
+			}
+		}
+	}
+
 	player.Char.Job = newClass
 	player.Char.Sync()
+	if refundCen > 0 {
+		player.Char.TCharacterState.Money += refundCen
+		h.syncPlayerMoney(player)
+	}
 	_ = h.charRepo.UpdateCharacter(player.Char)
+	player.RecalculatePassiveStats(h.dataStore)
 	h.consumeItemUnits(player, stuff, 1)
 
 	// gds_NC_ITEMDB_CLASS_CHANGE_ACK (0x004696C1): emite SOLO 0x305F (NO 0x3060!)
@@ -860,6 +984,28 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 	}
 
 	var granted []*database.Item
+	applyUpgradeAndSync := func(created *database.Item, upgMin, upgMax int) {
+		if created == nil || h.charRepo == nil || upgMax <= 0 {
+			return
+		}
+		if upgMin < 0 {
+			upgMin = 0
+		}
+		if upgMax < upgMin {
+			upgMax = upgMin
+		}
+		upg := upgMin
+		if upgMax > upgMin {
+			upg += rand.Intn(upgMax - upgMin + 1)
+		}
+		if upg > 0 {
+			_ = h.charRepo.SetItemOption(created.ItemKey, iotUpgradeGrade, int64(upg))
+			if player.Client != nil {
+				h.sendCellChangeFull(player.Client, 9, created.Storage, created, 0xFFFF)
+			}
+		}
+	}
+
 	if container, ok := h.itemStore.GetContainer(info.InxName); ok && container != nil && len(container.Rewards) > 0 {
 		if container.MinLot >= len(container.Rewards) && container.MinLot > 1 {
 			// Entrega múltiple garantizada (ej. cápsulas/cofres con minLot == len(rewards))
@@ -871,43 +1017,54 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 						lot = 1
 					}
 					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
+						applyUpgradeAndSync(created, r.UpgradeMin, r.UpgradeMax)
 						granted = append(granted, created)
 					}
 				}
 			}
 		} else {
+			numRolls := container.MinLot
+			if numRolls <= 0 {
+				numRolls = 1
+			}
+			if container.MaxLot > numRolls {
+				numRolls += rand.Intn(container.MaxLot - numRolls + 1)
+			}
 			totalRate := 0
 			for _, r := range container.Rewards {
 				if r.Rate > 0 {
 					totalRate += r.Rate
 				}
 			}
-			var picked *item.TreasureRewardItem
-			if totalRate > 0 {
-				roll := rand.Intn(totalRate)
-				acc := 0
-				for i := range container.Rewards {
-					r := &container.Rewards[i]
-					if r.Rate <= 0 {
-						continue
+			for rollIdx := 0; rollIdx < numRolls; rollIdx++ {
+				var picked *item.TreasureRewardItem
+				if totalRate > 0 {
+					roll := rand.Intn(totalRate)
+					acc := 0
+					for i := range container.Rewards {
+						r := &container.Rewards[i]
+						if r.Rate <= 0 {
+							continue
+						}
+						acc += r.Rate
+						if roll < acc {
+							picked = r
+							break
+						}
 					}
-					acc += r.Rate
-					if roll < acc {
-						picked = r
-						break
-					}
+				} else {
+					picked = &container.Rewards[rand.Intn(len(container.Rewards))]
 				}
-			} else {
-				picked = &container.Rewards[0]
-			}
-			if picked != nil {
-				if rwInfo, ok := h.itemStore.GetItemInfoByName(picked.ItemID); ok && rwInfo != nil {
-					lot := uint32(picked.Lot)
-					if lot == 0 {
-						lot = 1
-					}
-					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
-						granted = append(granted, created)
+				if picked != nil {
+					if rwInfo, ok := h.itemStore.GetItemInfoByName(picked.ItemID); ok && rwInfo != nil {
+						lot := uint32(picked.Lot)
+						if lot == 0 {
+							lot = 1
+						}
+						if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
+							applyUpgradeAndSync(created, picked.UpgradeMin, picked.UpgradeMax)
+							granted = append(granted, created)
+						}
 					}
 				}
 			}
@@ -931,31 +1088,159 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 				baseCls = 5
 			}
 		}
+		// Agrupar filas válidas por columna Group y sortear 1 recompensa ponderada por Rate en cada grupo
+		type mvEntry struct {
+			itemID uint16
+			lot    uint32
+			rate   int
+		}
+		byGroup := make(map[uint8][]mvEntry)
+		var groupOrder []uint8
 		for _, r := range mvTbl.Rows {
-			if strings.EqualFold(r.GetString("MV_GroupItemInx"), info.InxName) {
-				reqCls := r.GetUint32("ChrClass")
-				if reqCls != 6 && reqCls != baseCls {
-					continue
+			if !strings.EqualFold(r.GetString("MV_GroupItemInx"), info.InxName) {
+				continue
+			}
+			reqCls := r.GetUint32("ChrClass")
+			if reqCls != 6 && reqCls != baseCls {
+				continue
+			}
+			rwIdx := strings.TrimSpace(r.GetString("ItemInx"))
+			rwInfo, ok := h.itemStore.GetItemInfoByName(rwIdx)
+			if !ok || rwInfo == nil {
+				continue
+			}
+			lot := r.GetUint32("Lot")
+			if lot == 0 {
+				lot = 1
+			}
+			grp := r.GetByte("Group")
+			if _, exists := byGroup[grp]; !exists {
+				groupOrder = append(groupOrder, grp)
+			}
+			byGroup[grp] = append(byGroup[grp], mvEntry{
+				itemID: rwInfo.ID,
+				lot:    lot,
+				rate:   int(r.GetUint16("Rate")),
+			})
+		}
+		for _, grp := range groupOrder {
+			entries := byGroup[grp]
+			if len(entries) == 0 {
+				continue
+			}
+			totalRate := 0
+			for _, e := range entries {
+				if e.rate > 0 {
+					totalRate += e.rate
 				}
-				rwIdx := strings.TrimSpace(r.GetString("ItemInx"))
-				if rwInfo, ok := h.itemStore.GetItemInfoByName(rwIdx); ok && rwInfo != nil {
-					lot := r.GetUint32("Lot")
-					if lot == 0 {
-						lot = 1
+			}
+			var chosen *mvEntry
+			if totalRate > 0 {
+				roll := rand.Intn(totalRate)
+				acc := 0
+				for i := range entries {
+					if entries[i].rate <= 0 {
+						continue
 					}
-					if created, added := h.addItemToInventory(player, rwInfo.ID, lot, nil); added {
-						granted = append(granted, created)
+					acc += entries[i].rate
+					if roll < acc {
+						chosen = &entries[i]
+						break
 					}
+				}
+			} else {
+				chosen = &entries[rand.Intn(len(entries))]
+			}
+			if chosen != nil {
+				if created, added := h.addItemToInventory(player, chosen.itemID, chosen.lot, nil); added {
+					granted = append(granted, created)
 				}
 			}
 		}
 	} else if h.dataStore != nil && h.dataStore.KQStore != nil {
 		// KingdomQuestRew.shn -> ShineReward.shn (cajas KQBox_* como KQBox_KingSlime)
+		grantShineReward := func(sr *kq.SHINE_REWARD) bool {
+			if sr == nil {
+				return false
+			}
+			switch sr.RewardType {
+			case kq.ShineRewardTypeItem:
+				itemID, _, found := h.igc_Getitem(sr.ArgumentString(), player.Char.Job)
+				if !found || itemID == 0xFFFF {
+					return false
+				}
+				qty := sr.Quantity
+				if qty == 0 {
+					qty = 1
+				}
+				var opts []item.ItemStatOption
+				if sr.OptionDegree > 0 {
+					if rInfo, ok := h.itemStore.GetItemInfo(itemID); ok && rInfo != nil {
+						opts = h.RollItemRandomOptions(rInfo.InxName)
+					}
+				}
+				created, added := h.addItemToInventory(player, itemID, qty, opts)
+				if !added || created == nil {
+					return false
+				}
+				// Aplicar Upgrade[0..9] ponderado desde ShineReward.shn si está definido
+				totalUpgRate := 0
+				for _, ur := range sr.Upgrade {
+					totalUpgRate += int(ur)
+				}
+				if totalUpgRate > 0 && h.charRepo != nil {
+					roll := rand.Intn(totalUpgRate)
+					acc := 0
+					for lv, ur := range sr.Upgrade {
+						acc += int(ur)
+						if roll < acc {
+							if lv > 0 {
+								_ = h.charRepo.SetItemOption(created.ItemKey, iotUpgradeGrade, int64(lv))
+								if player.Client != nil {
+									h.sendCellChangeFull(player.Client, 9, created.Storage, created, 0xFFFF)
+								}
+							}
+							break
+						}
+					}
+				}
+				granted = append(granted, created)
+				return true
+			case kq.ShineRewardTypeExp:
+				if sr.Quantity > 0 && player.Char != nil {
+					mapID := ""
+					if player.CurrentMap != nil {
+						mapID = player.CurrentMap.MapID
+					}
+					h.AddPlayerExpAndCheckLevelUp(player, uint64(sr.Quantity), 1, 1, 0, 0, mapID)
+					return true
+				}
+			case kq.ShineRewardTypeCen:
+				if sr.Quantity > 0 && player.Char != nil {
+					player.Char.TCharacterState.Money += int64(sr.Quantity)
+					h.syncPlayerMoney(player)
+					return true
+				}
+			case kq.ShineRewardTypeFame:
+				if sr.Quantity > 0 && player.Char != nil {
+					beforeFame := player.Char.TCharacterState.Fame
+					if h.charRepo != nil {
+						_ = h.charRepo.AddCharFame(player.Char.ID, int(sr.Quantity))
+					}
+					if player.Char.TCharacterState.Fame == beforeFame {
+						player.Char.TCharacterState.Fame += int(sr.Quantity)
+					}
+					return true
+				}
+			}
+			return false
+		}
 		for i := range h.dataStore.KQStore.Rewards {
 			rew := &h.dataStore.KQStore.Rewards[i]
 			if !strings.EqualFold(strings.TrimSpace(rew.BoxItemIndex()), info.InxName) {
 				continue
 			}
+			nonItemGranted := false
 			for slot := 0; slot < len(rew.Reward); slot++ {
 				if rew.Reward[slot] == 0 {
 					continue
@@ -965,44 +1250,25 @@ func (h *Handler) openTreasureChestItem(player *ZonePlayer, chestItem *database.
 					continue
 				}
 				sr, ok := h.dataStore.KQStore.GetShineReward(rew.Reward[slot])
-				if !ok || sr == nil || sr.RewardType != kq.ShineRewardTypeItem {
-					continue
-				}
-				itemID, _, found := h.igc_Getitem(sr.ArgumentString(), player.Char.Job)
-				if !found || itemID == 0xFFFF {
-					continue
-				}
-				qty := sr.Quantity
-				if qty == 0 {
-					qty = 1
-				}
-				if created, added := h.addItemToInventory(player, itemID, qty, nil); added {
-					granted = append(granted, created)
+				if ok && grantShineReward(sr) && sr.RewardType != kq.ShineRewardTypeItem {
+					nonItemGranted = true
 				}
 			}
 			// Si ningún roll salió por RNG, garantizar al menos el primer ítem válido de la caja KQ.
-			if len(granted) == 0 {
+			if len(granted) == 0 && !nonItemGranted {
 				for slot := 0; slot < len(rew.Reward); slot++ {
 					if rew.Reward[slot] == 0 {
 						continue
 					}
 					sr, ok := h.dataStore.KQStore.GetShineReward(rew.Reward[slot])
-					if !ok || sr == nil || sr.RewardType != kq.ShineRewardTypeItem {
-						continue
-					}
-					itemID, _, found := h.igc_Getitem(sr.ArgumentString(), player.Char.Job)
-					if !found || itemID == 0xFFFF {
-						continue
-					}
-					qty := sr.Quantity
-					if qty == 0 {
-						qty = 1
-					}
-					if created, added := h.addItemToInventory(player, itemID, qty, nil); added {
-						granted = append(granted, created)
+					if ok && grantShineReward(sr) {
 						break
 					}
 				}
+			}
+			if nonItemGranted && len(granted) == 0 {
+				h.consumeItemUnits(player, chestItem, 1)
+				return nil, true
 			}
 			break
 		}

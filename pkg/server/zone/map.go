@@ -306,6 +306,8 @@ type ZoneDroppedItem struct {
 	IsCenDrop      bool
 	UpgradeLevel   byte
 	StatOptions    []item.ItemStatOption
+	SavedOptions   map[int16]int64 // Preserva todas las opciones de tItemOptions cuando un jugador tira un ítem al suelo
+	DespawnAfter   time.Duration   // ItemInfoServer.shn Vanish (ms); 0 usa DefaultDropDespawnAge
 	CreatedAt      time.Time
 }
 
@@ -1636,7 +1638,11 @@ func (m *ZoneMap) CleanupExpiredDrops(maxAge time.Duration) {
 	var unlocked []*ZoneDroppedItem
 	now := time.Now()
 	for h, di := range m.droppedItems {
-		if now.Sub(di.CreatedAt) >= maxAge {
+		limit := maxAge
+		if di.DespawnAfter > 0 && maxAge >= DefaultDropDespawnAge {
+			limit = di.DespawnAfter
+		}
+		if now.Sub(di.CreatedAt) >= limit {
 			expired = append(expired, di)
 			delete(m.droppedItems, h)
 			continue
@@ -2187,6 +2193,9 @@ func (m *ZoneMap) MovePlayerCmd(p *ZonePlayer, fromX, fromY, toX, toY int, walk 
 	movePw.WriteUint16(speed)          // 0x12: speed (2 bytes)
 	movePw.WriteUint16(0)              // 0x14: moveattr (2 bytes, bit0=0)
 	m.syncMoveAOI(p, srvFromX, srvFromY, movePw)
+	if p.MoverHandle > 0 && m.handler != nil {
+		m.handler.syncMoverPosition(p, srvFromX, srvFromY)
+	}
 }
 
 // StopPlayer updates position and broadcasts stop to AOI according to sp_NC_ACT_STOP_REQ (0x00456FF0).
@@ -2225,6 +2234,9 @@ func (m *ZoneMap) StopPlayer(p *ZonePlayer, x, y int) {
 	pw.WriteInt32(int32(x))
 	pw.WriteInt32(int32(y))
 	m.syncMoveAOI(p, x, y, pw)
+	if p.MoverHandle > 0 && m.handler != nil {
+		m.handler.syncMoverPosition(p, x, y)
+	}
 }
 
 // JumpPlayer broadcasts player jump to AOI.

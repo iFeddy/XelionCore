@@ -1,0 +1,30 @@
+Hacé una auditoría exhaustiva del departamento de **Gremios, Academia de Gremios y Torneos de Gremios** (`NC_GUILD` Dept 29 — 268 opcodes, `NC_GUILD_ACADEMY` Dept 38 — 146 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` y `.json` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/GuildGradeData.shn`, `data/GuildGradeScoreData.shn`, `data/GuildLevelScoreData.shn`
+   - `data/GuildAcademy.shn`, `data/GuildAcademyLevelUp.shn`, `data/GuildAcademyRank.shn`
+   - `data/GuildTournament.shn`, `data/GuildTournamentLvGap.shn`, `data/GuildTournamentMasterBuff.shn`
+   - `data/GuildTournamentOccupy.shn`, `data/GuildTournamentRequire.shn`, `data/GuildTournamentReward.shn`
+   - `data/GuildTournamentScore.shn`, `data/GuildTournamentSkill.shn`, `data/GTWinScore.shn`
+   - `data/GTIBreedSubject.shn`, `data/GTIGetRate.shn`, `data/GTIGetRateGap.shn`, `data/GTIServer.shn`, `data/View/GTIView.shn`
+   - Referencia cliente: `data/Client/GuildTournamentSkillDesc.shn`
+
+2. **Archivos `.json` a verificar:**
+   - `data/World/Map/GuildTournament.json`
+   - `data/Script/WarBL.json`, `WarH.json`, `WarL.json`, `WarN.json`
+
+3. **Código Go y DB a auditar:**
+   - `pkg/server/world/guild_manager.go`, `s2s_coordinator.go`, `handler.go`
+   - `pkg/server/zone/s2s_wms.go`, `items_shop_storage.go` (Guild/Academy Storage), `handler_phase16.go`, `instance_cluster.go`, `pvp_hostility.go`
+   - `pkg/database/` y `database/procedures_character.sql` (tablas `tGuild*`, `tGuildAcademy*`, `tGuildTournament*`)
+
+4. **Qué chequear sin omitir nada:**
+   - Creación/disolución de gremio, rangos y permisos (invitar, expulsar, cambiar rango, storage, guerra, emblema), cambio de nombre/tipo, chat de gremio, alianzas y guerras de gremios (declaración, puntuación, rendición, fin por tiempo, PvP entre enemigos de guerra).
+   - Academia de gremios (`NC_GUILD_ACADEMY`): ingreso, graduación por nivel, recompensas (`GuildAcademy*.shn`), buffs de academia, ranking y banco de recompensas.
+   - Torneos de gremios (`GuildTournament*.shn` + `GTWinScore.shn`): inscripción, requisitos (`GuildTournamentRequire`), matchmaking/brackets, ocupación de torres/banderas (`GuildTournamentOccupy`), puntuación (`GuildTournamentScore`), skills y buff de master (`GuildTournamentSkill`, `GuildTournamentMasterBuff`), recompensas (`GuildTournamentReward`) y puertas/instancia.
+   - Sistema GTI (`GTI*.shn`): verificar si se usa en runtime o tiene columnas/tablas muertas.
+   - Paridad binaria de structs S2C variables (listados de miembros, rankings, torneos) y coordinación S2S `World <-> Zone`.
+
+5. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM / símbolo PDB y cobertura columna por columna de los 20 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

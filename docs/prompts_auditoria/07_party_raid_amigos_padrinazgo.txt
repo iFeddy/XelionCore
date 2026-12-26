@@ -1,0 +1,23 @@
+Hacé una auditoría exhaustiva del departamento de **Party, Raid, Amigos y Padrinazgo (Holy Promise)** (`NC_PARTY` Dept 14 — 49 opcodes, `NC_RAID` Dept 44 — 68 opcodes, `NC_FRIEND` Dept 21 — 32 opcodes, `NC_HOLY_PROMISE` Dept 37 — 48 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/PartyBonusByLvDiff.shn`
+   - `data/PartyBonusByMember.shn`
+   - `data/PartyBonusLimit.shn`
+   - `data/FriendPointReward.shn`
+   - `data/HolyPromiseReward.shn`
+
+2. **Código Go y DB a auditar:**
+   - `pkg/server/world/party_manager.go`, `raid_manager.go`, `friend_manager.go`, `holy_promise_manager.go`, `s2s_coordinator.go`
+   - `pkg/server/zone/s2s_wms.go`, `drops.go` (reparto de EXP/loot en party y raid, modo de drop, bonus por nivel y miembros), `abstate_engine.go` (auras de party `PartyState1..5`), `casino.go` (BelongDice party), `handler_phase16.go`
+   - `pkg/database/` y `database/procedures_character.sql` (`tFriend`, `tHolyPromise`, etc.)
+
+3. **Qué chequear sin omitir nada:**
+   - **Party & Raid:** creación, invitación, expulsión, cambio de líder, conversión Party -> Raid, chat de party/raid, sincronización en tiempo real de HP/SP/mapa/coordenadas/AbStates de miembros (`Zone <-> World`), permisos `CanMapParty`, límites de miembros (5 en Party / 15-40 en Raid), y verificación de que `PartyBonusByLvDiff.shn`, `PartyBonusByMember.shn` y `PartyBonusLimit.shn` gobiernen realmente la EXP sin fórmulas hardcodeadas.
+   - **Friends:** límite de slots (incluyendo `ChargedBonuses.ExtraFriendSlots` de `AddFriend_List`), solicitudes/rechazos, estado online/offline/mapa, puntos de amistad y recompensas reales desde `FriendPointReward.shn`.
+   - **Holy Promise (Master/Apprentice):** registro, requisitos de nivel, nivel-up rewards desde `HolyPromiseReward.shn`, invocación/teleport entre maestro y aprendiz, desvinculación y penalidades.
+   - Paridad binaria de todos los opcodes C2S/S2C y flujos S2S `wms_NC_*` contra `WorldManager.pdb`, `Zone.pdb` y `Fiesta.bin.asm`.
+
+4. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, símbolo PDB/ASM y tabla de cobertura de los 5 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

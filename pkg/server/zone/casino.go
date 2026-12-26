@@ -53,6 +53,22 @@ func (t *diceTaisaiTable) broadcast(pkt *protocol.PacketWriter) {
 	}
 }
 
+// belongDiceSession rastrea las tiradas únicas por drop en PartyDice (BelongDice.shn: DiceTimeLimit = 15s).
+type belongDiceSession struct {
+	ItemHandle uint16
+	ItemID     uint16
+	ExpiresAt  time.Time
+	UsedRolls  map[int32]bool
+	MemberRoll map[int]int32
+}
+
+var belongDiceSessions = struct {
+	mu       sync.Mutex
+	sessions map[uint16]*belongDiceSession
+}{
+	sessions: make(map[uint16]*belongDiceSession),
+}
+
 // ============================================================================
 // Dept 12: PROTO_NC_ITEM_DICE_GAME_START_REQ (0x303C) - BelongDice / PartyDice
 // ============================================================================
@@ -79,34 +95,90 @@ func (h *Handler) handleDiceGameStartReq(client *network.Client, pkt *protocol.P
 		return
 	}
 
+	// Leer DiceTimeLimit desde BelongDice.shn (default 15s)
+	diceLimitSec := 15
+	if bdTbl := h.getSHN("BelongDice"); bdTbl != nil && len(bdTbl.Rows) > 0 {
+		if lim := int(bdTbl.Rows[0].GetByte("DiceTimeLimit")); lim > 0 {
+			diceLimitSec = lim
+		}
+	}
+
+	now := time.Now()
+	belongDiceSessions.mu.Lock()
+	sess := belongDiceSessions.sessions[itemHandle]
+	if sess == nil || now.After(sess.ExpiresAt) || sess.ItemID != dropped.ItemID {
+		sess = &belongDiceSession{
+			ItemHandle: itemHandle,
+			ItemID:     dropped.ItemID,
+			ExpiresAt:  now.Add(time.Duration(diceLimitSec) * time.Second),
+			UsedRolls:  make(map[int32]bool),
+			MemberRoll: make(map[int]int32),
+		}
+		belongDiceSessions.sessions[itemHandle] = sess
+	}
+
+	// 0x00517D8D: byte[4] == 1; deduplicar tirada hasta 30 intentos (Zone.exe PartyDice)
+	var roll int32
+	if isYes == 1 {
+		if prev, already := sess.MemberRoll[player.Char.ID]; already {
+			roll = prev
+		} else {
+			for attempt := 0; attempt < 30; attempt++ {
+				cand := int32(rand.Intn(100) + 1)
+				if !sess.UsedRolls[cand] {
+					roll = cand
+					break
+				}
+				roll = cand
+			}
+			sess.UsedRolls[roll] = true
+			sess.MemberRoll[player.Char.ID] = roll
+		}
+	} else {
+		sess.MemberRoll[player.Char.ID] = 0
+	}
+	belongDiceSessions.mu.Unlock()
+
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
 
-	// 0x00517D8D: byte[4] == 1
-	var roll int32
-	if isYes == 1 {
-		roll = int32(rand.Intn(100) + 1)
-	}
 	if h.charRepo != nil {
 		if gameNo, err := h.charRepo.SetDiceGame(player.Char.ID, int64(itemHandle), fmt.Sprintf("%d", roll)); err == nil {
 			_ = h.charRepo.SetDiceLog(gameNo, player.Char.ID, 0, 0, 1, isYes, 0, int64(roll))
 		}
 	}
 
-	if player.CurrentMap != nil {
-		startCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_CMD)
-		startCmd.WriteUint16(player.MapObjectID)
-		startCmd.WriteInt32(roll)
-		player.CurrentMap.Broadcast(startCmd, 0)
+	// Resolver destinatarios elegibles: miembros cercanos de la party (o el propio jugador si no tiene party)
+	recipients := []*ZonePlayer{player}
+	if player.CurrentMap != nil && h.charRepo != nil {
+		if partyNo, _, _, err := h.charRepo.GetPartyByChar(player.Char.ID); err == nil && partyNo > 0 {
+			px, py := player.GetPosition()
+			if near := h.resolvePartyMembersInRange(player.CurrentMap, partyNo, int32(px), int32(py), 2500); len(near) > 0 {
+				if len(near) > 20 {
+					near = near[:20]
+				}
+				recipients = near
+			}
+		}
+	}
 
-		// sd_DiceGameSendMsgResult (0x0052EE9E): offset +0x1C escribe dropped.ItemID (NO itemHandle!)
-		resCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_RESULT_CMD)
-		resCmd.WriteUint16(0)
-		writeFixedStr(resCmd, player.Char.Name, 20)
-		resCmd.WriteInt32(roll)
-		resCmd.WriteUint16(dropped.ItemID)
-		player.CurrentMap.Broadcast(resCmd, 0)
+	startCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_START_CMD)
+	startCmd.WriteUint16(player.MapObjectID)
+	startCmd.WriteInt32(roll)
+
+	// sd_DiceGameSendMsgResult (0x0052EE9E): offset +0x1C escribe dropped.ItemID (NO itemHandle!)
+	resCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_DICE_GAME_RESULT_CMD)
+	resCmd.WriteUint16(0)
+	writeFixedStr(resCmd, player.Char.Name, 20)
+	resCmd.WriteInt32(roll)
+	resCmd.WriteUint16(dropped.ItemID)
+
+	for _, r := range recipients {
+		if r != nil && r.Client != nil {
+			_ = r.Client.SendPacket(startCmd)
+			_ = r.Client.SendPacket(resCmd)
+		}
 	}
 
 	if h.gameLogDispatcher != nil {

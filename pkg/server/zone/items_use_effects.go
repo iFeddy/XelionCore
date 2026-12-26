@@ -87,6 +87,18 @@ func (h *Handler) applySpecialItemUseEffect(
 				return h.applyAmountPoolPotion(player, srcItem, info, false)
 
 			case "UseSilverWings", "MemoryFeather": // UseItemWingStone / UseItemMemoryFeather
+				if len(player.SavedWingLocations) > 0 {
+					if loc, ok := player.SavedWingLocations[0]; ok && loc.MapID != "" {
+						res.warpMap, res.warpX, res.warpY = loc.MapID, loc.X, loc.Y
+						return res
+					}
+					for _, loc := range player.SavedWingLocations {
+						if loc.MapID != "" {
+							res.warpMap, res.warpX, res.warpY = loc.MapID, loc.X, loc.Y
+							return res
+						}
+					}
+				}
 				targetMap := "Rou"
 				if player.CurrentMap != nil && player.CurrentMap.MapID != "" {
 					targetMap = player.CurrentMap.MapID
@@ -112,7 +124,7 @@ func (h *Handler) applySpecialItemUseEffect(
 				return res
 
 			case "BossMobDetect": // UseItemBossMobDetect (KQ_SoulCrystal)
-				h.detectNearestBossMob(player)
+				h.detectNearestBossMob(player, fn.Broadcast)
 				return res
 
 			case "NoEffect": // Firecrackers / cosméticos sin efecto adicional
@@ -126,18 +138,50 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 2. UseItemByAbstate::uib_Effect (Zone.exe VA 0x0059C310 -> StateItem.shn)
+	// 2. UseItemByAbstate::uib_Effect (Zone.exe VA 0x0059C310 -> StateItem.shn):
+	//    itera TODAS las filas con ItemIDX coincidente y selecciona acumulando StaSucRate (0..1000).
 	if tbl := h.getSHN("StateItem"); tbl != nil {
-		if row := tbl.FindRow("ItemIDX", inxName); row != nil {
-			sucRate := int(row.GetUint16("StaSucRate"))
-			if sucRate == 0 || rand.Intn(1000) < sucRate {
-				abInx := strings.TrimSpace(row.GetString("AbStateInx"))
-				strength := int(row.GetUint32("StaStrength"))
-				if strength <= 0 {
-					strength = 1
+		type stateRow struct {
+			abInx    string
+			strength int
+			rate     int
+		}
+		var matches []stateRow
+		for i := range tbl.Rows {
+			r := &tbl.Rows[i]
+			if !strings.EqualFold(strings.TrimSpace(r.GetString("ItemIDX")), inxName) {
+				continue
+			}
+			str := int(r.GetUint32("StaStrength"))
+			if str <= 0 {
+				str = 1
+			}
+			matches = append(matches, stateRow{
+				abInx:    strings.TrimSpace(r.GetString("AbStateInx")),
+				strength: str,
+				rate:     int(r.GetUint16("StaSucRate")),
+			})
+		}
+		if len(matches) > 0 {
+			roll := rand.Intn(1000)
+			acc := 0
+			for _, m := range matches {
+				rRate := m.rate
+				if rRate <= 0 {
+					rRate = 1000
 				}
-				if abID, dur := h.resolveAbStateByInx(abInx); abID > 0 {
-					h.applyOneAbStateToPlayer(player, abID, abInx, strength, dur, true, nil)
+				acc += rRate
+				if roll < acc {
+					if abID, dur, def, sub, ok := h.resolveAbStateInfo(m.abInx, m.strength); ok && abID > 0 {
+						name := m.abInx
+						if def != nil {
+							name = def.InxName
+						}
+						h.applyOneAbStateToPlayer(player, abID, name, m.strength, dur, true, sub)
+					} else if abID, dur := h.resolveAbStateByInx(m.abInx); abID > 0 {
+						h.applyOneAbStateToPlayer(player, abID, m.abInx, m.strength, dur, true, nil)
+					}
+					break
 				}
 			}
 			return res
@@ -145,12 +189,16 @@ func (h *Handler) applySpecialItemUseEffect(
 	}
 
 	// 3. UseItemChargedBuff::uib_Effect (Zone.exe VA 0x0059A000 -> so_ply_ChargedBuff @ 0x005970C0 -> ChargedEffect.shn)
+	//    Excluye enums no-buff (9=TimedEquip, 27=EndureKit, 28=CostumeEndure, 30=Resurrection, 32=GBCoin, 36=ChatColor, 37=TermExtend, 39=Special)
+	//    y permite buffs permanentes con KeepTime_Hour==0 para enums {2=AddInventory, 44=AddFriend_List, 45=VoidInvent, 46=AccountExtend}.
 	if tbl := h.getSHN("ChargedEffect"); tbl != nil {
 		if row := tbl.FindRow("ItemID", inxName); row != nil {
 			handle := row.GetUint16("Handle")
 			keepHours := int(row.GetUint16("KeepTime_Hour"))
 			effEnum := row.GetUint32("EffectEnum")
-			if handle > 0 && (keepHours > 0 || effEnum == 2) && effEnum != 9 && effEnum != 27 && effEnum != 28 && effEnum != 30 && effEnum != 39 {
+			allowZeroHour := effEnum == 2 || effEnum == 44 || effEnum == 45 || effEnum == 46
+			nonBuffEnum := effEnum == 0 || effEnum == 9 || effEnum == 27 || effEnum == 28 || effEnum == 30 || effEnum == 32 || effEnum == 36 || effEnum == 37 || effEnum == 39
+			if handle > 0 && (keepHours > 0 || allowZeroHour) && !nonBuffEnum {
 				now := time.Now()
 				var endDate time.Time
 				endSDT := ShineDateTimePermanent
@@ -198,16 +246,17 @@ func (h *Handler) applySpecialItemUseEffect(
 				feedAmt = eff.UseValueA
 			}
 		}
-		if _, fed := h.feedPlayerMover(player, feedAmt); !fed {
+		if _, fed := h.feedPlayerMoverWithFood(player, inxName, feedAmt); !fed {
 			res.skipConsume = true
 		}
 		return res
 	}
 
-	// 5. UseItemWeaponTitleLicense (Class 16: WTL_*) -> asigna licencia al arma equipada (Box 8, slot 12)
+	// 5. UseItemWeaponTitleLicense (Class 16: WTL_*) -> resuelve MobID oficial desde MobCatalog/WeaponTitleData y asigna licencia al arma equipada (Box 8, slot 12)
 	if info.Class == 16 && h.charRepo != nil {
 		if wpn := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon)); wpn != nil {
-			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, int64(srcItem.ItemID))
+			mobID := h.resolveWTLMobID(info)
+			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, int64(mobID))
 			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPKillCount, 0)
 			if player.Client != nil {
 				h.sendCellChangeFull(player.Client, 8, int16(Slot_Weapon), wpn, 0xFFFF)
@@ -261,25 +310,10 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): emite acción/emote y aplica ActionEffectAbState.shn si corresponde
+	// 7. UseItemActionItem (Class 27: Emotion_ChargdDance*): resuelve ActionEffectItem (por SHINE_ITEM_ID) + ActionViewInfo + ItemAction
 	if info.Class == 27 {
-		var emoticonID uint8
-		var itemActionID uint16
-		if tbl := h.getSHN("ActionEffectItem"); tbl != nil {
-			if row := tbl.FindRow("InxName", inxName); row != nil {
-				if e := row.GetUint16("EmoticonID"); e > 0 {
-					emoticonID = uint8(e)
-				}
-				if aid := row.GetUint16("ItemActionID"); aid > 0 {
-					itemActionID = aid
-				} else if id := row.GetUint16("ID"); id > 0 {
-					itemActionID = id
-				}
-			}
-		}
-		if itemActionID > 0 {
-			h.ApplyActionEffectAbStates(player, itemActionID)
-		}
+		emoticonID := h.resolveActionItemEmoticon(info)
+		h.triggerItemActionsForItemID(player, srcItem.ItemID)
 		if player.Client != nil && emoticonID > 0 {
 			ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_ACTIONBYITEM_ACK)
 			ack.WriteUint16(0x0700)
@@ -290,17 +324,24 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 8. UseItemCapsule (Class 28: LuckyCapsule*): abre cápsula y entrega ítem al inventario
+	// 8. UseItemCapsule (Class 28: LuckyCapsule*): LCGroupRate+LCReward -> TreasureReward -> ItemPackage
 	if info.Class == 28 {
 		if h.itemStore != nil {
-			if rewardID := h.rollCapsuleReward(info); rewardID > 0 {
-				if _, ok := h.addItemToInventory(player, rewardID, 1, nil); !ok {
+			if rewardID, rewardLot, rewardUpg := h.rollCapsuleReward(info); rewardID > 0 {
+				created, added := h.addItemToInventory(player, rewardID, rewardLot, nil)
+				if !added || created == nil {
 					res.skipConsume = true
 					res.errCode = 0x0701
 					if player.Client != nil {
 						h.sendPlayerNotice(player, "El inventario esta lleno. Libera un espacio para abrir el objeto.")
 					}
 					return res
+				}
+				if rewardUpg > 0 && h.charRepo != nil {
+					_ = h.charRepo.SetItemOption(created.ItemKey, iotUpgradeGrade, int64(rewardUpg))
+					if player.Client != nil {
+						h.sendCellChangeFull(player.Client, 9, created.Storage, created, 0xFFFF)
+					}
 				}
 				return res
 			}
@@ -310,15 +351,25 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 9. UseItemGBCoin (Class 29: GB_Coin01..03): acredita CasinoCoins/GBCoin y notifica al cliente
+	// 9. UseItemGBCoin (Class 29: GB_Coin01..03): lee valor desde ChargedEffect.shn (EffectEnum==32) -> ItemUseEffect -> SellPrice
 	if info.Class == 29 {
-		var addCoins uint64 = 100
-		if h.itemStore != nil {
+		var addCoins uint64
+		if ceTbl := h.getSHN("ChargedEffect"); ceTbl != nil {
+			if row := ceTbl.FindRow("ItemID", inxName); row != nil && row.GetUint32("EffectEnum") == 32 {
+				if ev := row.GetUint16("EffectValue"); ev > 0 {
+					addCoins = uint64(ev)
+				}
+			}
+		}
+		if addCoins == 0 && h.itemStore != nil {
 			if eff, hasEff := h.itemStore.GetItemUseEffect(inxName); hasEff && eff != nil && eff.UseValueA > 0 {
 				addCoins = uint64(eff.UseValueA)
 			} else if info.SellPrice > 0 {
 				addCoins = uint64(info.SellPrice)
 			}
+		}
+		if addCoins == 0 {
+			addCoins = 100
 		}
 		player.CasinoCoins += addCoins
 		if player.Client != nil {
@@ -609,13 +660,15 @@ func (h *Handler) clearEquippedWeaponTitle(player *ZonePlayer) {
 	}
 }
 
-func (h *Handler) detectNearestBossMob(player *ZonePlayer) {
+func (h *Handler) detectNearestBossMob(player *ZonePlayer, broadcast bool) {
 	if player == nil || player.CurrentMap == nil || player.Client == nil {
 		return
 	}
 	mobs := player.CurrentMap.GetAllMonsters()
-	var nearest *ZoneMonster
-	var bestDist int64 = -1
+	var nearestBoss *ZoneMonster
+	var bestBossDist int64 = -1
+	var nearestAny *ZoneMonster
+	var bestAnyDist int64 = -1
 	for _, m := range mobs {
 		if m == nil || m.CurHP <= 0 {
 			continue
@@ -623,43 +676,191 @@ func (h *Handler) detectNearestBossMob(player *ZonePlayer) {
 		dx := int64(m.X) - int64(player.Char.XPos)
 		dy := int64(m.Y) - int64(player.Char.YPos)
 		d2 := dx*dx + dy*dy
-		if bestDist < 0 || d2 < bestDist {
-			bestDist = d2
-			nearest = m
+		isBoss := m.Rank >= 2 || m.GradeType >= 2
+		if isBoss && (bestBossDist < 0 || d2 < bestBossDist) {
+			bestBossDist = d2
+			nearestBoss = m
+		}
+		if bestAnyDist < 0 || d2 < bestAnyDist {
+			bestAnyDist = d2
+			nearestAny = m
 		}
 	}
-	if nearest != nil {
-		msg := fmt.Sprintf("[BossDetect] %s (%d, %d)", nearest.Name, nearest.X, nearest.Y)
+	chosen := nearestBoss
+	if chosen == nil {
+		chosen = nearestAny
+	}
+	if chosen != nil {
+		msg := fmt.Sprintf("[BossDetect] %s (%d, %d)", chosen.Name, chosen.X, chosen.Y)
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
 		pw.WriteByte(byte(len(msg)))
 		pw.WriteBytes([]byte(msg))
-		_ = player.Client.SendPacket(pw)
+		if broadcast {
+			player.CurrentMap.Broadcast(pw, 0)
+		} else {
+			_ = player.Client.SendPacket(pw)
+		}
 	}
 }
 
-func (h *Handler) rollCapsuleReward(info *item.ItemInfo) uint16 {
-	if h == nil || h.itemStore == nil || info == nil {
+// resolveWTLMobID traduce un ítem Class 16 (WTL_<MobInx>) al MobID oficial de MobInfo.shn / WeaponTitleData.shn.
+func (h *Handler) resolveWTLMobID(info *item.ItemInfo) uint16 {
+	if info == nil {
 		return 0
 	}
-	// 1. Tabla oficial TreasureReward.json
-	if tr, ok := h.itemStore.GetContainer(info.InxName); ok && tr != nil && len(tr.Rewards) > 0 {
-		chosen := tr.Rewards[rand.Intn(len(tr.Rewards))]
-		if ri, ok := h.itemStore.GetItemInfoByName(chosen.ItemID); ok && ri != nil {
-			return ri.ID
+	mobInx := strings.TrimPrefix(info.InxName, "WTL_")
+	if mobInx != "" && mobInx != info.InxName && h != nil && h.dataStore != nil && h.dataStore.MobCatalog != nil {
+		if tmpl := h.dataStore.MobCatalog.ByInx[strings.ToLower(mobInx)]; tmpl != nil && tmpl.ID > 0 {
+			return tmpl.ID
 		}
 	}
-	// 2. ItemPackage.shn (si la cápsula está definida como paquete; columna oficial: ItemID)
+	return info.ID
+}
+
+// resolveActionItemEmoticon busca el índice de emote en ActionViewInfo.shn para un ítem de acción (Class 27).
+func (h *Handler) resolveActionItemEmoticon(info *item.ItemInfo) uint8 {
+	if h == nil || info == nil {
+		return 0
+	}
+	if avTbl := h.getSHN("ActionViewInfo"); avTbl != nil {
+		lowerInx := strings.ToLower(info.InxName)
+		for i := range avTbl.Rows {
+			r := &avTbl.Rows[i]
+			avInx := strings.ToLower(strings.TrimSpace(r.GetString("InxName")))
+			if avInx == "" {
+				continue
+			}
+			if avInx == lowerInx || strings.Contains(lowerInx, avInx) {
+				if idx := r.GetByte("nIndex"); idx > 0 {
+					return idx
+				}
+			}
+		}
+	}
+	return 0
+}
+
+// rollCapsuleReward implementa CLCReward::clcr_GetRandomLCRewardData (LCGroupRate.shn + LCReward.shn),
+// con fallback a TreasureReward.json (ponderado por Rate + UpgradeMin..UpgradeMax) e ItemPackage.shn.
+func (h *Handler) rollCapsuleReward(info *item.ItemInfo) (uint16, uint32, uint8) {
+	if h == nil || h.itemStore == nil || info == nil {
+		return 0, 0, 0
+	}
+	// 1. Tabla oficial LuckyCapsule: LCGroupRate.shn (Item_ID -> LCR_Group, LCR_Rate) + LCReward.shn (LCR_Group -> Item_Inx, LCR_Lot)
+	if grpTbl, rewTbl := h.getSHN("LCGroupRate"), h.getSHN("LCReward"); grpTbl != nil && rewTbl != nil {
+		type lcGrp struct {
+			group uint8
+			rate  uint32
+		}
+		var groups []lcGrp
+		var totalRate uint32
+		for i := range grpTbl.Rows {
+			r := &grpTbl.Rows[i]
+			if r.GetUint32("Item_ID") == uint32(info.ID) {
+				rate := r.GetUint32("LCR_Rate")
+				if rate > 0 {
+					groups = append(groups, lcGrp{group: r.GetByte("LCR_Group"), rate: rate})
+					totalRate += rate
+				}
+			}
+		}
+		if len(groups) > 0 && totalRate > 0 {
+			roll := uint32(rand.Int63n(int64(totalRate)))
+			var acc uint32
+			chosenGrp := groups[0].group
+			for _, g := range groups {
+				acc += g.rate
+				if roll < acc {
+					chosenGrp = g.group
+					break
+				}
+			}
+			type lcItem struct {
+				itemID uint16
+				lot    uint32
+			}
+			var pool []lcItem
+			for i := range rewTbl.Rows {
+				r := &rewTbl.Rows[i]
+				if r.GetByte("LCR_Group") != chosenGrp {
+					continue
+				}
+				inx := strings.TrimSpace(r.GetString("Item_Inx"))
+				if ri, ok := h.itemStore.GetItemInfoByName(inx); ok && ri != nil {
+					lot := uint32(r.GetByte("LCR_Lot"))
+					if lot == 0 {
+						lot = 1
+					}
+					pool = append(pool, lcItem{itemID: ri.ID, lot: lot})
+				}
+			}
+			if len(pool) > 0 {
+				pick := pool[rand.Intn(len(pool))]
+				return pick.itemID, pick.lot, 0
+			}
+		}
+	}
+
+	// 2. Tabla oficial TreasureReward.json (selección ponderada por Rate + Lot + UpgradeMin..UpgradeMax)
+	if tr, ok := h.itemStore.GetContainer(info.InxName); ok && tr != nil && len(tr.Rewards) > 0 {
+		totalRate := 0
+		for _, r := range tr.Rewards {
+			if r.Rate > 0 {
+				totalRate += r.Rate
+			}
+		}
+		var chosen *item.TreasureRewardItem
+		if totalRate > 0 {
+			roll := rand.Intn(totalRate)
+			acc := 0
+			for i := range tr.Rewards {
+				if tr.Rewards[i].Rate <= 0 {
+					continue
+				}
+				acc += tr.Rewards[i].Rate
+				if roll < acc {
+					chosen = &tr.Rewards[i]
+					break
+				}
+			}
+		}
+		if chosen == nil {
+			chosen = &tr.Rewards[rand.Intn(len(tr.Rewards))]
+		}
+		if ri, ok := h.itemStore.GetItemInfoByName(chosen.ItemID); ok && ri != nil {
+			lot := uint32(chosen.Lot)
+			if lot == 0 {
+				lot = 1
+			}
+			var upg uint8
+			if chosen.UpgradeMax >= chosen.UpgradeMin && chosen.UpgradeMax > 0 {
+				u := chosen.UpgradeMin
+				if chosen.UpgradeMax > chosen.UpgradeMin {
+					u += rand.Intn(chosen.UpgradeMax - chosen.UpgradeMin + 1)
+				}
+				if u > 0 {
+					upg = uint8(u)
+				}
+			}
+			return ri.ID, lot, upg
+		}
+	}
+	// 3. ItemPackage.shn (si la cápsula está definida como paquete; columna oficial: ItemID)
 	if tbl := h.getSHN("ItemPackage"); tbl != nil {
 		if row := tbl.FindRow("ItemID", info.InxName); row != nil {
 			if content := strings.TrimSpace(row.GetString("Content")); content != "" {
 				if ri, ok := h.itemStore.GetItemInfoByName(content); ok && ri != nil {
-					return ri.ID
+					lot := row.GetUint32("Number")
+					if lot == 0 {
+						lot = 1
+					}
+					return ri.ID, lot, 0
 				}
 			}
 		}
 	}
 	// Sin fallback inventado: si la cápsula no tiene recompensas declaradas en datos oficiales, devolver 0.
-	return 0
+	return 0, 0, 0
 }
 
 // tickMinimonAutoUse ejecuta UseItemMinimon_NormalRoutine / ChargedRoutine desde el GameLoop (1s):
@@ -774,14 +975,28 @@ func (h *Handler) isAllowedMinimonAutoUseItem(inxName string) bool {
 	return tbl.FindRow("ItemIDX", inxName) != nil
 }
 
-// resolveAbStateByInx busca un AbState por InxName en AbState.shn y devuelve (ID, duración).
+// resolveAbStateByInx busca un AbState por InxName en SkillCatalog / AbState.shn y devuelve (AbStataIndex/ID, duración).
 func (h *Handler) resolveAbStateByInx(inxName string) (uint16, time.Duration) {
 	if inxName == "" {
 		return 0, 60 * time.Second
 	}
+	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if def := h.dataStore.SkillCatalog.LookupAbState(inxName); def != nil && def.ID > 0 {
+			dur := 60 * time.Second
+			if sub := h.dataStore.SkillCatalog.LookupSubAbState(def.SubAbState, 1); sub != nil && sub.KeepTimeMs > 0 {
+				dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+			} else if def.KeepTimeRatio > 0 {
+				dur = time.Duration(def.KeepTimeRatio) * time.Millisecond
+			}
+			return def.ID, dur
+		}
+	}
 	if tbl := h.getSHN("AbState"); tbl != nil {
 		if row := tbl.FindRow("InxName", inxName); row != nil {
-			id := row.GetUint16("ID")
+			id := uint16(row.GetInt("AbStataIndex"))
+			if id == 0 {
+				id = row.GetUint16("ID")
+			}
 			ms := int(row.GetUint32("KeepTimeRatio"))
 			if ms <= 0 {
 				ms = 60000
@@ -792,15 +1007,26 @@ func (h *Handler) resolveAbStateByInx(inxName string) (uint16, time.Duration) {
 	return 0, 60 * time.Second
 }
 
-// resolveAbStateDuration busca la duración oficial (KeepTimeRatio ms) de un AbState por ID en AbState.shn.
+// resolveAbStateDuration busca la duración oficial de un AbState por ID en SkillCatalog / AbState.shn.
 func (h *Handler) resolveAbStateDuration(abID uint16) (string, time.Duration) {
 	if abID == 0 {
 		return "", 60 * time.Second
 	}
+	if h != nil && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if def := h.dataStore.SkillCatalog.LookupAbStateByAnyID(abID); def != nil {
+			dur := 60 * time.Second
+			if sub := h.dataStore.SkillCatalog.LookupSubAbState(def.SubAbState, 1); sub != nil && sub.KeepTimeMs > 0 {
+				dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+			} else if def.KeepTimeRatio > 0 {
+				dur = time.Duration(def.KeepTimeRatio) * time.Millisecond
+			}
+			return def.InxName, dur
+		}
+	}
 	if tbl := h.getSHN("AbState"); tbl != nil {
 		for i := range tbl.Rows {
 			r := &tbl.Rows[i]
-			if r.GetUint16("ID") == abID {
+			if uint16(r.GetInt("AbStataIndex")) == abID || r.GetUint16("ID") == abID {
 				ms := int(r.GetUint32("KeepTimeRatio"))
 				if ms <= 0 {
 					ms = 60000

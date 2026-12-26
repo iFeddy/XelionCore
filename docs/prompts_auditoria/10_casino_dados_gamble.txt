@@ -1,0 +1,20 @@
+Hacé una auditoría exhaustiva del departamento de **Casino, Dados (Dice / Taisai) y Máquinas de Apuestas (Gamble / Slot Machine)** (`NC_DICE_TAISAI` Dept 43 — 46 opcodes, `NC_GAMBLE` Dept 47 — 80 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - **Dice / Taisai:** `data/BelongDice.shn`, `data/DiceGame.shn`, `data/DiceDividind.shn`, `data/DiceRate.shn`
+   - **Gamble / Casino:** `data/GBBanTime.shn`, `data/GBDiceDividind.shn`, `data/GBDiceGame.shn`, `data/GBDiceRate.shn`, `data/GBEventCode.shn`, `data/GBExchangeMaxCoin.shn`, `data/GBHouse.shn`, `data/GBJoinGameMember.shn`, `data/GBReward.shn`, `data/GBTaxRate.shn`
+   - **Slot Machine:** `data/GBSMAll.shn`, `data/GBSMBetCoin.shn`, `data/GBSMCardRate.shn`, `data/GBSMCenter.shn`, `data/GBSMGroup.shn`, `data/GBSMJPRate.shn`, `data/GBSMLine.shn`, `data/GBSMNPC.shn`
+
+2. **Código Go y tests a auditar:**
+   - `pkg/server/zone/casino.go`, `handler.go`, `gameloop.go`, `items_use_effects.go` (`UseItemGBCoin`)
+   - `pkg/server/zone/fase15_quests_lua_minihouse_pet_casino_test.go` (nota: hoy `TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine` falla — diagnosticar si el fallo es del test o del handler!)
+   - `pkg/database/` y `database/procedures_character.sql` (persistencia de CasinoCoins / premios / jackpot / bans)
+
+3. **Qué chequear sin omitir nada:**
+   - Todos los handlers C2S y S2C de `NC_DICE_TAISAI` (46 opcodes) y `NC_GAMBLE` (80 opcodes): ingreso a mesas (`GBHouse.shn`, `GBJoinGameMember.shn`), tiempos de ban/salida (`GBBanTime.shn`), cambio Cen <-> CasinoCoin (`GBExchangeMaxCoin.shn`, `GBTaxRate.shn`), pagos y probabilidades reales de Dados (`DiceGame`, `DiceDividind`, `DiceRate`, `GBDice*`), y líneas/cartas/apuestas/jackpot reales de Slot Machines (`GBSM*.shn`).
+   - Revisar si hay RNGs inventados, pagos hardcodeados, columnas `.shn` ignoradas o con nombres erróneos, o riesgos de overflow/duplicación de CasinoCoins/Cen.
+   - Verificar `BelongDice.shn` + `belongDiceSession` en `casino.go` (timeout 15s, fin de ronda y entrega automática al ganador).
+
+4. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y tabla de cobertura columna por columna de los 22 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% arreglar también `TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine` y actualizar `docs/shn_auditados.txt`.

@@ -1,0 +1,25 @@
+Hacé una auditoría exhaustiva del departamento de **Moderación, Comandos GM, Prisión, Reportes, Restricciones de Chat, Anuncios, Eventos y GameLog** (`NC_OPTOOL` Dept 10, `NC_PRISON` Dept 31, `NC_REPORT` Dept 32, `NC_CHAT_RESTRICT` Dept 42, `NC_ANNOUNCE` Dept 25, `NC_PROMOTION` Dept 40, `NC_EVENT` Dept 52, `NC_LOG` Dept 01, `NC_SYSLOG` Dept 50) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/GameLog.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/AdminLvSet.shn` (los 54 comandos GM oficiales y niveles de privilegio requeridos)
+   - `data/AnnounceData.shn`
+   - `data/SpamerPenalty.shn`
+   - `data/SpamerPenaltyRule.shn`
+   - `data/SpamerReport.shn`
+
+2. **Código Go, SQL y tests a auditar:**
+   - `pkg/server/zone/gm_commands_player.go`, `gm_commands_world.go`, `gm_registry.go`, `handler.go`, `handler_phase16.go`
+   - `pkg/server/world/handler_social_misc.go`, `s2s_coordinator.go`
+   - `pkg/database/` (`gamelog` repository y dispatcher) y `database/procedures_gamelog.sql`
+   - `pkg/server/zone/fase16_s2s_gm_multinode_test.go` (nota: hoy `TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet` falla — diagnosticar causa exacta!)
+   - Nota: preservar mis comandos GM custom de Pets (`&setplevel`, `&summon`, etc.).
+
+3. **Qué chequear sin omitir nada:**
+   - **Comandos GM (`AdminLvSet.shn`):** validación de `AdminLevel` en cada comando, paridad de argumentos, efectos reales (hide/unhide, spawn mob, give item, set level, warp, kick, ban, notice, reload, etc.) y que un jugador normal (`AdminLevel == 0`) nunca pueda ejecutar ningún comando `&`.
+   - **Prisión (`NC_PRISON`), Reportes (`NC_REPORT`) y Restricciones de Chat (`NC_CHAT_RESTRICT`):** flujo completo `Zone <-> World <-> DB`, conteo de reportes anti-spam (`SpamerReport.shn`), reglas y duración de sanciones (`SpamerPenaltyRule.shn`, `SpamerPenalty.shn`), bloqueo real de chat/grito/whisper y liberación por tiempo en prisión.
+   - **Anuncios (`NC_ANNOUNCE`), Eventos (`NC_EVENT`) y Promociones (`NC_PROMOTION`):** uso real de `AnnounceData.shn`, broadcasts multi-zona y entrega de promociones.
+   - **GameLog (`NC_LOG` — 44 structs `PROTO_NC_LOG_*` y 27 SPs):** verificar que todos los eventos críticos (login/logout, level up, PK/MK, ítems drop/pick/buy/sell/trade/upgrade/break, pets, quests, KQ, GM actions) encolen el tipo de log correcto con parámetros sin truncar ni desordenar.
+
+4. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM / símbolo PDB y cobertura columna por columna de los 5 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% dejar pasando `TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet` y actualizar `docs/shn_auditados.txt`.

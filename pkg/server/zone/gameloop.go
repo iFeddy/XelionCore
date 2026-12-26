@@ -467,6 +467,11 @@ func (gl *MapGameLoop) tick1s() {
 			_ = p.Client.SendPacket(spUpdate)
 		}
 
+		// Regeneración de HP/SP de MoverUpgradeEffect.shn mientras está montado
+		if gl.zMap.handler != nil && p.State == 6 {
+			gl.zMap.handler.tickMoverRegen(p, now)
+		}
+
 		// Zone.exe sp_SendMyInform2PartyMember @ 0x0056DF80: sincronizar HP/SP/MaxHP/MaxSP/Nivel/Pos con la party cada 1s
 		if gl.zMap.handler != nil {
 			gl.zMap.handler.syncPartyMemberVitalsToPeers(p)

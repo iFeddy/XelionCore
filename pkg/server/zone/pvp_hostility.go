@@ -358,7 +358,7 @@ func ApplyDeathExpLoss(h *Handler, victim *ZonePlayer, killedByPlayer bool) uint
 	if victim == nil || victim.Char == nil || victim.CurrentMap == nil || victim.CurrentMap.FieldEntry == nil {
 		return 0
 	}
-	if HasDeadlyBlessing(victim) {
+	if HasDeadlyBlessing(victim) || victim.ChargedBonuses.NoExpLossOnDeath {
 		return 0
 	}
 	fe := victim.CurrentMap.FieldEntry

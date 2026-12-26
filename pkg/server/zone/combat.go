@@ -524,7 +524,7 @@ func calcOfficialSkillCosts(skill *SkillDef, maxHP, maxSP int, empowerSPLevel ui
 	return hpCost, spCost, lpCost
 }
 
-// EffectiveMaxLP retorna el LP máximo efectivo del jugador (BaseLP + PassiveStats.MaxLP + SAA_LPAMOUNT).
+// EffectiveMaxLP retorna el LP máximo efectivo del jugador (BaseLP + PassiveStats.MaxLP + SAA_LPAMOUNT + ChargedBuff LPIncrease).
 func (p *ZonePlayer) EffectiveMaxLP() int {
 	if p == nil {
 		return 0
@@ -534,6 +534,9 @@ func (p *ZonePlayer) EffectiveMaxLP() int {
 		base = p.MaxLP
 	}
 	total := base + p.PassiveStats.MaxLP + p.AbLPAmount
+	if p.ChargedBonuses.MaxLPRatePermille != 0 && total > 0 {
+		total = (total * (1000 + p.ChargedBonuses.MaxLPRatePermille)) / 1000
+	}
 	if total < 0 {
 		total = 0
 	}
@@ -1238,7 +1241,14 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 	}
 
 	// 1. Validación de estado del jugador (Zone.exe 0x0057FAEA: (1<<state)&0x0004 -> 0x0FC0)
-	if !isPlayerStateValidForSkill(player.State) || player.Char.CurHP <= 0 {
+	// Si está montado en un Mover, consultar MoverUseSkill.shn antes de rechazar.
+	mountedSkillAllowed := false
+	if (player.MoverHandle > 0 || player.ActiveMoverItemKey > 0) && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if sk := h.dataStore.SkillCatalog.Get(skillID); sk != nil && h.canPlayerUseSkillWhileMounted(player, sk.InxName) {
+			mountedSkillAllowed = true
+		}
+	}
+	if (!isPlayerStateValidForSkill(player.State) && !mountedSkillAllowed) || player.Char.CurHP <= 0 {
 		sendSkillBashCastFail(client, 0x0FC0)
 		return
 	}
@@ -1755,8 +1765,14 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		return
 	}
 
-	// 1. Estado del jugador (Zone.exe 0x0057F4A2 -> 0x0FC0)
-	if !isPlayerStateValidForSkill(player.State) || player.Char.CurHP <= 0 {
+	// 1. Estado del jugador (Zone.exe 0x0057F4A2 -> 0x0FC0); si está montado en Mover, validar MoverUseSkill.shn
+	mountedSkillAllowed := false
+	if (player.MoverHandle > 0 || player.ActiveMoverItemKey > 0) && h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+		if sk := h.dataStore.SkillCatalog.Get(skillID); sk != nil && h.canPlayerUseSkillWhileMounted(player, sk.InxName) {
+			mountedSkillAllowed = true
+		}
+	}
+	if (!isPlayerStateValidForSkill(player.State) && !mountedSkillAllowed) || player.Char.CurHP <= 0 {
 		sendSkillBashCastFail(client, 0x0FC0)
 		return
 	}
@@ -2597,16 +2613,31 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	CancelMapImmunityOnAttack(player)
 	player.LastAttackTime = now
 
+	// Consultar WeaponAttrib.shn (UsableDegree, IsUsableInMoving, HitRate[0..2]) para el tipo de arma equipada
+	wpnType := uint8(0)
+	if wpn := PlayerEquippedWeapon(player, h.dataStore); wpn != nil {
+		wpnType = uint8(wpn.WeaponType)
+	}
+	hitSeq := uint8(1)
+	if wa, hasWA := h.lookupWeaponAttrib(wpnType); hasWA {
+		if !wa.IsUsableInMoving && player.IsMoving {
+			player.ClearMovement()
+		}
+		if hc := wa.HitCount(); hc > 1 && hc <= 3 {
+			hitSeq = uint8(hc)
+		}
+	}
+
 	// 1. Notificar inicio de animación de swing: PROTO_NC_BAT_SWING_START_CMD (0x2447, 9B payload)
 	player.PendingCeaseFireAt = time.Time{}
 	atkSpeedMs := PlayerAutoAttackSpeedMs(player, h.dataStore)
 	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
 	swingStart.WriteUint16(player.MapObjectID)
 	swingStart.WriteUint16(player.TargetHandle)
-	swingStart.WriteUint8(1)                 // actioncode
+	swingStart.WriteUint8(1)                   // actioncode
 	swingStart.WriteUint16(uint16(atkSpeedMs)) // attackspeed real desde ItemInfo.shn + AbAtkSpeedRate
-	swingStart.WriteUint8(1)                 // damageindex
-	swingStart.WriteUint8(1)                 // attacksequence
+	swingStart.WriteUint8(1)                   // damageindex
+	swingStart.WriteUint8(hitSeq)              // attacksequence desde WeaponAttrib.shn HitRate[0..2]
 	player.CurrentMap.Broadcast(swingStart, 0)
 
 	// 2. Resolver golpe mediante RulesOfEngagement (NormalPY o NormalMA para Staff/Wand)

@@ -554,7 +554,8 @@ func (h *Handler) UnsummonPlayerPet(player *ZonePlayer, keepSummonAttr bool) boo
 }
 
 // HandleUsePetItem procesa el uso de un ítem ItemClass == 36 (P_Slime 63804, P_Honeying 63805, P_Kebing 63806).
-// Nunca consume el ítem.
+// Modificación intencional de XelionCore: al invocar la cápsula, registra la mascota en tPetNew y consume el ítem del inventario;
+// las invocaciones/desinvocaciones posteriores se realizan directamente desde tPetNew (SummonPetByRegNum / UnsummonPlayerPet).
 func (h *Handler) HandleUsePetItem(player *ZonePlayer, srcItem *database.Item, info *item.ItemInfo) {
 	if h == nil || player == nil || player.Char == nil || srcItem == nil || info == nil {
 		return

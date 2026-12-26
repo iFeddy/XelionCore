@@ -51,6 +51,16 @@ func CanMapItem(zMap *ZoneMap) bool {
 	return true
 }
 
+// CanMapDrop valida si el mapa permite tirar ítems al suelo (Zone.exe sp_NC_ITEM_DROP_REQ @ 0x0052A016 -> 0x030E).
+func CanMapDrop(zMap *ZoneMap) bool {
+	if fe := mapFieldEntry(zMap); fe != nil {
+		if fe.IsMiniHouse() || !fe.Permissions.CanItem {
+			return false
+		}
+	}
+	return true
+}
+
 func CanMapSkill(zMap *ZoneMap) bool {
 	if fe := mapFieldEntry(zMap); fe != nil {
 		return fe.Permissions.CanSkill

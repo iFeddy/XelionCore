@@ -2,6 +2,7 @@ package zone
 
 import (
 	"encoding/binary"
+	"fmt"
 	"log"
 	"path/filepath"
 	"strings"
@@ -400,7 +401,20 @@ func BuildKQCatalog(ds *DataStore, dataDir string) *KQCatalog {
 	}
 
 	if fr := ds.loadSHNWithFallback(dataDir, "KingdomQuestRew"); fr != nil {
-		for _, r := range fr.Rows {
+		// KingdomQuestRew.shn: cols 0=ID, 1=IndexString, 2=KQBoxItemIDX,
+		// cols 3..17 = Reward[0..14] (uint16 RewardHandle -> ShineReward.shn),
+		// cols 18..32 = RewardRate[0..14] (uint16)
+		srByHandle := make(map[uint16]string)
+		if fsr := ds.loadSHNWithFallback(dataDir, "ShineReward"); fsr != nil {
+			for i := range fsr.Rows {
+				sr := &fsr.Rows[i]
+				if h := sr.GetUint16("RewardHandle"); h > 0 {
+					srByHandle[h] = strings.TrimSpace(sr.GetString("Argument"))
+				}
+			}
+		}
+		for i := range fr.Rows {
+			r := &fr.Rows[i]
 			idxStr := strings.TrimSpace(r.GetString("IndexString"))
 			if idxStr == "" {
 				continue
@@ -409,18 +423,20 @@ func BuildKQCatalog(ds *DataStore, dataDir string) *KQCatalog {
 				IndexString: idxStr,
 				BoxItemInx:  strings.TrimSpace(r.GetString("KQBoxItemIDX")),
 			}
-			for _, col := range fr.Columns {
-				if strings.HasPrefix(col.Name, "Reward") && !strings.HasPrefix(col.Name, "RewardRate") {
-					itemInx := strings.TrimSpace(r.GetString(col.Name))
-					if itemInx != "" && itemInx != "-" {
-						suffix := strings.TrimPrefix(col.Name, "Reward")
-						rate := r.GetInt("RewardRate" + suffix)
-						if rate <= 0 {
-							rate = 100
-						}
-						grp.Items = append(grp.Items, KQRewardItem{ItemInx: itemInx, Rate: rate})
-					}
+			for slot := 0; slot < 15 && 18+slot < r.ColumnCount(); slot++ {
+				handle := r.GetUint16At(3 + slot)
+				if handle == 0 {
+					continue
 				}
+				rate := int(r.GetUint16At(18 + slot))
+				if rate <= 0 {
+					rate = 100
+				}
+				itemInx := srByHandle[handle]
+				if itemInx == "" {
+					itemInx = fmt.Sprintf("%d", handle)
+				}
+				grp.Items = append(grp.Items, KQRewardItem{ItemInx: itemInx, Rate: rate})
 			}
 			cat.RewardByKey[strings.ToLower(idxStr)] = grp
 		}
@@ -688,34 +704,57 @@ func BuildPetCatalog(ds *DataStore, dataDir string) *PetCatalog {
 	return cat
 }
 
-// WeaponTitleDef define un rango de título de arma en WeaponTitleData.shn.
+// WeaponTitleDef define un rango de título de arma en WeaponTitleData.shn (todas las 16 columnas).
 type WeaponTitleDef struct {
 	MobID        uint16
 	Level        uint8
-	Prefix       uint16
-	Suffix       uint16
+	Prefix       string
+	Suffix       string
 	MobKillCount uint32
+	MinAdd       uint16
+	MaxAdd       uint16
+	SP1Ref       uint8
+	SP1Type      uint16
+	SP1Value     uint32
+	SP2Ref       uint8
+	SP2Type      uint16
+	SP2Value     uint32
+	SP3Ref       uint8
+	SP3Type      uint16
+	SP3Value     uint32
 }
 
 // WeaponTitleCatalog almacena WeaponTitleData.shn.
 type WeaponTitleCatalog struct {
-	ByKey  map[uint32]*WeaponTitleDef // (MobID<<8)|Level
-	Rows   []*WeaponTitleDef
+	ByKey map[uint32]*WeaponTitleDef // (MobID<<8)|Level
+	Rows  []*WeaponTitleDef
 }
 
-// BuildWeaponTitleCatalog carga WeaponTitleData.shn.
+// BuildWeaponTitleCatalog carga WeaponTitleData.shn (Prefix y Suffix son STR(16)).
 func BuildWeaponTitleCatalog(ds *DataStore, dataDir string) *WeaponTitleCatalog {
 	cat := &WeaponTitleCatalog{
 		ByKey: make(map[uint32]*WeaponTitleDef),
 	}
 	if f := ds.loadSHNWithFallback(dataDir, "WeaponTitleData"); f != nil {
-		for _, r := range f.Rows {
+		for i := range f.Rows {
+			r := &f.Rows[i]
 			def := &WeaponTitleDef{
-				MobID:        uint16(r.GetInt("MobID")),
-				Level:        uint8(r.GetInt("Level")),
-				Prefix:       uint16(r.GetInt("Prefix")),
-				Suffix:       uint16(r.GetInt("Suffix")),
-				MobKillCount: uint32(r.GetInt("MobKillCount")),
+				MobID:        r.GetUint16("MobID"),
+				Level:        r.GetByte("Level"),
+				Prefix:       strings.TrimSpace(r.GetString("Prefix")),
+				Suffix:       strings.TrimSpace(r.GetString("Suffix")),
+				MobKillCount: r.GetUint32("MobKillCount"),
+				MinAdd:       r.GetUint16("MinAdd"),
+				MaxAdd:       r.GetUint16("MaxAdd"),
+				SP1Ref:       r.GetByte("SP1_Reference"),
+				SP1Type:      r.GetUint16("SP1_Type"),
+				SP1Value:     r.GetUint32("SP1_Value"),
+				SP2Ref:       r.GetByte("SP2_Reference"),
+				SP2Type:      r.GetUint16("SP2_Type"),
+				SP2Value:     r.GetUint32("SP2_Value"),
+				SP3Ref:       r.GetByte("SP3_Reference"),
+				SP3Type:      r.GetUint16("SP3_Type"),
+				SP3Value:     r.GetUint32("SP3_Value"),
 			}
 			key := (uint32(def.MobID) << 8) | uint32(def.Level)
 			cat.ByKey[key] = def

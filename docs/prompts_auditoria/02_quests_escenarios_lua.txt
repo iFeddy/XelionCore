@@ -1,0 +1,28 @@
+Hacé una auditoría exhaustiva del departamento de **Quests, Diálogos de NPC y Escenarios / Runtime Lua** (`NC_QUEST` Dept 17, `NC_SCENARIO` Dept 27, `NC_MENU` Dept 15) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn`, `.json` y scripts Lua que incluye este departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/QuestData.shn` (verificar offsets binarios exactos de headers, requisitos, rewards, flags, tiempo límite, repetibilidad y scripts QSC embebidos)
+   - `data/QuestDialog.shn`
+   - `data/QuestScript.shn`
+   - `data/QuestSpecies.shn`
+   - Referencia cliente: `data/Client/NpcDialogData.shn`, `data/Client/ScriptMsg.shn`
+
+2. **Archivos `.json` y Lua a verificar:**
+   - `data/World/Quest/QuestParser.json` (`gQuestParserData`)
+   - `data/Script/*.json` (los 51 scripts: `JobChange1`, `JobChange2-*`, `Tower01..03`, `GraveYard*`, `AdlF*`, `Scenario`, `Event`, `MenuString`, `Wedding`, `War*`, etc.)
+   - `data/LuaScript/` y los 274 C-APIs registrados en `pkg/script/lua/`
+
+3. **Código Go a auditar:**
+   - `pkg/server/zone/quests_npc_scenario.go`, `instances_lua.go`, `phase15_catalogs.go`, `handler.go`
+   - `pkg/data/questparser/`, `pkg/data/script/`, `pkg/script/lua/`
+   - Persistencia de misiones en `pkg/database/` y `database/procedures_character.sql` (`tQuest`, `tDoingQuest`, `tDoneQuest`)
+
+4. **Qué chequear sin omitir nada:**
+   - Todos los handlers C2S y paquetes S2C de `NC_QUEST` (32 opcodes), `NC_SCENARIO` (33 opcodes) y `NC_MENU` (15 opcodes): offsets, tamaños, códigos de error exactos contra `re/XelZone.exe` y `re/client/Fiesta.bin.asm`.
+   - Condiciones de aceptación/entrega de quests: nivel min/max, clase, quest previa, inventario lleno al entregar recompensa, selección de recompensa (`Mode=1` Fixed vs `Mode=2` Select), drops de ítems de misión (`QuestDropDef`), tracking de kills por `MobID` y `QuestSpecies.shn`, límite de quests simultáneas, quests diarias/repetibles y abandono/limpieza de ítems de quest.
+   - Stubs vacíos o funciones Lua en `pkg/script/lua/` que retornen valores dummy o ignoren argumentos.
+   - Columnas `.shn`/`.json` leídas con nombres inexistentes o nunca usadas en producción.
+
+5. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe`, tabla de cobertura de columnas `.shn`/`.json` y estado de tests.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% agregá los `.shn` auditados de este departamento en `docs/shn_auditados.txt`.

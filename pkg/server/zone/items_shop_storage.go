@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -80,8 +81,65 @@ func (h *Handler) sendNpcReaction(player *ZonePlayer, actionType uint8) {
 	_ = player.Client.SendPacket(pw)
 }
 
-func (h *Handler) findNPCMerchantName(mobID uint16) string {
-	return ""
+// lookupMerchantCity implementa MerchantCityData::mcd_city (XelZone.exe @ 0x004C7860)
+// leyendo ItemMerchantInfo.shn (Map -> Sub: Rou=0, Eld=1, Urg=2, ...).
+func (h *Handler) lookupMerchantCity(mapID string) (uint8, bool) {
+	if h == nil || mapID == "" {
+		return 0, false
+	}
+	tbl := h.getSHN("ItemMerchantInfo")
+	if tbl == nil || len(tbl.Rows) == 0 {
+		return 0, false
+	}
+	norm := strings.TrimSpace(mapID)
+	for i := range tbl.Rows {
+		r := &tbl.Rows[i]
+		if strings.EqualFold(strings.TrimSpace(r.GetString("Map")), norm) {
+			return r.GetByte("Sub"), true
+		}
+	}
+	return 0, false
+}
+
+// resolveMerchantCityItems implementa el catálogo por ciudad de NPCRole_Merchant::nrm_ShopMenuOpen
+// (XelZone.exe @ 0x004C287E): cruza ItemMerchantInfo.shn (Map -> Sub) con ItemInfoServer.shn (MarketIndex + City > 0).
+func (h *Handler) resolveMerchantCityItems(mapID string, marketIndex string) []*item.ItemInfo {
+	if h == nil || h.itemStore == nil || marketIndex == "" {
+		return nil
+	}
+	if _, ok := h.lookupMerchantCity(mapID); !ok {
+		return nil
+	}
+	srvTbl := h.getSHN("ItemInfoServer")
+	if srvTbl == nil {
+		return nil
+	}
+	var out []*item.ItemInfo
+	for i := range srvTbl.Rows {
+		r := &srvTbl.Rows[i]
+		if !strings.EqualFold(strings.TrimSpace(r.GetString("MarketIndex")), marketIndex) {
+			continue
+		}
+		if r.GetByte("City") == 0 {
+			continue
+		}
+		id := uint16(r.GetUint32("ID"))
+		if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil {
+			out = append(out, info)
+		}
+	}
+	return out
+}
+
+// isItemSoldByMerchantCity verifica si un ítem pertenece al catálogo de ciudad (ItemMerchantInfo.shn + ItemInfoServer.shn).
+func (h *Handler) isItemSoldByMerchantCity(mapID string, marketIndex string, info *item.ItemInfo) bool {
+	if h == nil || info == nil || marketIndex == "" {
+		return false
+	}
+	if _, ok := h.lookupMerchantCity(mapID); !ok {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(info.MarketIndex), marketIndex) && info.City > 0
 }
 
 // handleItemBuyReq implementa sp_NC_ITEM_BUY_REQ (0x3003, VA 0x00524A60) contra NPCItemList/*.json e ItemMoney.shn.
@@ -121,8 +179,12 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		return
 	}
 
-	// 0x00524BCE..0x00524BE7: DemandLv -> 0x0211
-	if uint32(player.Char.Level) < info.DemandLv {
+	// 0x00524BCE..0x00524BE7: DemandLv / BuyDemandLv -> 0x0211
+	reqLv := info.DemandLv
+	if uint32(info.BuyDemandLv) > reqLv {
+		reqLv = uint32(info.BuyDemandLv)
+	}
+	if uint32(player.Char.Level) < reqLv {
 		sendBuyAck(errItemBuyDemandLv)
 		return
 	}
@@ -144,11 +206,16 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		return
 	}
 	// data/NPCItemList/<MobName>.json se indexa por MobName (openNPC.Name); fallback a RoleArg
+	// y, si no existe JSON explícito, al catálogo oficial por ciudad (ItemMerchantInfo.shn + ItemInfoServer.shn).
 	merchant, exists := h.dataStore.NPCItem.GetMerchant(openNPC.Name)
 	if (!exists || merchant == nil) && openNPC.RoleArg != "" {
 		merchant, exists = h.dataStore.NPCItem.GetMerchant(openNPC.RoleArg)
 	}
-	if !exists || merchant == nil || !merchant.HasItem(info.InxName) {
+	inShop := exists && merchant != nil && merchant.HasItem(info.InxName)
+	if !inShop && (!exists || merchant == nil) && openNPC.RoleArg != "" && player.CurrentMap != nil {
+		inShop = h.isItemSoldByMerchantCity(player.CurrentMap.MapID, openNPC.RoleArg, info)
+	}
+	if !inShop {
 		sendBuyAck(errItemBuyNotInShop)
 		return
 	}
@@ -208,14 +275,61 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		}
 	}
 
-	// 0x00524D33..0x00524D56: si no tiene precio en ninguna moneda -> 0x0203
+	// 0x00524D33..0x00524DF0: validar monedas alternativas (BuyFame -> 0x020C, BuyGBCoin -> 0x020E, BuyGToken -> 0x020F) y Cen (BuyPrice -> 0x020B)
+	var totalFame uint64
+	if info.BuyFame > 0 {
+		totalFame = uint64(info.BuyFame) * uint64(actualLot)
+		if player.Char.TCharacterState.Fame < 0 || uint64(player.Char.TCharacterState.Fame) < totalFame {
+			sendBuyAck(errItemBuyNoFame)
+			return
+		}
+	}
+	var totalGBCoin uint64
+	if info.BuyGBCoin > 0 {
+		totalGBCoin = uint64(info.BuyGBCoin) * uint64(actualLot)
+		if player.CasinoCoins < totalGBCoin {
+			sendBuyAck(errItemBuyNoGBCoin)
+			return
+		}
+	}
+	var gTokenStacks []*database.Item
+	var totalGToken uint32
+	if info.BuyGToken > 0 {
+		totalGToken = info.BuyGToken * actualLot
+		var gTokenID uint16
+		for _, cand := range []string{"GToken", "GuildToken", "IM_GuildToken"} {
+			if gi, gOk := h.itemStore.GetItemInfoByName(cand); gOk && gi != nil {
+				gTokenID = gi.ID
+				break
+			}
+		}
+		var haveGToken uint32
+		if gTokenID > 0 {
+			for _, it := range items {
+				if it != nil && it.StorageType == 9 && it.ItemID == gTokenID {
+					c := uint32(it.Flags)
+					if c == 0 {
+						c = 1
+					}
+					haveGToken += c
+					gTokenStacks = append(gTokenStacks, it)
+				}
+			}
+		}
+		if haveGToken < totalGToken {
+			sendBuyAck(errItemBuyNoToken)
+			return
+		}
+	}
+
+	hasAltCurrency := isItemMoney || totalFame > 0 || totalGBCoin > 0 || totalGToken > 0
 	var totalPrice uint64
 	if isItemMoney {
 		totalPrice = 0
-	} else if info.BuyPrice == 0 {
+	} else if info.BuyPrice == 0 && !hasAltCurrency {
 		sendBuyAck(errItemBuyNotInShop)
 		return
-	} else if uint64(info.BuyPrice) > uint64(math.MaxInt64)/uint64(actualLot) {
+	} else if info.BuyPrice > 0 && uint64(info.BuyPrice) > uint64(math.MaxInt64)/uint64(actualLot) {
 		sendBuyAck(errItemBuyNoCen)
 		return
 	} else {
@@ -285,9 +399,12 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		if targetItem == nil {
 			targetItem = newIt
 		}
+		if targetItem != nil && targetItem.ItemKey > 0 {
+			h.initItemDefaultOptions(targetItem)
+		}
 	}
 
-	// Consumir tokens a través de múltiples stacks si corresponde
+	// Consumir tokens (ItemMoney / BuyGToken) a través de múltiples stacks si corresponde
 	remTokens := tokenQty
 	for _, st := range tokenStacks {
 		if remTokens == 0 {
@@ -304,9 +421,42 @@ func (h *Handler) handleItemBuyReq(client *network.Client, pkt *protocol.Packet)
 		h.consumeItemUnits(player, st, take)
 		remTokens -= take
 	}
+	remGTokens := totalGToken
+	for _, st := range gTokenStacks {
+		if remGTokens == 0 {
+			break
+		}
+		avail := uint32(st.Flags)
+		if avail == 0 {
+			avail = 1
+		}
+		take := remGTokens
+		if take > avail {
+			take = avail
+		}
+		h.consumeItemUnits(player, st, take)
+		remGTokens -= take
+	}
+	if totalFame > 0 {
+		beforeFame := player.Char.TCharacterState.Fame
+		_ = h.charRepo.SubCharFame(player.Char.ID, int(totalFame))
+		if player.Char.TCharacterState.Fame == beforeFame {
+			player.Char.TCharacterState.Fame -= int(totalFame)
+		}
+	}
+	if totalGBCoin > 0 {
+		player.CasinoCoins -= totalGBCoin
+		if player.Client != nil {
+			coinCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_CHANGE_CMD)
+			coinCmd.WriteUint64(player.CasinoCoins)
+			_ = player.Client.SendPacket(coinCmd)
+		}
+	}
 
-	player.Char.TCharacterState.Money -= int64(totalPrice)
-	h.syncPlayerMoney(player)
+	if totalPrice > 0 {
+		player.Char.TCharacterState.Money -= int64(totalPrice)
+		h.syncPlayerMoney(player)
+	}
 
 	if targetItem != nil {
 		h.sendCellChangeFull(client, 9, targetItem.Storage, targetItem, 0xFFFF)
@@ -359,7 +509,7 @@ func (h *Handler) handleItemSellReq(client *network.Client, pkt *protocol.Packet
 		sendSellAck(errItemSellMissing)
 		return
 	}
-	if h.IsPetItemSummoned(player, srcItem.ItemKey) {
+	if h.IsPetItemSummoned(player, srcItem.ItemKey) || h.isItemDuringUse(player, srcItem) {
 		sendSellAck(errItemSellNoSell)
 		return
 	}
@@ -864,10 +1014,14 @@ func (h *Handler) handleItemGuildStorageWithdrawReq(client *network.Client, pkt 
 	player.moneyMu.Lock()
 	defer player.moneyMu.Unlock()
 
-	// 0x00537472: solo so_ply_GetMyGuildNo (sin fallback a Academy)
-	g, _, gErr := h.charRepo.GetGuildByCharID(player.Char.ID)
+	// 0x00537472: solo so_ply_GetMyGuildNo (sin fallback a Academy) + validar grado de permiso de retiro
+	g, member, gErr := h.charRepo.GetGuildByCharID(player.Char.ID)
 	if gErr != nil || g == nil || g.ID <= 0 {
 		sendAck(0, errGuildStorageNoGuild)
+		return
+	}
+	if member != nil && member.Grade > 2 {
+		sendAck(g.Money, errGuildStorageDenied)
 		return
 	}
 	gid := g.ID
@@ -940,6 +1094,11 @@ func (h *Handler) handleItemAcademyStorageWithdrawReq(client *network.Client, pk
 	gid := h.resolvePlayerGuildID(player)
 	if gid <= 0 {
 		sendAck(0, errAcademyWithdrawNoGuild)
+		return
+	}
+	if _, member, mErr := h.charRepo.GetGuildByCharID(player.Char.ID); mErr == nil && member != nil && member.Grade > 2 {
+		cur, _ := h.charRepo.GetAcademyMoney(gid)
+		sendAck(uint64(cur), errAcademyWithdrawDenied)
 		return
 	}
 	// 0x00470337..0x00470347: cen == 0 retorna silenciosamente sin paquete

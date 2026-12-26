@@ -25,7 +25,7 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 		t.Fatalf("LoadAllData failed: %v", err)
 	}
 
-	// Buscar un arma con BasicUpInx > 0 en ItemInfo.shn que exista en UpgradeInfo.shn
+	// Buscar un arma con BasicUpInx > 0 en ItemInfo.shn que exista en UpgradeInfo.shn (y sin GradeItemOption para base limpia)
 	var upgWeapon *item.ItemInfo
 	var upgBonusVal uint32
 	var upgFactor int
@@ -33,9 +33,13 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 	if upTbl == nil {
 		t.Fatalf("UpgradeInfo.shn not loaded")
 	}
+	gioTbl := ds.GetSHN("GradeItemOption")
 	for id := uint16(1); id < 20000; id++ {
 		info, ok := ds.ItemStore.GetItemInfo(id)
 		if !ok || info == nil || info.BasicUpInx == 0 || info.MaxWC == 0 {
+			continue
+		}
+		if gioTbl != nil && gioTbl.FindRow("ItemIndex", info.InxName) != nil {
 			continue
 		}
 		row := upTbl.FindRowInt("ID", int64(info.BasicUpInx))
@@ -87,14 +91,16 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 			ItemID:      upgWeapon.ID,
 			Flags:       1,
 		}
+		// RandomOptionType oficial de Zone.pdb (0..14):
+		// 0=STR, 5=TH, 6=CRI, 7=WC, 8=AC, 9=MA, 10=MR, 11=TB, 12=CRITICAL_TB, 13=DEMANDLVDOWN, 14=MAXHP
 		opts := map[int64]map[int16]int64{
 			5001: {
-				iotUpgradeGrade:        3,                     // +3 upgrade
-				iotRandomOptSlotBase:   (int64(0) << 16) | 7,  // +7 STR
-				iotRandomOptSlotBase + 1: (int64(11) << 16) | 15, // +15 MH
-				iotRandomOptSlotBase + 2: (int64(12) << 16) | 12, // +12 MB
-				iotRandomOptSlotBase + 3: (int64(13) << 16) | 120, // +120 MaxHP
-				iotRandomOptSlotBase + 4: (int64(14) << 16) | 60,  // +60 MaxSP
+				iotUpgradeGrade:          3,                      // +3 upgrade
+				iotRandomOptSlotBase:     (int64(0) << 16) | 7,   // +7 STR
+				iotRandomOptSlotBase + 1: (int64(5) << 16) | 15,  // +15 TH
+				iotRandomOptSlotBase + 2: (int64(11) << 16) | 12, // +12 TB
+				iotRandomOptSlotBase + 3: (int64(14) << 16) | 120, // +120 MaxHP
+				iotRandomOptSlotBase + 4: (int64(12) << 16) | 9,  // +9 CriticalTB
 			},
 		}
 
@@ -106,11 +112,11 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 			t.Fatalf("upgrade +3 (UpFactor=%d, bonus=%d): got WC=(%d,%d), want (%d,%d)",
 				upgFactor, upgBonusVal, p.EquipMinWC, p.EquipMaxWC, wantMinWC, wantMaxWC)
 		}
-		if p.EquipStr != 7 || p.EquipMH != upgWeapon.HitRatePlus+15 || p.EquipMB != upgWeapon.EvaRatePlus+12 {
-			t.Fatalf("item options mismatch: EquipStr=%d EquipMH=%d EquipMB=%d", p.EquipStr, p.EquipMH, p.EquipMB)
+		if p.EquipStr != 7 || p.EquipTH != upgWeapon.TH+15 || p.EquipTB != upgWeapon.TB+12 || p.EquipCriTB != upgWeapon.CriTB+9 {
+			t.Fatalf("item options mismatch: EquipStr=%d EquipTH=%d EquipTB=%d EquipCriTB=%d", p.EquipStr, p.EquipTH, p.EquipTB, p.EquipCriTB)
 		}
-		if p.EquipMaxHP != 120 || p.EquipMaxSP != 60 {
-			t.Fatalf("item MaxHP/MaxSP options mismatch: EquipMaxHP=%d EquipMaxSP=%d", p.EquipMaxHP, p.EquipMaxSP)
+		if p.EquipMaxHP != 120 {
+			t.Fatalf("item MaxHP option mismatch: EquipMaxHP=%d, want 120", p.EquipMaxHP)
 		}
 
 		// Aplicar buff AbState (+20 WC flat, +100 permille = +10%, +5 MH, +4 MB, +50 MaxHP)
@@ -205,13 +211,13 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 		// Snapshot antes de equipar
 		oldSnap := snapshotPlayerParams(p)
 
-		// Equipar arma con upgrade +3 y opciones
+		// Equipar arma con upgrade +3 y opciones oficiales (5=TH, 11=TB)
 		eqItem := &database.Item{ItemKey: 6001, StorageType: 8, Storage: int16(Slot_Weapon), ItemID: upgWeapon.ID, Flags: 1}
 		opts := map[int64]map[int16]int64{
 			6001: {
 				iotUpgradeGrade:          3,
-				iotRandomOptSlotBase:     (int64(11) << 16) | 10, // +10 MH
-				iotRandomOptSlotBase + 1: (int64(12) << 16) | 9,  // +9 MB
+				iotRandomOptSlotBase:     (int64(5) << 16) | 10, // +10 TH (Aim)
+				iotRandomOptSlotBase + 1: (int64(11) << 16) | 9, // +9 TB (Evasion)
 			},
 		}
 		p.RecalculateEquipmentStatsWithDetails(ds.ItemStore, ds, []*database.Item{eqItem}, opts)
@@ -244,18 +250,23 @@ func TestPlayerStatsParity_ParameterContainerAndSerialization(t *testing.T) {
 			t.Fatalf("expected PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD (0x1035) packet")
 		}
 
-		// Verificar que 0x1035 envió WClow (0x06), WChigh (0x07), MH (0x0E), MB (0x0F) CONSERVANDO los bonos de AbState!
+		// Verificar que 0x1035 envió WClow (0x06), WChigh (0x07), TH (0x09), TB (0x0A) CONSERVANDO los bonos de AbState!
 		if gotMap[0x06] != p.EffectiveMinWC() {
 			t.Fatalf("0x1035 WClow(0x06) = %d, want %d (must preserve AbWC+AbWCRate)", gotMap[0x06], p.EffectiveMinWC())
 		}
 		if gotMap[0x07] != p.EffectiveMaxWC() {
 			t.Fatalf("0x1035 WChigh(0x07) = %d, want %d (must preserve AbWC+AbWCRate)", gotMap[0x07], p.EffectiveMaxWC())
 		}
-		if gotMap[0x0E] != p.EffectiveMH() {
-			t.Fatalf("0x1035 MH(0x0E) = %d, want %d", gotMap[0x0E], p.EffectiveMH())
+		if gotMap[0x09] != p.EffectiveTH() {
+			t.Fatalf("0x1035 TH(0x09) = %d, want %d", gotMap[0x09], p.EffectiveTH())
 		}
-		if gotMap[0x0F] != p.EffectiveMB() {
-			t.Fatalf("0x1035 MB(0x0F) = %d, want %d", gotMap[0x0F], p.EffectiveMB())
+		if gotMap[0x0A] != p.EffectiveTB() {
+			t.Fatalf("0x1035 TB(0x0A) = %d, want %d", gotMap[0x0A], p.EffectiveTB())
+		}
+		// MH/MB de AbState siguen preservados en EffectiveMH/EffectiveMB sin sobrescribirse
+		if p.EffectiveMH() != upgWeapon.HitRatePlus+8 || p.EffectiveMB() != upgWeapon.EvaRatePlus+6 {
+			t.Fatalf("EffectiveMH/MB AbState not preserved: got (%d,%d), want (%d,%d)",
+				p.EffectiveMH(), p.EffectiveMB(), upgWeapon.HitRatePlus+8, upgWeapon.EvaRatePlus+6)
 		}
 	})
 

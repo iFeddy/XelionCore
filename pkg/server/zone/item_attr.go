@@ -46,7 +46,9 @@ const (
 	iotDuringPetSummon     int16 = 538
 	iotCardStar            int16 = 539
 	iotCardSerial          int16 = 540
+	iotStrengthen          int16 = 541
 	iotRandomOptSlotBase   int16 = 600 // 600..607 -> (Type << 16) | Value
+	iotAccUpgOptBase       int16 = 620 // 620..627 -> (Type << 16) | Value (Class 4 Amulet UpgradeOption, Zone.pdb ShineItemAttr_Amulet)
 )
 
 // ItemAttributeClass implementa los 62 métodos oficiales iac_* de Zone.pdb para
@@ -59,6 +61,7 @@ type ItemAttributeClass struct {
 	Amount            uint32
 	ChargedNumber     uint32
 	Upgrade           uint8
+	Strengthen        uint8
 	FailCount         uint16
 	RareFailCount     uint16
 	Grade             uint8
@@ -81,10 +84,12 @@ type ItemAttributeClass struct {
 	PetRegistNumber   uint32
 	FurnitureKey      uint32
 	StatOptions       []item.ItemStatOption
+	AccUpgradeOptions []item.ItemStatOption // ShineItemAttr_Amulet::UpgradeOption (+0x0B, 25B)
 	ChestItems        []uint64
 	WPTitleID         uint16
 	WPLicenseMob      uint16
 	WPKillCount       uint32
+	UserTitle         string // ShineItemAttr_Weapon::usertitle (+0x1B, 21B)
 	CardStar          uint8
 	CardSerial        uint32
 }
@@ -111,6 +116,9 @@ func NewItemAttributeFromDB(it *database.Item, opts map[int16]int64, itemStore *
 	}
 	if v, ok := opts[iotUpgradeGrade]; ok && v >= 0 {
 		iac.Upgrade = uint8(v)
+	}
+	if v, ok := opts[iotStrengthen]; ok && v >= 0 {
+		iac.Strengthen = uint8(v)
 	}
 	if v, ok := opts[iotFailCount]; ok {
 		iac.FailCount = uint16(v)
@@ -170,8 +178,12 @@ func NewItemAttributeFromDB(it *database.Item, opts map[int16]int64, itemStore *
 	}
 	if v, ok := opts[iotWPLicenseMob]; ok {
 		iac.WPLicenseMob = uint16(v)
+	} else if v, ok := opts[200]; ok && v > 0 {
+		iac.WPLicenseMob = uint16(v)
 	}
 	if v, ok := opts[iotWPKillCount]; ok {
+		iac.WPKillCount = uint32(v)
+	} else if v, ok := opts[201]; ok && v > 0 {
 		iac.WPKillCount = uint32(v)
 	}
 	if v, ok := opts[iotCardStar]; ok {
@@ -204,7 +216,15 @@ func NewItemAttributeFromDB(it *database.Item, opts map[int16]int64, itemStore *
 			iac.StatOptions = append(iac.StatOptions, item.ItemStatOption{Type: optType, Value: optVal})
 		}
 	}
-	// Compatibilidad con opciones guardadas directamente por tipo 1..14 en drops.go
+	// Leer UpgradeOptions de Amulet (Class 4) guardadas en slots 620..627
+	for s := int16(0); s < 8; s++ {
+		if encoded, ok := opts[iotAccUpgOptBase+s]; ok && encoded > 0 {
+			optType := uint8(encoded >> 16)
+			optVal := uint16(encoded & 0xFFFF)
+			iac.AccUpgradeOptions = append(iac.AccUpgradeOptions, item.ItemStatOption{Type: optType, Value: optVal})
+		}
+	}
+	// Compatibilidad con opciones legacy guardadas directamente por tipo 1..14
 	if len(iac.StatOptions) == 0 {
 		for k := int16(1); k <= 14; k++ {
 			if val, ok := opts[k]; ok && val > 0 {
@@ -342,24 +362,42 @@ func (c *ItemAttributeClass) attrInnerCount() int {
 	return len(c.StatOptions)
 }
 
-// iac_fill2buffer serializa ItemAttributeClass al formato binario exacto de Fiesta Online.
+// iac_fill2buffer serializa ItemAttributeClass al formato binario exacto de Fiesta Online
+// verificado 1:1 contra Zone.pdb y Fiesta.bin.asm (sub_668fc0 @ 0x00669000..0x00669a92).
 func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 	buf := item.BuildItemAttrBuffer(c.ItemClass, c.Lot, c.StatOptions, c.attrInnerCount())
 	if len(buf) == 0 {
 		return buf
 	}
+	dt := c.DeleteDateTime
+	if dt == 0 {
+		dt = c.UseableDateTime
+	}
 	switch c.ItemClass {
-	case 4: // Amulet / Ring (38 + 3*n)
-		buf[0] = c.Upgrade
+	case 4: // Amulet / Ring (38 + 3*n, Zone.pdb ShineItemAttr_Amulet & Fiesta.bin.asm):
+		// +0x00 deletetime(4B), +0x04 IsPutOnBelonged(4B), +0x08 upgrade(1B), +0x09 strengthen(1B),
+		// +0x0A upgradefailcount(1B), +0x0B UpgradeOption(25B), +0x24 randomOptionChangedCount(1B), +0x25 option
+		binary.LittleEndian.PutUint32(buf[0:4], dt)
 		if c.IsPutOnBelonged {
-			buf[1] |= 0x01
+			binary.LittleEndian.PutUint32(buf[4:8], 1)
 		}
-	case 5: // Weapon (65 + 3*n)
+		buf[8] = c.Upgrade
+		buf[9] = c.Strengthen
+		buf[10] = uint8(c.FailCount)
+		upgOpt := EncodeItemOptionsMap(c.AccUpgradeOptions)
+		copy(buf[11:36], upgOpt[:])
+		buf[36] = uint8(c.RandomChangeCount)
+	case 5: // Weapon (65 + 3*n, Zone.pdb ShineItemAttr_Weapon & Fiesta.bin.asm):
+		// +0x00 upgrade(1B), +0x01 strengthen(1B), +0x02 upgradefailcount(1B), +0x03 IsPutOnBelonged(4B),
+		// +0x07 mobkills[3](3x6B, 0xFFFF vacío), +0x19 CharacterTitleMobID(2B), +0x1B usertitle(21B),
+		// +0x30 gemSockets[3](3x3B: gemID 2B + restCount 1B), +0x39 maxSocket(1B), +0x3A createdSocket(1B),
+		// +0x3B deletetime(4B), +0x3F randomOptionChangedCount(1B), +0x40 option
 		buf[0] = c.Upgrade
+		buf[1] = c.Strengthen
+		buf[2] = uint8(c.FailCount)
 		if c.IsPutOnBelonged {
-			buf[1] |= 0x01
+			binary.LittleEndian.PutUint32(buf[3:7], 1)
 		}
-		buf[2] = c.CreatedSocket
 		// Fiesta.bin.asm 0x00520ca0..0x00520ce7 / 0x00522cbb..0x00522cd8:
 		// 3 slots de WeaponTitle/License de 6B c/u en buf[7..12], buf[13..18], buf[19..24].
 		// Centinela de slot vacío = 0xFFFF (BuildItemAttrBuffer ya los inicializa en 0xFFFF).
@@ -367,38 +405,56 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			binary.LittleEndian.PutUint16(buf[7:9], c.WPLicenseMob)
 			binary.LittleEndian.PutUint32(buf[9:13], c.WPKillCount)
 		}
-		// ItemAttrCls_Weapon::iac_GetDeteleDateTime (0x0063E390): +0x3D - 2 = buf[59..62]
-		if c.DeleteDateTime != 0 && len(buf) >= 63 {
-			binary.LittleEndian.PutUint32(buf[59:63], c.DeleteDateTime)
+		binary.LittleEndian.PutUint16(buf[25:27], c.WPTitleID)
+		if c.UserTitle != "" {
+			copy(buf[27:47], c.UserTitle)
+			buf[47] = 0
 		}
-	case 6, 7, 8, 38: // Armor, Shield, Boot, Bracelet (13 + 3*n)
+		for i := 0; i < 3; i++ {
+			off := 48 + i*3
+			binary.LittleEndian.PutUint16(buf[off:off+2], c.SocketGems[i])
+			buf[off+2] = c.SocketGemLots[i]
+		}
+		buf[57] = c.MaxSocket
+		buf[58] = c.CreatedSocket
+		if dt != 0 && len(buf) >= 63 {
+			binary.LittleEndian.PutUint32(buf[59:63], dt)
+		}
+		buf[63] = uint8(c.RandomChangeCount)
+	case 6, 7, 8: // Armor, Shield, Boot (13 + 3*n, Zone.pdb ShineItemAttr_Armor/Shield/Boot):
+		// +0x00 upgrade(1B), +0x01 strengthen(1B), +0x02 upgradefailcount(1B), +0x03 IsPutOnBelonged(4B),
+		// +0x07 deletetime(4B), +0x0B randomOptionChangedCount(1B), +0x0C option
 		buf[0] = c.Upgrade
+		buf[1] = c.Strengthen
+		buf[2] = uint8(c.FailCount)
 		if c.IsPutOnBelonged {
-			buf[1] |= 0x01
+			binary.LittleEndian.PutUint32(buf[3:7], 1)
 		}
-		buf[2] = c.CreatedSocket
-		for i := 0; i < 3 && 4+i*2+2 <= 12; i++ {
-			binary.LittleEndian.PutUint16(buf[4+i*2:6+i*2], c.SocketGems[i])
+		if dt != 0 && len(buf) >= 11 {
+			binary.LittleEndian.PutUint32(buf[7:11], dt)
 		}
-		// ItemAttrCls_Boot::iac_GetDeteleDateTime (0x0063E3C0): +0x09 - 2 = buf[7..10]
-		if c.DeleteDateTime != 0 && c.ItemClass != 38 && len(buf) >= 11 {
-			binary.LittleEndian.PutUint32(buf[7:11], c.DeleteDateTime)
-		}
-	case 10: // Decoration / Costume (8B, ItemAttrCls_Decoration::iac_fill2buffer 0x0063E890)
-		dt := c.UseableDateTime
-		if dt == 0 {
-			dt = c.DeleteDateTime
-		}
+		buf[11] = uint8(c.RandomChangeCount)
+	case 38: // Bracelet (13 + 3*n, Zone.pdb ShineItemAttr_Bracelet & Fiesta.bin.asm):
+		// +0x00 deletetime(4B), +0x04 IsPutOnBelonged(4B), +0x08 upgrade(1B), +0x09 strengthen(1B),
+		// +0x0A upgradefailcount(1B), +0x0B randomOptionChangedCount(1B), +0x0C option
 		binary.LittleEndian.PutUint32(buf[0:4], dt)
-		binary.LittleEndian.PutUint32(buf[4:8], c.DeleteDateTime)
+		if c.IsPutOnBelonged {
+			binary.LittleEndian.PutUint32(buf[4:8], 1)
+		}
+		buf[8] = c.Upgrade
+		buf[9] = c.Strengthen
+		buf[10] = uint8(c.FailCount)
+		buf[11] = uint8(c.RandomChangeCount)
+	case 10: // Decoration / Costume (8B, Zone.pdb ShineItemAttr_Decoration & ItemAttrCls_Decoration::iac_fill2buffer 0x0063E890)
+		// +0x00 deletetime(4B), +0x04 IsPutOnBelonged(4B)
+		binary.LittleEndian.PutUint32(buf[0:4], dt)
+		if c.IsPutOnBelonged {
+			binary.LittleEndian.PutUint32(buf[4:8], 1)
+		}
 	case 23: // Riding / Mover (19B, verificado en Zone.exe 0x0063E460..0x006400F0)
 		// buf[0..1]=Hungry, buf[2..5]=DeleteDateTime(ShineDateTime), buf[6..7]=DuringRide(bit15),
 		// buf[8..11]=IsPutOnBelonged, buf[12..15]=HP, buf[16]=Grade, buf[17..18]=RareFailCount
 		binary.LittleEndian.PutUint16(buf[0:2], c.Hungry)
-		dt := c.DeleteDateTime
-		if dt == 0 {
-			dt = c.UseableDateTime
-		}
 		binary.LittleEndian.PutUint32(buf[2:6], dt)
 		if c.DuringRide {
 			buf[7] |= 0x80 // bit 15 of word at buf[6..7] (0x0063F560: shr ax, 0xf)
@@ -411,11 +467,11 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		binary.LittleEndian.PutUint16(buf[17:19], c.RareFailCount)
 	case 29: // GBCoin (12B, Fiesta.bin.asm 0x006695d8: MOV EBX, 0xc -> 3 DWORDs)
 		if len(buf) >= 12 {
-			dt := c.UseableDateTime
-			if dt == 0 {
-				dt = ShineDateTimePermanent
+			gbdt := c.UseableDateTime
+			if gbdt == 0 {
+				gbdt = ShineDateTimePermanent
 			}
-			binary.LittleEndian.PutUint32(buf[8:12], dt)
+			binary.LittleEndian.PutUint32(buf[8:12], gbdt)
 		}
 	case 36: // Pet / Minimon (26B, Zone.exe 0x004D06D0/0x004D05F0/0x00517D00/0x0063F470)
 		// buf[0..3]=PetRegistNumber (0xFFFFFFFF si nuevo), buf[4..7]=0xFFFFFFFF/DeleteDateTime,
@@ -443,11 +499,7 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		case 26, 37: // CostumWeapon / CostumShield: 4B = EndureEndTime (0 si sin activar)
 			val = c.EndureEndTime
 		case 27: // ActionItem: 4B = DeleteDateTime / UseableDateTime (0 si sin activar)
-			if c.DeleteDateTime > 0 {
-				val = c.DeleteDateTime
-			} else {
-				val = c.UseableDateTime
-			}
+			val = dt
 		case 24: // AmountHP / AmountMP
 			if c.Amount > 0 {
 				val = c.Amount
@@ -466,10 +518,10 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		binary.LittleEndian.PutUint32(buf[3:7], c.DeleteDateTime)
 		binary.LittleEndian.PutUint32(buf[23:27], c.EndureEndTime)
 		buf[27] = c.EndureGrade
-	case 31: // CardCollect (5B, Fiesta.bin.asm 0x004b3719/0x004b3728): buf[0]=StarRate, buf[1..4]=Serial
+	case 31: // CardCollect (5B, Zone.pdb & Fiesta.bin.asm 0x006698f7): buf[0..3]=SerialNumber(4B), buf[4]=Star(1B)
 		if len(buf) >= 5 {
-			buf[0] = c.CardStar
-			binary.LittleEndian.PutUint32(buf[1:5], c.CardSerial)
+			binary.LittleEndian.PutUint32(buf[0:4], c.CardSerial)
+			buf[4] = c.CardStar
 		}
 	}
 	return buf
@@ -485,16 +537,23 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		if len(buf) < 38 {
 			return false
 		}
-		c.Upgrade = buf[0]
-		c.IsPutOnBelonged = (buf[1] & 0x01) != 0
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[0:4])
+		c.UseableDateTime = c.DeleteDateTime
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[4:8]) != 0
+		c.Upgrade = buf[8]
+		c.Strengthen = buf[9]
+		c.FailCount = uint16(buf[10])
+		c.AccUpgradeOptions = parseOptionList(buf[11], buf[12:36])
+		c.RandomChangeCount = uint16(buf[36])
 		return c.parseTailOptions(buf[37], buf[38:])
 	case 5:
 		if len(buf) < 65 {
 			return false
 		}
 		c.Upgrade = buf[0]
-		c.IsPutOnBelonged = (buf[1] & 0x01) != 0
-		c.CreatedSocket = buf[2]
+		c.Strengthen = buf[1]
+		c.FailCount = uint16(buf[2])
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[3:7]) != 0
 		if lic := binary.LittleEndian.Uint16(buf[7:9]); lic != 0xFFFF {
 			c.WPLicenseMob = lic
 			c.WPKillCount = binary.LittleEndian.Uint32(buf[9:13])
@@ -502,21 +561,42 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 			c.WPLicenseMob = 0
 			c.WPKillCount = 0
 		}
+		c.WPTitleID = binary.LittleEndian.Uint16(buf[25:27])
+		c.UserTitle = strings.TrimRight(string(buf[27:48]), "\x00")
+		for i := 0; i < 3; i++ {
+			off := 48 + i*3
+			c.SocketGems[i] = binary.LittleEndian.Uint16(buf[off : off+2])
+			c.SocketGemLots[i] = buf[off+2]
+		}
+		c.MaxSocket = buf[57]
+		c.CreatedSocket = buf[58]
 		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[59:63])
+		c.UseableDateTime = c.DeleteDateTime
+		c.RandomChangeCount = uint16(buf[63])
 		return c.parseTailOptions(buf[64], buf[65:])
-	case 6, 7, 8, 38:
+	case 6, 7, 8:
 		if len(buf) < 13 {
 			return false
 		}
 		c.Upgrade = buf[0]
-		c.IsPutOnBelonged = (buf[1] & 0x01) != 0
-		c.CreatedSocket = buf[2]
-		for i := 0; i < 3 && 6+i*2 <= 12; i++ {
-			c.SocketGems[i] = binary.LittleEndian.Uint16(buf[4+i*2 : 6+i*2])
+		c.Strengthen = buf[1]
+		c.FailCount = uint16(buf[2])
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[3:7]) != 0
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[7:11])
+		c.UseableDateTime = c.DeleteDateTime
+		c.RandomChangeCount = uint16(buf[11])
+		return c.parseTailOptions(buf[12], buf[13:])
+	case 38:
+		if len(buf) < 13 {
+			return false
 		}
-		if c.ItemClass != 38 {
-			c.DeleteDateTime = binary.LittleEndian.Uint32(buf[7:11])
-		}
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[0:4])
+		c.UseableDateTime = c.DeleteDateTime
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[4:8]) != 0
+		c.Upgrade = buf[8]
+		c.Strengthen = buf[9]
+		c.FailCount = uint16(buf[10])
+		c.RandomChangeCount = uint16(buf[11])
 		return c.parseTailOptions(buf[12], buf[13:])
 	case 9:
 		if len(buf) < 36 {
@@ -531,8 +611,16 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 		if len(buf) < 8 {
 			return false
 		}
-		c.UseableDateTime = binary.LittleEndian.Uint32(buf[0:4])
-		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[4:8])
+		c.DeleteDateTime = binary.LittleEndian.Uint32(buf[0:4])
+		c.UseableDateTime = c.DeleteDateTime
+		c.IsPutOnBelonged = binary.LittleEndian.Uint32(buf[4:8]) != 0
+		return true
+	case 31:
+		if len(buf) < 5 {
+			return false
+		}
+		c.CardSerial = binary.LittleEndian.Uint32(buf[0:4])
+		c.CardStar = buf[4]
 		return true
 	case 0, 11, 12, 14, 16, 19, 20, 22, 25, 28, 33, 34, 39:
 		c.Lot = uint32(buf[0])
@@ -600,19 +688,28 @@ func (c *ItemAttributeClass) iac_fill2struct(buf []byte) bool {
 	}
 }
 
+func parseOptionList(flag uint8, tail []byte) []item.ItemStatOption {
+	n := int(flag >> 1)
+	if n <= 0 || len(tail) < n*3 {
+		return nil
+	}
+	out := make([]item.ItemStatOption, 0, n)
+	for i := 0; i < n; i++ {
+		off := i * 3
+		out = append(out, item.ItemStatOption{
+			Type:  tail[off],
+			Value: binary.LittleEndian.Uint16(tail[off+1 : off+3]),
+		})
+	}
+	return out
+}
+
 func (c *ItemAttributeClass) parseTailOptions(flag uint8, tail []byte) bool {
 	n := int(flag >> 1)
 	if len(tail) < n*3 {
 		return false
 	}
-	c.StatOptions = make([]item.ItemStatOption, 0, n)
-	for i := 0; i < n; i++ {
-		off := i * 3
-		c.StatOptions = append(c.StatOptions, item.ItemStatOption{
-			Type:  tail[off],
-			Value: binary.LittleEndian.Uint16(tail[off+1 : off+3]),
-		})
-	}
+	c.StatOptions = parseOptionList(flag, tail)
 	return true
 }
 
@@ -964,18 +1061,22 @@ func (h *Handler) getMarketSearchType(inxName string) uint32 {
 	if h == nil || inxName == "" {
 		return 0
 	}
-	srvTbl := h.getSHN("ItemInfoServer")
 	mktTbl := h.getSHN("MarketSearchInfo")
-	if srvTbl == nil || mktTbl == nil {
+	if mktTbl == nil {
 		return 0
 	}
-	row := srvTbl.FindRow("InxName", inxName)
-	if row == nil {
-		return 0
+	var subType int
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfoByName(inxName); ok && info != nil {
+			subType = int(info.ItemAuctionGroup)
+		}
 	}
-	subType := row.GetInt("AuctionSubType")
 	if subType <= 0 {
-		subType = row.GetInt("MarketSubType")
+		if iiTbl := h.getSHN("ItemInfo"); iiTbl != nil {
+			if row := iiTbl.FindRow("InxName", inxName); row != nil {
+				subType = row.GetInt("ItemAuctionGroup")
+			}
+		}
 	}
 	if subType <= 0 {
 		return 0
@@ -1035,11 +1136,23 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 		}
 	}
 
-	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial desde MoverHG.shn
+	// 2. Class 23 (Riding / Mover): DurationHour desde MoverItem.shn -> MoverMain.shn + Hungry inicial desde MoverHG.shn / Riding.shn
 	if info.Class == 23 {
 		initHungry := int64(1000)
-		if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG && hg.MaxHG > 0 {
-			initHungry = int64(hg.MaxHG)
+		if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG {
+			if hg.CreateHG > 0 {
+				initHungry = int64(hg.CreateHG)
+			} else if hg.MaxHG > 0 {
+				initHungry = int64(hg.MaxHG)
+			}
+		} else if ridTbl := h.getSHN("Riding"); ridTbl != nil {
+			if row := ridTbl.FindRow("ItemID", info.InxName); row != nil {
+				if ih := row.GetUint16("InitHgauge"); ih > 0 {
+					initHungry = int64(ih)
+				} else if mg := row.GetUint16("HGauge"); mg > 0 {
+					initHungry = int64(mg)
+				}
+			}
 		}
 		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, initHungry)
 		durationHours := h.lookupMoverDurationHours(info.InxName)
@@ -1070,6 +1183,17 @@ func (h *Handler) initItemDefaultOptions(it *database.Item) {
 	// 4. Class 36 (Pet / Minimon): Hungry inicial 10000
 	if info.Class == 36 {
 		_ = h.charRepo.SetItemOption(it.ItemKey, iotPetHungry, 10000)
+	}
+
+	// 5. Class 5 (Weapon): sockets iniciales desde EnchantSocketRate.shn (iod_GetSocketCount @ 0x005C7FD0)
+	//    solo si el ítem todavía no tiene iotMaxSocket persistido.
+	if info.Class == 5 {
+		existingOpts, _ := h.charRepo.GetItemOptions(it.ItemKey)
+		if existingOpts[iotMaxSocket] == 0 {
+			if maxSock := h.rollWeaponMaxSockets(uint8(info.ItemGradeType)); maxSock > 0 {
+				_ = h.charRepo.SetItemOption(it.ItemKey, iotMaxSocket, int64(maxSock))
+			}
+		}
 	}
 }
 

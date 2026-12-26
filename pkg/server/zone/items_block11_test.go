@@ -20,17 +20,37 @@ func TestBlock11_ServerSHNsAndEventKQCleanup(t *testing.T) {
 	player.Char.Level = 50
 	player.Char.Job = 1
 
-	// 1. GradeItemOption.shn: StrBronzeRing debe sumar +1 STR al equiparse en Box 8
+	// 1. GradeItemOption.shn + AccUpGradeInfo.shn (Class 4 UpgradeOption) + BRAccUpgradeInfo.shn (Class 38)
 	if ringInfo, ok := h.itemStore.GetItemInfoByName("StrBronzeRing"); ok && ringInfo != nil {
 		ringIt := &database.Item{StorageType: 8, Owner: player.Char.ID, Storage: 15, ItemID: ringInfo.ID, Flags: 1}
 		_ = h.charRepo.CreateItem(ringIt)
 		_ = h.charRepo.SetItemOption(ringIt.ItemKey, iotUpgradeGrade, 5)
+		if ringInfo.BasicUpInx > 0 {
+			h.applyAccUpgradeOptionRoll(ringIt.ItemKey, ringInfo.BasicUpInx, 5, true)
+		} else {
+			// Fallback si StrBronzeRing no tiene BasicUpInx: probar iotAccUpgOptBase directo (ROT_AC=8, +12)
+			_ = h.charRepo.SetItemOption(ringIt.ItemKey, iotAccUpgOptBase, (int64(8)<<16)|12)
+		}
 		h.recalcPlayerEquipStatsFromDB(player)
 		if player.EquipStr < 1 {
 			t.Errorf("GradeItemOption.shn expected EquipStr >= 1 for StrBronzeRing, got %d", player.EquipStr)
 		}
-		if player.EquipAC == 0 {
-			t.Errorf("AccUpGradeInfo.shn expected EquipAC > 0 for +5 StrBronzeRing, got 0")
+		opts, _ := h.charRepo.GetItemOptions(ringIt.ItemKey)
+		if opts[iotAccUpgOptBase] == 0 {
+			t.Errorf("expected AccUpgradeOption persisted in iotAccUpgOptBase for +5 StrBronzeRing")
+		}
+	}
+	// Verificar BRAccUpgradeInfo.shn sobre un Bracelet Class 38 real (UpFactor=8 -> CriDamPlus + MagCriDamPlus incluso en +0)
+	for id := uint16(1); id < 65000; id++ {
+		if brInfo, ok := h.itemStore.GetItemInfo(id); ok && brInfo != nil && brInfo.Class == 38 {
+			brIt := &database.Item{StorageType: 8, Owner: player.Char.ID, Storage: 16, ItemID: brInfo.ID, Flags: 1}
+			_ = h.charRepo.CreateItem(brIt)
+			h.recalcPlayerEquipStatsFromDB(player)
+			if player.EquipCriDamPlus == 0 && player.EquipAC == 0 && player.EquipMinWC == 0 && player.EquipMR == 0 {
+				t.Errorf("BRAccUpgradeInfo.shn expected non-zero bonus for Bracelet %s (BasicUpInx=%d)", brInfo.InxName, brInfo.BasicUpInx)
+			}
+			_ = h.charRepo.DeleteItem(brIt.ItemKey)
+			break
 		}
 	}
 

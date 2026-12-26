@@ -657,10 +657,9 @@ func (h *Handler) handleItemReviveItemUseCmd(client *network.Client, pkt *protoc
 		someRev.WriteUint32(0) // LP
 		player.CurrentMap.Broadcast(someRev, 0)
 	}
-	player.AddAbState(&ActiveAbState{
-		ID:        0x123,
-		Level:     1,
-		Duration:  5 * time.Second,
-		ExpiresAt: time.Now().Add(5 * time.Second),
-	})
+	abName, abDur := h.resolveAbStateDuration(0x123)
+	if abDur < 5*time.Second {
+		abDur = 5 * time.Second
+	}
+	h.applyOneAbStateToPlayer(player, 0x123, abName, 1, abDur, true, nil)
 }

@@ -1,0 +1,34 @@
+Dale una revisada exhaustiva a `/Users/fedemac/Desktop/Xelion Online/XelionCore/docs/plan_mobs.md` y a todo el departamento de **Mobs, NPCs, Recolección y Drops** (`NC_BRIEFINFO` Dept 07, `NC_ACT` Dept 08 Gather/NPC, `NC_MENU` Dept 15) y decime si se cumplió al 100% o quedaron bugs, cosas hardcodeadas, código muerto o columnas ignoradas.
+
+Tenés que contrastar 1:1 el código Go contra `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/client/Fiesta.bin.asm` / `Fiesta.bin.c` y TODAS las columnas de cada `.shn` y `.json` que incluye este departamento:
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/MobInfo.shn`, `data/MobInfoServer.shn`, `data/MobWeapon.shn`
+   - `data/MobKillAble.shn`, `data/MobKillAnnounce.shn`, `data/MobKillLog.shn`
+   - `data/MobLifeTime.shn`, `data/MobNoFadeIn.shn`, `data/MobRegenAni.shn`, `data/MobSpecies.shn`
+   - `data/MobAutoAction.shn`, `data/MobConditionServer.shn`, `data/ActionRangeFactor.shn`
+   - `data/Gather.shn`, `data/ReactionType.shn`
+   - `data/View/MobViewInfo.shn`, `data/View/MobConditionView.shn`, `data/View/NPCViewInfo.shn`
+   - Referencia cliente: `data/Client/MobKillAnnounceText.shn`, `data/Client/MobCoordinate.shn`, `data/Client/MobRandomIdleAni.shn`
+
+2. **Archivos `.json` a verificar:**
+   - `data/MobRegen/*.json`, `data/MobSetting/*.json`, `data/MobBehaviorDescript.json`, `data/MobRoam/*.json`, `data/MobAttackSequence/*.json`
+   - `data/World/Drop/ItemDropTable.json`, `data/World/Drop/ItemDropGroup.json`
+   - `data/World/NPC/Maps/*.json`, `data/World/NPC/LinkTable.json`, `data/World/NPC/NPCAction.json`
+   - `data/World/Misc/MobChat.json`
+   - Nota: preservar intacta mi implementación custom de la **Monstruopedia** (`data/World/Mob/Monsterpedia.json` + `monsterpedia.go`).
+
+3. **Código Go a auditar:**
+   - `pkg/server/zone/mob.go`, `mob_ai.go`, `mob_setting_triggers.go`, `monster.go`, `drops.go`, `aoi.go`, `map.go`, `gameloop.go`, `handler.go`
+   - `pkg/data/mobregen/`, `pkg/data/mobsetting/`, `pkg/data/mobroam/`, `pkg/data/mobattack/`, `pkg/data/drop/`, `pkg/data/npc/`
+
+4. **Qué chequear sin omitir nada:**
+   - Columnas `.shn` leídas con nombres inexistentes o tipos/anchos incorrectos (ej. `GetInt` en columnas string o 8B).
+   - Tablas `.shn` cargadas pero con helpers sin llamadas en producción (0 callers fuera de tests).
+   - Fórmulas de EXP, party/raid EXP, level-diff, DropRate, `ItemDropGroup` (ponderado vs uniforme), `MobKillAnnounce`, `MobKillLog`, `MobLifeTime`, `MobAutoAction`, `MobConditionServer`, `Gather.shn`, `ReactionType.shn` y `ActionRangeFactor.shn`.
+   - Offsets binarios de `PROTO_NC_BRIEFINFO_*` (Mobs, NPCs, Gates, Drops) contra `Zone.pdb` y `Fiesta.bin.asm`.
+   - Tests actuales fallando o salteando verificaciones.
+
+5. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo clasificado en P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y columnas faltantes/rotas de cada `.shn` y `.json`.
+   - Cuando te confirme para arreglarlo, al finalizar todo al 100% actualizá `docs/shn_auditados.txt` con todos los `.shn` verificados de este departamento y mové `docs/plan_mobs.md` a `docs/plan/plan_mobs.md`.

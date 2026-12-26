@@ -118,20 +118,22 @@ func TestP3_ItemClass36FullSummonNameUnsummonResummonFlow(t *testing.T) {
 		t.Fatalf("expected AIActive=true and PendingNewName=false after valid naming")
 	}
 
-	// Verificar bloqueo de drop/sell mientras está invocada
-	if !h.IsPetItemSummoned(pA, slimeKey) {
-		t.Fatalf("expected IsPetItemSummoned=true while pet is active")
+	// Verificar consumo intencional de la cápsula Class 36 tras registrar la mascota en tPetNew
+	if h.findItemAt(pA.Char.ID, 9, 0) != nil {
+		t.Fatalf("expected P_Slime capsule (Class 36) to be consumed into tPetNew on summon")
 	}
 
-	// 5. Segundo uso de P_Slime -> desinvoca limpiamente (sin consumir el ítem)
+	// 5. Desinvocar limpiamente mediante UnsummonPlayerPet
 	petHandle1 := pA.Pet.Handle
 	petRegNum := pA.Pet.PetRegNum
 	connA.clear()
 	connB.clear()
-	h.HandlePacket(pA.Client, buildTestPacket(protocol.PROTO_NC_ITEM_USE_REQ, useBuf))
+	if !h.UnsummonPlayerPet(pA, false) {
+		t.Fatalf("expected UnsummonPlayerPet to return true")
+	}
 
 	if pA.Pet != nil {
-		t.Fatalf("expected pA.Pet == nil after second use (unsummon)")
+		t.Fatalf("expected pA.Pet == nil after unsummon")
 	}
 	delsB := connB.findByOpcode(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
 	foundDel := false
@@ -143,13 +145,12 @@ func TestP3_ItemClass36FullSummonNameUnsummonResummonFlow(t *testing.T) {
 	if !foundDel {
 		t.Fatalf("expected BRIEFINFODELETE for pet handle %d on unsummon", petHandle1)
 	}
-	if h.findItemAt(pA.Char.ID, 9, 0) == nil {
-		t.Fatalf("P_Slime item must NOT be consumed on summon/unsummon")
-	}
 
-	// 6. Tercer uso de P_Slime -> re-invoca directo SIN 0xD405 con el nombre persistido "SlimeKing"
+	// 6. Reinvocar directamente desde tPetNew (SummonPetByRegNum) SIN 0xD405 y con el nombre persistido "SlimeKing"
 	connA.clear()
-	h.HandlePacket(pA.Client, buildTestPacket(protocol.PROTO_NC_ITEM_USE_REQ, useBuf))
+	if okSum, msg := h.SummonPetByRegNum(pA, petRegNum); !okSum {
+		t.Fatalf("expected SummonPetByRegNum(%d) to succeed, err=%q", petRegNum, msg)
+	}
 
 	if pA.Pet == nil || pA.Pet.PetRegNum != petRegNum || pA.Pet.Name != "SlimeKing" || !pA.Pet.AIActive {
 		t.Fatalf("expected direct resummon with persisted PetRegNum=%d Name=\"SlimeKing\" AIActive=true, got %+v", petRegNum, pA.Pet)
@@ -158,8 +159,19 @@ func TestP3_ItemClass36FullSummonNameUnsummonResummonFlow(t *testing.T) {
 		t.Fatalf("did NOT expect S2C 0xD405 on subsequent summon, got %d", len(asks2))
 	}
 
-	// 7. Uso inválido dentro de MiniHouse -> S2C 0xD411 (PROTO_NC_PET_USE_ITEM_FAIL_ACK)
+	// 7. Uso inválido dentro de MiniHouse con nueva cápsula -> S2C 0xD411 (PROTO_NC_PET_USE_ITEM_FAIL_ACK)
 	h.UnsummonPlayerPet(pA, false)
+	if err := repo.CreateItem(&database.Item{
+		ItemKey:     slimeKey + 1,
+		Owner:       pA.Char.ID,
+		ItemID:      slimeItemID,
+		StorageType: 9,
+		Storage:     0,
+		Flags:       1,
+	}); err != nil {
+		t.Fatalf("CreateItem second P_Slime failed: %v", err)
+	}
+	pA.ItemCooldowns = nil
 	pA.InsideMiniHouseOwner = 999
 	connA.clear()
 	h.HandlePacket(pA.Client, buildTestPacket(protocol.PROTO_NC_ITEM_USE_REQ, useBuf))

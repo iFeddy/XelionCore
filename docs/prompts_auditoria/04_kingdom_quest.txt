@@ -1,0 +1,34 @@
+Dale una revisada exhaustiva a `/Users/fedemac/Desktop/Xelion Online/XelionCore/docs/plan/FASE_27_KINGDOM_QUEST_CKQSERVER_ZONE_LUA_PORT_1A1_EXE.md` (que figura En Progreso con la sub-fase `27E` pendiente) y a todo el departamento de **Kingdom Quests** (`NC_KQ` Dept 22) en `WorldService` y `ZoneService`.
+
+Tenés que verificar paridad 1:1 contra `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn`, `.json` y Lua de KQ:
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/KingdomQuest.shn`
+   - `data/KingdomQuestMap.shn`
+   - `data/KingdomQuestRew.shn`
+   - `data/ShineReward.shn`
+   - `data/KQItem.shn` (verificar TODAS las 4 columnas: `ItemIDX`, `PickupLimit`, `MoveSpdRate`, `AbsoluteAttack`)
+   - `data/KQIsVote.shn`
+   - `data/KQTeam.shn`
+   - `data/KQVoteMajorityRate.shn`
+   - Referencia cliente: `data/Client/KQVoteDesc.shn`, `data/Client/KingdomQuestDesc.shn`
+
+2. **Archivos `.json` y Lua a verificar:**
+   - `data/Script/KQ*.json` (todos los escenarios KQ)
+   - `data/MobRegen/` (configuraciones KingdomQuest MobRegen)
+   - `data/LuaScript/` (scripts KQ y callbacks Lua de KQ)
+
+3. **Código Go a auditar:**
+   - `pkg/server/world/kq_manager.go`, `kq_handlers.go`, `s2s_coordinator.go`
+   - `pkg/server/zone/kq_zone.go`, `kq_rewards_lua.go`, `s2s_wms.go`, `handler.go`
+   - `pkg/data/kq/`
+
+4. **Qué chequear sin omitir nada:**
+   - Todo lo pendiente de la sub-fase `27E` y cualquier brecha en `27A..27D`.
+   - Ciclo de vida completo de `CKQServer` (`WorldService`) <-> `KingdomQuest` (`ZoneService`): schedule, anuncios, cola/join (`0x5801`..), límite de nivel/jugadores, balanceo de equipos (`KQTeam.shn`), `so_IsTeamPVPKQ`, sistema de votación de expulsión (`KQIsVote.shn`, `KQVoteMajorityRate.shn`), victoria/derrota, entrega de cajas/recompensas (`KingdomQuestRew.shn` + `ShineReward.shn`), limpieza de ítems KQ (`sp_RemoveKQItem`, `sp_KQItemDrop`) y retorno seguro a ciudad.
+   - Aplicación real en combate y movimiento de `KQItem.shn` (`MoveSpdRate` y `AbsoluteAttack`), que quedaron pendientes en la auditoría de Items.
+   - Columnas `.shn` ignoradas, hardcodes de tiempos/IDs/mapas y layouts binarios de los 60 opcodes `NC_KQ`.
+
+5. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM y cobertura columna por columna de los 8 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt` y marcar `FASE_27` como Completada en `docs/plan/README.md`.

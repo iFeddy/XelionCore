@@ -330,11 +330,24 @@ type ZonePlayer struct {
 	EquipSpr      uint32
 	EquipMaxHP         uint32
 	EquipMaxSP         uint32
+	EquipShieldAC      uint32
 	EquipCriRate       uint32
 	EquipMACriPlus     uint32
 	EquipCriDamPlus    uint32
 	EquipMagCriDamPlus uint32
 	EquipCriTB         uint32
+	EquipWCRate        int // ItemInfo.WCRate - 1000 acumulado (Zone.exe 0x004CAFBF)
+	EquipMARate        int // ItemInfo.MARate - 1000 acumulado
+	EquipACRate        int // ItemInfo.ACRate - 1000 acumulado
+	EquipMRRate        int // ItemInfo.MRRate - 1000 acumulado
+	EquipTHRate        int // GradeItemOption.ToHitRate - 1000 acumulado (Zone.exe 0x004CB113)
+	EquipTBRate        int // GradeItemOption.ToBlockRate - 1000 acumulado (Zone.exe 0x004CB125)
+	EquipResistPoison  uint32
+	EquipResistDisease uint32
+	EquipResistCurse   uint32
+	EquipResistSpeed   uint32
+	EquipDemandLvDown  uint32
+	ItemActions        *ItemActionObserveManager
 	// Bonificadores dinámicos acumulados por AbStates activos (SubAbstate.shn SAA_* oficial de Zone.pdb)
 	AbStr           int
 	AbStrRate       int
@@ -575,6 +588,10 @@ type ZonePlayer struct {
 	ChargedWithdrawPending bool      // [esi+0x2A758] withdraw en curso (0x104B)
 	ChatColorID            uint32    // so_ply_ChatColorInfoApply (0x563AC0)
 	ItemCooldowns          map[uint16]time.Time
+	ProduceMastery         map[uint32]uint32
+	LastMoverHGTick        time.Time
+	LastMoverRegenTick     time.Time
+	MoverUpgradeAbStateID  uint16
 	MonsterpediaSeen       map[uint16]bool // caché por sesión de mobs ya registrados en tMonsterpedia
 }
 
@@ -627,6 +644,8 @@ type ProduceSession struct {
 	ProductID    uint16
 	ResultItemID uint16
 	ResultLot    uint32
+	MasteryType  uint32
+	MasteryGain  uint32
 	StartedAt    time.Time
 	CompleteAt   time.Time
 	CastMillis   int
@@ -963,7 +982,7 @@ func (p *ZonePlayer) ROERawMinWC() uint32 {
 		return v
 	}
 	base := p.EffectiveStr() + p.EquipMinWC + uint32(p.PassiveStats.WeaponWCFlat)
-	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
+	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.EquipWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
 	if v < 1 {
 		return 1
 	}
@@ -991,7 +1010,7 @@ func (p *ZonePlayer) ROERawMaxWC() uint32 {
 		return v
 	}
 	base := p.EffectiveStr() + p.EquipMaxWC + uint32(p.PassiveStats.WeaponWCFlat)
-	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
+	v := applyStatWithRate(base, p.AbWC, p.AbWCRate+p.EquipWCRate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponWCRate+p.PassiveStats.WCRateUp)
 	if v < 1 {
 		return 1
 	}
@@ -1018,7 +1037,7 @@ func (p *ZonePlayer) ROERawAC() uint32 {
 		}
 		return v
 	}
-	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.ChargedBonuses.DefRatePermille)
+	v := applyStatWithRate(p.EffectiveCon()+p.EquipAC, p.AbAC, p.AbACRate+p.EquipACRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		return 1
 	}
@@ -1038,7 +1057,7 @@ func (p *ZonePlayer) EffectiveTH() uint32 {
 	if p == nil {
 		return 1
 	}
-	return p.EffectiveDex() + applyStatWithRate(p.EquipTH, p.AbTH, p.AbTHRate) + uint32(p.FreeBonus.AimRate)
+	return p.EffectiveDex() + applyStatWithRate(p.EquipTH, p.AbTH, p.AbTHRate+p.EquipTHRate) + uint32(p.FreeBonus.AimRate)
 }
 
 // EffectiveTB replica Zone.exe ShinePlayer::vtable[+0x34] @ 0x00503F67 -> ROE::CalcTB @ 0x004FC950 + FreeStatTable[Dex].
@@ -1046,7 +1065,7 @@ func (p *ZonePlayer) EffectiveTB() uint32 {
 	if p == nil {
 		return 1
 	}
-	return p.EffectiveDex() + applyStatWithRate(p.EquipTB+uint32(p.PassiveStats.TB), p.AbTB, p.AbTBRate) + uint32(p.FreeBonus.EvasionRate)
+	return p.EffectiveDex() + applyStatWithRate(p.EquipTB+uint32(p.PassiveStats.TB), p.AbTB, p.AbTBRate+p.EquipTBRate) + uint32(p.FreeBonus.EvasionRate)
 }
 
 // ROERawMinMA devuelve MinMA de Parameter::Container (ROE::CalcMAlow @ 0x004FD640) SIN FreeStatTable[Int].
@@ -1062,7 +1081,7 @@ func (p *ZonePlayer) ROERawMinMA() uint32 {
 		return v
 	}
 	base := p.EffectiveInt() + p.EquipMinMA + uint32(p.PassiveStats.WeaponMAFlat)
-	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
+	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.EquipMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
 		return 1
 	}
@@ -1090,7 +1109,7 @@ func (p *ZonePlayer) ROERawMaxMA() uint32 {
 		return v
 	}
 	base := p.EffectiveInt() + p.EquipMaxMA + uint32(p.PassiveStats.WeaponMAFlat)
-	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
+	v := applyStatWithRate(base, p.AbMA, p.AbMARate+p.EquipMARate+p.ChargedBonuses.AtkRatePermille+p.PassiveStats.WeaponMARate+p.PassiveStats.MARateUp)
 	if v < 1 {
 		return 1
 	}
@@ -1117,7 +1136,7 @@ func (p *ZonePlayer) ROERawMR() uint32 {
 		}
 		return v
 	}
-	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.ChargedBonuses.DefRatePermille)
+	v := applyStatWithRate(p.EffectiveMen()+p.EquipMR, p.AbMR, p.AbMRRate+p.EquipMRRate+p.ChargedBonuses.DefRatePermille)
 	if v < 1 {
 		return 1
 	}
@@ -1291,6 +1310,8 @@ func (p *ZonePlayer) applyUpgradeInfoBonus(ds *DataStore, upInx uint16, upgradeL
 	case 1:
 		p.EquipMinWC += val
 		p.EquipMaxWC += val
+	case 2: // UPG_SHIELDAC (Zone.exe @ 0x004CB303)
+		p.EquipShieldAC += val
 	case 3:
 		p.EquipMinMA += val
 		p.EquipMaxMA += val
@@ -1307,45 +1328,161 @@ func (p *ZonePlayer) applyUpgradeInfoBonus(ds *DataStore, upInx uint16, upgradeL
 	}
 }
 
-// applyItemStatOption aplica una opción de equipamiento (ItemStatOption) según Zone.exe so_RecalcEquipParam @ 0x004CA9E0.
+// applyBRAccUpgradeInfoBonus replica ShinePlayer::so_RecalcEquipParam @ 0x004CB18A..0x004CB28A para Class 38 (Bracelet):
+// indexa BRAccUpgradeInfo.shn por ID == BasicUpInx, lee BRAccUpdata[upgradeLv] (0-based, incluyendo +0, col 3..23)
+// y despacha UpFactor 0..8 (incluyendo case 8: CriDamRate + MagCriDamRate).
+func (p *ZonePlayer) applyBRAccUpgradeInfoBonus(ds *DataStore, upInx uint16, upgradeLv uint8) {
+	if p == nil || ds == nil || upgradeLv > 20 {
+		return
+	}
+	tbl := ds.GetSHN("BRAccUpgradeInfo")
+	if tbl == nil {
+		return
+	}
+	row := tbl.FindRowInt("ID", int64(upInx))
+	if row == nil {
+		return
+	}
+	// Columnas BRAccUpgradeInfo.shn: 0=ID, 1=InxName, 2=UpFactor, 3..23=BRAccUpdata[0..20]
+	colIdx := 3 + int(upgradeLv)
+	if colIdx < 3 || colIdx >= row.ColumnCount() {
+		return
+	}
+	val := uint32(row.GetIntAt(colIdx))
+	if val == 0 {
+		return
+	}
+	switch row.GetInt("UpFactor") {
+	case 0:
+		p.EquipAC += val
+	case 1:
+		p.EquipMinWC += val
+		p.EquipMaxWC += val
+	case 2:
+		p.EquipShieldAC += val
+	case 3:
+		p.EquipMinMA += val
+		p.EquipMaxMA += val
+	case 4:
+		p.EquipMR += val
+	case 6:
+		p.EquipMinWC += val
+		p.EquipMaxWC += val
+		p.EquipMinMA += val
+		p.EquipMaxMA += val
+	case 7:
+		p.EquipAC += val
+		p.EquipMR += val
+	case 8: // CriDamRate + MagCriDamRate (Zone.exe @ 0x004CB26E..0x004CB284)
+		p.EquipCriDamPlus += val
+		p.EquipMagCriDamPlus += val
+	}
+}
+
+// applyGradeItemOptionsToPlayer aplica las 15 columnas estadísticas de GradeItemOption.shn
+// según Zone.exe FillRandomOption (0x004CAA4A..0x004CAA95) + so_RecalcEquipParam (0x004CB0D9..0x004CB150).
+func (p *ZonePlayer) applyGradeItemOptionsToPlayer(ds *DataStore, info *item.ItemInfo) {
+	if p == nil || ds == nil || info == nil || info.InxName == "" {
+		return
+	}
+	tbl := ds.GetSHN("GradeItemOption")
+	if tbl == nil {
+		return
+	}
+	row := tbl.FindRow("ItemIndex", info.InxName)
+	if row == nil {
+		return
+	}
+	if v := row.GetInt("STR"); v > 0 {
+		p.EquipStr += uint32(v)
+	}
+	if v := row.GetInt("CON"); v > 0 {
+		p.EquipEnd += uint32(v)
+	}
+	if v := row.GetInt("DEX"); v > 0 {
+		p.EquipDex += uint32(v)
+	}
+	if v := row.GetInt("INT"); v > 0 {
+		p.EquipInt += uint32(v)
+	}
+	if v := row.GetInt("MEN"); v > 0 {
+		p.EquipSpr += uint32(v)
+	}
+	if v := row.GetInt("ResistPoison"); v > 0 {
+		p.EquipResistPoison += uint32(v)
+	}
+	if v := row.GetInt("ResistDeaseas"); v > 0 {
+		p.EquipResistDisease += uint32(v)
+	}
+	if v := row.GetInt("ResistCurse"); v > 0 {
+		p.EquipResistCurse += uint32(v)
+	}
+	if v := row.GetInt("ResistMoveSpdDown"); v > 0 {
+		p.EquipResistSpeed += uint32(v)
+	}
+	if v := row.GetInt("ToHitRate"); v > 0 {
+		p.EquipTHRate += v - 1000
+	}
+	if v := row.GetInt("ToBlockRate"); v > 0 {
+		p.EquipTBRate += v - 1000
+	}
+	if v := row.GetInt("MaxHP"); v > 0 {
+		p.EquipMaxHP += uint32(v)
+	}
+	if v := row.GetInt("MaxSP"); v > 0 {
+		p.EquipMaxSP += uint32(v)
+	}
+	if v := row.GetInt("WCPlus"); v > 0 {
+		p.EquipMinWC += uint32(v)
+		p.EquipMaxWC += uint32(v)
+	}
+	if v := row.GetInt("MAPlus"); v > 0 {
+		p.EquipMinMA += uint32(v)
+		p.EquipMaxMA += uint32(v)
+	}
+}
+
+// applyItemStatOption aplica una opción de equipamiento (ItemStatOption) según Zone.pdb RandomOptionType (0..14)
+// y Zone.exe FillRandomOption (0x004CA9E0) + so_RecalcEquipParam (0x004CB04C..0x004CB0D5):
+//   0=STR, 1=CON, 2=DEX, 3=INT, 4=MEN, 5=TH, 6=CRI, 7=WC, 8=AC, 9=MA, 10=MR, 11=TB, 12=CRITICAL_TB, 13=DEMANDLVDOWN, 14=MAXHP.
 func (p *ZonePlayer) applyItemStatOption(opt item.ItemStatOption) {
 	if p == nil || opt.Value == 0 {
 		return
 	}
 	v := uint32(opt.Value)
 	switch opt.Type {
-	case 0: // STR
+	case 0: // ROT_STR
 		p.EquipStr += v
-	case 1: // CON / END
+	case 1: // ROT_CON
 		p.EquipEnd += v
-	case 2: // DEX
+	case 2: // ROT_DEX
 		p.EquipDex += v
-	case 3: // INT
+	case 3: // ROT_INT
 		p.EquipInt += v
-	case 4: // MEN / SPR
+	case 4: // ROT_MEN
 		p.EquipSpr += v
-	case 5: // WC
+	case 5: // ROT_TH (Aim)
+		p.EquipTH += v
+	case 6: // ROT_CRI
+		p.EquipCriRate += v
+	case 7: // ROT_WC (MinWC + MaxWC)
 		p.EquipMinWC += v
 		p.EquipMaxWC += v
-	case 6: // MA
+	case 8: // ROT_AC
+		p.EquipAC += v
+	case 9: // ROT_MA (MinMA + MaxMA)
 		p.EquipMinMA += v
 		p.EquipMaxMA += v
-	case 7: // AC
-		p.EquipAC += v
-	case 8: // MR
+	case 10: // ROT_MR
 		p.EquipMR += v
-	case 9: // TH
-		p.EquipTH += v
-	case 10: // TB
+	case 11: // ROT_TB (Evasion)
 		p.EquipTB += v
-	case 11: // MH
-		p.EquipMH += v
-	case 12: // MB
-		p.EquipMB += v
-	case 13: // MaxHP
+	case 12: // ROT_CRITICAL_TB
+		p.EquipCriTB += v
+	case 13: // ROT_DEMANDLVDOWN (reduce nivel requerido, no suma stat de combate)
+		p.EquipDemandLvDown += v
+	case 14: // ROT_MAXHP
 		p.EquipMaxHP += v
-	case 14: // MaxSP
-		p.EquipMaxSP += v
 	}
 }
 
@@ -1355,8 +1492,9 @@ func (p *ZonePlayer) RecalculateEquipmentStats(itemStore *item.Store) {
 }
 
 // RecalculateEquipmentStatsWithDetails replica ShinePlayer::so_RecalcEquipParam (Zone.exe @ 0x004CAB70):
-// suma ItemInfo.shn (incluyendo MH/MB), bonos de mejora de UpgradeInfo.shn (+1..+N),
-// opciones de tItemOptions y recalcula MaxHP/MaxSP base sin pisar bonificadores de AbState.
+// suma ItemInfo.shn (incluyendo MH/MB/ShieldAC/Rates), GradeItemOption.shn (15 cols), bonos de mejora
+// de UpgradeInfo.shn / BRAccUpgradeInfo.shn / AccUpgradeOptions, opciones de tItemOptions y recalcula
+// MaxHP/MaxSP base sin pisar bonificadores de AbState.
 func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store, ds *DataStore, equippedItems []*database.Item, itemOpts map[int64]map[int16]int64) {
 	p.EquipMinWC = 0
 	p.EquipMaxWC = 0
@@ -1375,17 +1513,60 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	p.EquipSpr = 0
 	p.EquipMaxHP = 0
 	p.EquipMaxSP = 0
+	p.EquipShieldAC = 0
 	p.EquipCriRate = 0
 	p.EquipMACriPlus = 0
 	p.EquipCriDamPlus = 0
 	p.EquipMagCriDamPlus = 0
 	p.EquipCriTB = 0
+	p.EquipWCRate = 0
+	p.EquipMARate = 0
+	p.EquipACRate = 0
+	p.EquipMRRate = 0
+	p.EquipTHRate = 0
+	p.EquipTBRate = 0
+	p.EquipResistPoison = 0
+	p.EquipResistDisease = 0
+	p.EquipResistCurse = 0
+	p.EquipResistSpeed = 0
+	p.EquipDemandLvDown = 0
 
 	if p.Char == nil || itemStore == nil {
 		return
 	}
 
-	// Si se proveyeron los registros completos de equipo (con ItemKey y opciones), aplicar ItemInfo + UpgradeInfo + ItemOptions
+	applyBaseItemInfo := func(info *item.ItemInfo) {
+		p.EquipMinWC += info.MinWC
+		p.EquipMaxWC += info.MaxWC
+		p.EquipAC += info.AC
+		p.EquipMinMA += info.MinMA
+		p.EquipMaxMA += info.MaxMA
+		p.EquipMR += info.MR
+		p.EquipTH += info.TH
+		p.EquipTB += info.TB
+		p.EquipShieldAC += info.ShieldAC
+		p.EquipMH += info.HitRatePlus
+		p.EquipMB += info.EvaRatePlus
+		p.EquipCriRate += info.CriRate
+		p.EquipMACriPlus += info.MACriPlus
+		p.EquipCriDamPlus += info.CriDamPlus
+		p.EquipMagCriDamPlus += info.MagCriDamPlus
+		p.EquipCriTB += info.CriTB
+		if info.WCRate > 0 {
+			p.EquipWCRate += int(info.WCRate) - 1000
+		}
+		if info.MARate > 0 {
+			p.EquipMARate += int(info.MARate) - 1000
+		}
+		if info.ACRate > 0 {
+			p.EquipACRate += int(info.ACRate) - 1000
+		}
+		if info.MRRate > 0 {
+			p.EquipMRRate += int(info.MRRate) - 1000
+		}
+	}
+
+	// Si se proveyeron los registros completos de equipo (con ItemKey y opciones), aplicar ItemInfo + GradeItemOption + Upgrade + ItemOptions
 	if len(equippedItems) > 0 {
 		for _, eq := range equippedItems {
 			if eq == nil || eq.ItemID == 0 || eq.ItemID == 0xFFFF {
@@ -1398,33 +1579,28 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			}
 			info, ok := itemStore.GetItemInfo(eq.ItemID)
 			if ok && info != nil {
-				p.EquipMinWC += info.MinWC
-				p.EquipMaxWC += info.MaxWC
-				p.EquipAC += info.AC
-				p.EquipMinMA += info.MinMA
-				p.EquipMaxMA += info.MaxMA
-				p.EquipMR += info.MR
-				p.EquipTH += info.TH
-				p.EquipTB += info.TB
-				p.EquipMH += info.HitRatePlus
-				p.EquipMB += info.EvaRatePlus
-				p.EquipCriRate += info.CriRate
-				p.EquipMACriPlus += info.MACriPlus
-				p.EquipCriDamPlus += info.CriDamPlus
-				p.EquipMagCriDamPlus += info.MagCriDamPlus
-				p.EquipCriTB += info.CriTB
+				applyBaseItemInfo(info)
+				p.applyGradeItemOptionsToPlayer(ds, info)
 			}
 			var opts map[int16]int64
 			if itemOpts != nil {
 				opts = itemOpts[eq.ItemKey]
 			}
 			iac := NewItemAttributeFromDB(eq, opts, itemStore)
-			if iac.Upgrade > 0 && ok && info != nil {
-				p.applyUpgradeInfoBonus(ds, info.BasicUpInx, iac.Upgrade)
-				p.applyUpgradeInfoBonus(ds, info.AddUpInx, iac.Upgrade)
+			if ok && info != nil {
+				if info.Class == 38 {
+					// Bracelet (Class 38) consulta BRAccUpgradeInfo.shn por BasicUpInx incluso en +0 (0x004CB18A)
+					p.applyBRAccUpgradeInfoBonus(ds, info.BasicUpInx, iac.Upgrade)
+				} else if iac.Upgrade > 0 && info.Class != 4 {
+					p.applyUpgradeInfoBonus(ds, info.BasicUpInx, iac.Upgrade)
+					p.applyUpgradeInfoBonus(ds, info.AddUpInx, iac.Upgrade)
+				}
 			}
 			for _, stOpt := range iac.StatOptions {
 				p.applyItemStatOption(stOpt)
+			}
+			for _, accOpt := range iac.AccUpgradeOptions {
+				p.applyItemStatOption(accOpt)
 			}
 		}
 		p.RecalculateBaseVitals(ds)
@@ -1441,26 +1617,17 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			continue
 		}
 		if info, ok := itemStore.GetItemInfo(itemID); ok && info != nil {
-			p.EquipMinWC += info.MinWC
-			p.EquipMaxWC += info.MaxWC
-			p.EquipAC += info.AC
-			p.EquipMinMA += info.MinMA
-			p.EquipMaxMA += info.MaxMA
-			p.EquipMR += info.MR
-			p.EquipTH += info.TH
-			p.EquipTB += info.TB
-			p.EquipMH += info.HitRatePlus
-			p.EquipMB += info.EvaRatePlus
-			p.EquipCriRate += info.CriRate
-			p.EquipMACriPlus += info.MACriPlus
-			p.EquipCriDamPlus += info.CriDamPlus
-			p.EquipMagCriDamPlus += info.MagCriDamPlus
-			p.EquipCriTB += info.CriTB
+			applyBaseItemInfo(info)
+			p.applyGradeItemOptionsToPlayer(ds, info)
+			var upg byte
 			if p.Char.EquipUpgrades != nil {
-				if upg := p.Char.EquipUpgrades[slot]; upg > 0 {
-					p.applyUpgradeInfoBonus(ds, info.BasicUpInx, upg)
-					p.applyUpgradeInfoBonus(ds, info.AddUpInx, upg)
-				}
+				upg = p.Char.EquipUpgrades[slot]
+			}
+			if info.Class == 38 {
+				p.applyBRAccUpgradeInfoBonus(ds, info.BasicUpInx, upg)
+			} else if upg > 0 && info.Class != 4 {
+				p.applyUpgradeInfoBonus(ds, info.BasicUpInx, upg)
+				p.applyUpgradeInfoBonus(ds, info.AddUpInx, upg)
 			}
 		}
 	}

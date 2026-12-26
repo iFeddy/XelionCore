@@ -216,7 +216,7 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	if err != nil {
 		log.Printf("[Zone][Data] Warning: ItemInfo.shn load error: %v", err)
 	} else {
-		log.Printf("[Zone][Data] Loaded 14999 item definitions from ItemInfo.shn.")
+		log.Printf("[Zone][Data] Loaded %d item definitions from ItemInfo.shn.", ds.ItemStore.ItemCount())
 	}
 
 	if fSrv, fSort, fUse, fCls := ds.GetSHN("ItemInfoServer"), ds.GetSHN("ItemSort"), ds.GetSHN("UseClassTypeInfo"), ds.GetSHN("ClassName"); fSrv != nil && fSort != nil && fUse != nil && fCls != nil {

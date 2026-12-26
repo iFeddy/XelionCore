@@ -1,0 +1,23 @@
+Hacé una auditoría exhaustiva del departamento de **MiniHouse (Casas de Descanso y Muebles)** (`NC_MINIHOUSE` Dept 35 — 97 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+
+1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
+   - `data/MiniHouse.shn`
+   - `data/MiniHouseDummy.shn` (ya cargada en `AdditionalSHNTables` — verificar su uso real en runtime!)
+   - `data/MiniHouseEndure.shn`
+   - `data/MiniHouseFurniture.shn`
+   - `data/MiniHouseFurnitureObjEffect.shn`
+   - `data/MiniHouseObjAni.shn`
+   - Referencia cliente: `data/Client/MHEmotion.shn`
+
+2. **Código Go y DB a auditar:**
+   - `pkg/server/zone/minihouse_pet_wt.go`, `phase15_catalogs.go`, `items_use_utilities.go` (`handleMHFurnitureEndureKitUseReq`), `handler.go`, `gameloop.go`, `map_permissions.go` (`CanMapMiniHouse`)
+   - `pkg/database/` y `database/procedures_character.sql` (tablas `tMiniHouse`, `tMiniHouseFurniture`, etc.)
+
+3. **Qué chequear sin omitir nada:**
+   - Todos los handlers C2S y S2C de `NC_MINIHOUSE` (97 opcodes): abrir/cerrar MiniHouse (casting time, permisos `CanMapMiniHouse`, estado inválido, skins `Class 18`), título, contraseña, lista de visitantes, entrar/salir, expulsar visitante (`Ban`), chat interno, y guardado/restauración de posición al salir.
+   - Muebles (`MiniHouseFurniture.shn`, `MiniHouseFurnitureObjEffect.shn`, `MiniHouseDummy.shn`, `MiniHouseObjAni.shn`): colocar, mover, rotar, retirar muebles, durabilidad/expiración (`ShineDateTime` + `MiniHouseEndure.shn`), animaciones/emoticones de muebles y efectos reales de descanso/buffs (`MiniHouseFurnitureObjEffect.shn` y recuperación HP/SP dentro de la MiniHouse).
+   - Validación de que no haya columnas `.shn` ignoradas, valores hardcodeados (ej. límite de visitantes, regeneración, tiempos) ni bugs al desconectar el dueño con visitantes adentro.
+
+4. **Entregable (primero solo auditoría, NO toques código todavía):**
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y tabla de cobertura columna por columna de los 6 SHNs.
+   - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

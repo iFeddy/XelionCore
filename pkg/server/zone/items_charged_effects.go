@@ -26,8 +26,8 @@ type ChargedBuffBonuses struct {
 	StorageAnywhere        bool // enum 33: StorageAnywhere
 	MaxLPRatePermille      int  // enum 34: LPIncrease
 	AutoPathFind           bool // enum 35: AutoPathFind
-	ChatColorID            int  // enum 36: ChatColor
-	ArenaTicket            bool // enum 37: TE_Arena
+	ChatColorID            int  // enum 36: ChatColor (aplicado vía 0x3058, no buff pasivo)
+	ArenaTicket            bool // reservado (enum 37 en ChargedEffect.shn real es EE_TERMEXTEND)
 	ExpHold                bool // enum 38: ExpHold
 	QuestExpRatePct        int  // enum 40: QExpBoost
 	MailboxGlobal          bool // enum 41: MailboxGlobal
@@ -36,6 +36,7 @@ type ChargedBuffBonuses struct {
 	ExtraFriendSlots       int  // enum 44: AddFriend_List
 	VoidStorageUnlocked    bool // enum 45: VoidInvent
 	AccountStorageExtended bool // enum 46: AccountExtend
+	SetAbStateIDs          map[uint16]int // enum 31: EE_SETABSTATE (AbState RawID/Index -> StaStrength)
 }
 
 // PendingItemUseState modela un ítem en casteo diferido (CastingTime > 0, cancelable con 0x3019 / movimiento / daño).
@@ -56,6 +57,7 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 		return
 	}
 	prevBooth := player.ChargedBonuses.ExtraBoothSlots
+	prevAbStates := player.ChargedBonuses.SetAbStateIDs
 	var b ChargedBuffBonuses
 	now := time.Now()
 	tbl := h.getSHN("ChargedEffect")
@@ -75,6 +77,10 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 			}
 			effEnum := r.GetUint32("EffectEnum")
 			effVal := int(r.GetUint16("EffectValue"))
+			staStrength := int(r.GetByte("StaStrength"))
+			if staStrength <= 0 {
+				staStrength = 1
+			}
 			rateDelta := func(v int) int {
 				if v > 1000 {
 					return v - 1000
@@ -82,6 +88,7 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 				return v
 			}
 			switch effEnum {
+			case 0: // EE_NONE (sin bono pasivo)
 			case 1: // PoveofBlass
 				b.NoExpLossOnDeath = true
 			case 2: // AddInventory
@@ -127,18 +134,25 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 				b.ExpRatePermille += rateDelta(effVal)
 			case 19: // MightyPotion
 				b.AllStatsBonus += effVal
+			case 23, 24, 26, 29, 32: // Consumibles/efectos puntuales (no buff continuo)
 			case 25: // ExpertKnowhow
 				b.CraftExpRatePermille += rateDelta(effVal)
+			case 31: // EE_SETABSTATE (ACRedDragon02 / MRBlueDragon02: aplica AbState EffectValue con StaStrength)
+				if effVal > 0 {
+					if b.SetAbStateIDs == nil {
+						b.SetAbStateIDs = make(map[uint16]int)
+					}
+					b.SetAbStateIDs[uint16(effVal)] = staStrength
+				}
 			case 33: // StorageAnywhere
 				b.StorageAnywhere = true
 			case 34: // LPIncrease
 				b.MaxLPRatePermille += rateDelta(effVal)
 			case 35: // AutoPathFind
 				b.AutoPathFind = true
-			case 36: // ChatColor
+			case 36: // ChatColor (tinte de consumo, no buff continuo)
 				b.ChatColorID = effVal
-			case 37: // TE_Arena
-				b.ArenaTicket = true
+			case 37: // EE_TERMEXTEND (TE_Arena_70/80/90: extensión de plazo, no buff continuo)
 			case 38: // ExpHold
 				b.ExpHold = true
 			case 40: // QExpBoost
@@ -161,6 +175,40 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 	}
 
 	player.ChargedBonuses = b
+
+	// Sincronizar AbStates de EffectEnum 31 (EE_SETABSTATE): aplicar nuevos y remover expirados
+	for rawAbID := range prevAbStates {
+		if b.SetAbStateIDs == nil || b.SetAbStateIDs[rawAbID] == 0 {
+			abID := rawAbID
+			if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+				if def := h.dataStore.SkillCatalog.LookupAbStateByAnyID(rawAbID); def != nil && def.ID > 0 {
+					abID = def.ID
+				}
+			}
+			h.removeAndNotifyPlayerAbState(player, player.CurrentMap, abID)
+		}
+	}
+	for rawAbID, strength := range b.SetAbStateIDs {
+		abID := rawAbID
+		abName := ""
+		dur := 24 * time.Hour
+		var sub *SubAbStateDef
+		if h.dataStore != nil && h.dataStore.SkillCatalog != nil {
+			if def := h.dataStore.SkillCatalog.LookupAbStateByAnyID(rawAbID); def != nil {
+				abID = def.ID
+				abName = def.InxName
+				sub = h.dataStore.SkillCatalog.LookupSubAbState(def.SubAbState, strength)
+				if sub != nil && sub.KeepTimeMs > 0 {
+					dur = time.Duration(sub.KeepTimeMs) * time.Millisecond
+				} else if def.KeepTimeRatio > 0 {
+					dur = time.Duration(def.KeepTimeRatio) * time.Millisecond
+				}
+			}
+		}
+		if abID > 0 && !player.HasAbState(abID) {
+			h.applyOneAbStateToPlayer(player, abID, abName, strength, dur, true, sub)
+		}
+	}
 
 	if player.Client != nil && b.ExtraBoothSlots != prevBooth {
 		// Fiesta.bin.asm 0x0049b388 / 0x0056e136: dat_a65fac = min(MiniHouse.Slot + ExtraBoothSlots, 20).

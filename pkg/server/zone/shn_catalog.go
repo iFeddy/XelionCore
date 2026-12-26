@@ -200,6 +200,15 @@ var RequiredSHNTables = []SHNTableRef{
 	{Index: 180, FileName: "WeaponTitleData.shn", Paths: []string{"data/WeaponTitleData.shn"}},
 }
 
+// AdditionalSHNTables son tablas .shn reales en data/ usadas en runtime por los subsistemas de Zone
+// (sets, paquetes de ítems, MiniHouse dummy) que complementan el catálogo base de 180 tablas.
+var AdditionalSHNTables = []string{
+	"SetItem.shn",
+	"SetItemEffect.shn",
+	"ItemPackage.shn",
+	"MiniHouseDummy.shn",
+}
+
 // OptionalSHNTables documenta las 5 referencias .shn presentes en binarios pero ausentes en disco/AstraServer.
 var OptionalSHNTables = map[string]string{
 	"BMPIndex.shn":     "Opcional: las máscaras .bmp se resuelven directamente por nombre desde data/AreaBMP/",
@@ -257,6 +266,18 @@ func LoadAllSHNTables(dataDir string) (map[string]*shn.File, error) {
 		base := strings.TrimSuffix(ref.FileName, filepath.Ext(ref.FileName))
 		tables[base] = loaded
 		tables[strings.ToLower(base)] = loaded
+	}
+
+	// Cargar tablas complementarias en disco (SetItem, SetItemEffect, ItemPackage, MiniHouseDummy)
+	for _, extraName := range AdditionalSHNTables {
+		extraPath := filepath.Join(dataDir, extraName)
+		if _, err := os.Stat(extraPath); err == nil {
+			if f, rerr := shn.ReadFile(extraPath); rerr == nil && f != nil {
+				base := strings.TrimSuffix(extraName, filepath.Ext(extraName))
+				tables[base] = f
+				tables[strings.ToLower(base)] = f
+			}
+		}
 	}
 
 	// Comprobar las 5 referencias opcionales (documentar en log sin fallar si faltan)

@@ -2,12 +2,65 @@ package zone
 
 import (
 	"strings"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
+
+// RidingDef representa una montura clásica definida en Riding.shn (Coll, Claude).
+type RidingDef struct {
+	Handle      uint16
+	ItemID      string
+	Name        string
+	FeedType    string
+	FeedGauge   uint16
+	HGauge      uint16
+	InitHgauge  uint16
+	Tick        uint32
+	UGauge      uint16
+	RunSpeed    uint16
+	FootSpeed   uint16
+	CastingTime uint32
+	CoolTime    uint32
+}
+
+// lookupRiding consulta Riding.shn por ItemID (InxName del ítem clásico Class 23).
+func (h *Handler) lookupRiding(itemInx string) (*RidingDef, bool) {
+	if h == nil || itemInx == "" {
+		return nil, false
+	}
+	tbl := h.getSHN("Riding")
+	if tbl == nil {
+		return nil, false
+	}
+	row := tbl.FindRow("ItemID", itemInx)
+	if row == nil {
+		return nil, false
+	}
+	return &RidingDef{
+		Handle:      row.GetUint16("Handle"),
+		ItemID:      strings.TrimSpace(row.GetString("ItemID")),
+		Name:        strings.TrimSpace(row.GetString("Name")),
+		FeedType:    strings.TrimSpace(row.GetString("FeedType")),
+		FeedGauge:   row.GetUint16("FeedGauge"),
+		HGauge:      row.GetUint16("HGauge"),
+		InitHgauge:  row.GetUint16("InitHgauge"),
+		Tick:        uint32(row.GetUint16("Tick")),
+		UGauge:      row.GetUint16("UGauge"),
+		RunSpeed:    row.GetUint16("RunSpeed"),
+		FootSpeed:   row.GetUint16("FootSpeed"),
+		CastingTime: uint32(row.GetUint16("CastingTime")),
+		CoolTime:    row.GetUint32("CoolTime"),
+	}, true
+}
+
+// lookupMoverMain es alias de lookupMoverDef para consultas de CastingTime/CoolTime/Speed desde MoverMain.shn.
+func (h *Handler) lookupMoverMain(itemInx string) (*MoverDef, bool) {
+	return h.lookupMoverDef(itemInx)
+}
 
 // MoverDef representa la definición oficial de un Mover desde MoverMain.shn / MoverItem.shn.
 type MoverDef struct {
@@ -140,13 +193,31 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 	// Activar contador de expiración en el primer uso si es Mover temporal Charged (ItemGradeType == 4)
 	h.activateTimedItemIfNeeded(srcItem)
 
-	// Leer grado/hungry del mover desde tItemOptions y clampear contra MoverHG.shn (MaxHG)
+	// Leer grado/hungry del mover desde tItemOptions y clampear contra MoverHG.shn / Riding.shn
 	var grade uint8
 	var maxHG uint16 = 1000
-	if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG && hg.MaxHG > 0 {
-		maxHG = hg.MaxHG
+	var initHG uint16 = 1000
+	ridDef, hasRid := h.lookupRiding(info.InxName)
+	if hg, hasHG := h.lookupMoverHG(info.InxName); hasHG {
+		if hg.MaxHG > 0 {
+			maxHG = hg.MaxHG
+		}
+		if hg.CreateHG > 0 {
+			initHG = hg.CreateHG
+		} else {
+			initHG = maxHG
+		}
+	} else if hasRid && ridDef != nil {
+		if ridDef.HGauge > 0 {
+			maxHG = ridDef.HGauge
+		}
+		if ridDef.InitHgauge > 0 {
+			initHG = ridDef.InitHgauge
+		} else {
+			initHG = maxHG
+		}
 	}
-	hungry := maxHG
+	hungry := initHG
 	if h.charRepo != nil && srcItem.ItemKey > 0 {
 		if opts, err := h.charRepo.GetItemOptions(srcItem.ItemKey); err == nil {
 			if g, ok := opts[iotMoverGrade]; ok && g > 0 {
@@ -185,9 +256,25 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 
 		runSpd := moverRunSpeedScale(def.RunSpeed)
 		walkSpd := moverWalkSpeedScale(def.WalkSpeed)
-		// Aplicar bono de velocidad de MoverUpgradeEffect.shn según el grado del Mover
-		if upEff, hasUp := h.lookupMoverUpgradeEffect(grade); hasUp && upEff.RunSpeed > 0 {
-			runSpd += moverRunSpeedScale(upEff.RunSpeed)
+		// Aplicar bono de velocidad y AbState de MoverUpgradeEffect.shn según el grado del Mover
+		if upEff, hasUp := h.lookupMoverUpgradeEffect(grade); hasUp {
+			if upEff.RunSpeed > 0 {
+				runSpd += moverRunSpeedScale(upEff.RunSpeed)
+			}
+			if upEff.AbStateIDX != "" && upEff.AbStateIDX != "-" {
+				str := int(upEff.Strength)
+				if str <= 0 {
+					str = 1
+				}
+				if abID, dur, abDef, sub, ok := h.resolveAbStateInfo(upEff.AbStateIDX, str); ok && abID > 0 {
+					name := upEff.AbStateIDX
+					if abDef != nil {
+						name = abDef.InxName
+					}
+					h.applyOneAbStateToPlayer(player, abID, name, str, dur, true, sub)
+					player.MoverUpgradeAbStateID = abID
+				}
+			}
 		}
 
 		player.MoverHandle = moverHnd
@@ -197,6 +284,8 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		player.ActiveRideItemID = 0
 		player.ActiveMoverItemKey = srcItem.ItemKey
 		player.ActiveMoverSlot = srcItem.Storage
+		player.LastMoverHGTick = time.Now()
+		player.LastMoverRegenTick = time.Now()
 		player.State = 6 // Mount
 
 		rideCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MOVER_RIDE_ON_CMD)
@@ -226,14 +315,21 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		hgPw.WriteUint16(hungry)
 		_ = client.SendPacket(hgPw)
 	} else {
-		// Montura clásica (PROTO_NC_ACT_RIDE_ON_CMD 0x203F + PROTO_NC_ACT_SOMEONERIDE_ON_CMD 0x2040)
+		// Montura clásica (Riding.shn: Coll/Claude -> PROTO_NC_ACT_RIDE_ON_CMD 0x203F + PROTO_NC_ACT_SOMEONERIDE_ON_CMD 0x2040)
+		runSpd := uint16(200)
+		walkSpd := uint16(110)
+		if hasRid && ridDef != nil {
+			runSpd = moverRunSpeedScale(ridDef.RunSpeed)
+			walkSpd = moverWalkSpeedScale(ridDef.FootSpeed)
+		}
 		player.ActiveRideItemID = srcItem.ItemID
 		player.MoverHandle = srcItem.ItemID
 		player.MoverSlot = 0
-		player.MoverSpeed = 200
-		player.MoverWalkSpeed = 60
+		player.MoverSpeed = runSpd
+		player.MoverWalkSpeed = walkSpd
 		player.ActiveMoverItemKey = srcItem.ItemKey
 		player.ActiveMoverSlot = srcItem.Storage
+		player.LastMoverHGTick = time.Now()
 		player.State = 6 // Mount
 
 		rideOn := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_ON_CMD)
@@ -244,7 +340,15 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 		someRide.WriteUint16(player.MapObjectID)
 		someRide.WriteUint16(srcItem.ItemID)
 		player.CurrentMap.grid.BroadcastAOI(someRide, player.Char.XPos, player.Char.YPos, player.MapObjectID)
+
+		hungryPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_RIDE_HUNGRY_CMD)
+		hungryPkt.WriteUint16(hungry)
+		_ = client.SendPacket(hungryPkt)
+		player.SendMoveSpeed()
 	}
+
+	// Aplicar bonos de MoverAbility.shn (Parameter::Container::c_StoreMover @ 0x0055E8D0) si está montado
+	h.syncPlayerEquipsAndStats(player)
 
 	// Actualizar celda del Mover con iotDuringRide=1 (sin consumir el ítem)
 	h.sendCellChangeFull(client, srcItem.StorageType, srcItem.Storage, srcItem, 0xFFFF)
@@ -281,6 +385,11 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	if player.State == 6 {
 		player.State = 1
 	}
+	if player.MoverUpgradeAbStateID > 0 {
+		h.removeAndNotifyPlayerAbState(player, player.CurrentMap, player.MoverUpgradeAbStateID)
+		player.MoverUpgradeAbStateID = 0
+	}
+	h.syncPlayerEquipsAndStats(player)
 
 	if itemKey > 0 && h.charRepo != nil {
 		_ = h.charRepo.SetItemOption(itemKey, iotDuringRide, 0)
@@ -331,13 +440,16 @@ func (h *Handler) dismountPlayerMover(client *network.Client, player *ZonePlayer
 	}
 }
 
-// feedPlayerMover aplica comida de montura (Class 22: Hay/FlyStone/Sap/Meat) al Mover activo o al primero encontrado en inventario.
+// feedPlayerMover aplica comida de montura sin restringir FeedType (compatibilidad callers legacy).
 func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16, bool) {
+	return h.feedPlayerMoverWithFood(player, "", feedAmount)
+}
+
+// feedPlayerMoverWithFood aplica comida de montura (Class 22: Hay/FlyStone/Sap/Meat) al Mover activo o al primero en inventario,
+// validando FeedType contra MoverHG.shn / Riding.shn y usando RestoreAmount/FeedGauge y MaxHG/HGauge reales.
+func (h *Handler) feedPlayerMoverWithFood(player *ZonePlayer, foodInx string, feedAmount uint16) (uint16, bool) {
 	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
 		return 0, false
-	}
-	if feedAmount == 0 {
-		feedAmount = 2500
 	}
 	var target *database.Item
 	if player.ActiveMoverItemKey > 0 && player.ActiveMoverSlot >= 0 {
@@ -361,22 +473,35 @@ func (h *Handler) feedPlayerMover(player *ZonePlayer, feedAmount uint16) (uint16
 	}
 	opts, _ := h.charRepo.GetItemOptions(target.ItemKey)
 	iac := NewItemAttributeFromDB(target, opts, h.itemStore)
-	// Consultar MoverHG.shn para RestoreAmount y MaxHG reales del Mover (sin hardcodear 2500/10000)
+	// Consultar MoverHG.shn o Riding.shn para FeedType, RestoreAmount/FeedGauge y MaxHG/HGauge reales
 	var maxHG uint16
 	if h.itemStore != nil {
 		if mInfo, ok := h.itemStore.GetItemInfo(target.ItemID); ok && mInfo != nil {
 			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG {
+				if foodInx != "" && hg.FeedType != "" && hg.FeedType != "-" && !strings.EqualFold(hg.FeedType, foodInx) {
+					return iac.Hungry, false
+				}
 				if hg.RestoreAmount > 0 {
 					feedAmount = hg.RestoreAmount
 				}
 				if hg.MaxHG > 0 {
 					maxHG = hg.MaxHG
 				}
+			} else if rid, hasRid := h.lookupRiding(mInfo.InxName); hasRid && rid != nil {
+				if foodInx != "" && rid.FeedType != "" && rid.FeedType != "-" && !strings.EqualFold(rid.FeedType, foodInx) {
+					return iac.Hungry, false
+				}
+				if rid.FeedGauge > 0 {
+					feedAmount = rid.FeedGauge
+				}
+				if rid.HGauge > 0 {
+					maxHG = rid.HGauge
+				}
 			}
 		}
 	}
 	if feedAmount == 0 {
-		return 0, false
+		feedAmount = 100
 	}
 	newHungry := iac.iac_FoodEat(feedAmount)
 	if maxHG > 0 && newHungry > maxHG {
@@ -441,6 +566,44 @@ func (h *Handler) lookupMoverAbility(moverIDX string, moverLv uint8) (MoverAbili
 	return out, false
 }
 
+// applyActiveMoverAbilityBonus aplica MoverAbility.shn (Parameter::Container::c_StoreMover @ 0x0055E8D0)
+// a los stats equipados del jugador mientras está montado en un Mover activo.
+func (h *Handler) applyActiveMoverAbilityBonus(player *ZonePlayer) {
+	if h == nil || player == nil || player.Char == nil || player.ActiveMoverItemKey <= 0 || h.charRepo == nil || h.itemStore == nil {
+		return
+	}
+	mvIt := h.findItemAt(player.Char.ID, 9, player.ActiveMoverSlot)
+	if mvIt == nil || mvIt.ItemKey != player.ActiveMoverItemKey {
+		return
+	}
+	info, ok := h.itemStore.GetItemInfo(mvIt.ItemID)
+	if !ok || info == nil {
+		return
+	}
+	moverIDX := info.InxName
+	if mdef, okM := h.lookupMoverDef(info.InxName); okM && mdef != nil && mdef.MoverIDX != "" {
+		moverIDX = mdef.MoverIDX
+	}
+	var moverLv uint8
+	if opts, err := h.charRepo.GetItemOptions(mvIt.ItemKey); err == nil && opts != nil {
+		moverLv = uint8(opts[iotUpgradeGrade])
+	}
+	ab, hasAb := h.lookupMoverAbility(moverIDX, moverLv)
+	if !hasAb {
+		return
+	}
+	player.EquipMaxHP += ab.HP
+	player.EquipMinWC += ab.WCMin
+	player.EquipMaxWC += ab.WCMax
+	player.EquipMinMA += ab.MAMin
+	player.EquipMaxMA += ab.MAMax
+	player.EquipAC += uint32(ab.AC)
+	player.EquipMR += uint32(ab.MR)
+	player.EquipTH += uint32(ab.TH)
+	player.EquipTB += uint32(ab.TB)
+	player.RecalculateBaseVitals(h.dataStore)
+}
+
 // syncMoverPosition actualiza la posición del ZoneMoverBrief y de los pasajeros multi-plaza cuando el conductor se mueve.
 func (h *Handler) syncMoverPosition(driver *ZonePlayer, x, y int) {
 	if driver == nil || driver.CurrentMap == nil || driver.MoverHandle == 0 || driver.MoverSlot != 0 {
@@ -486,19 +649,30 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 		curHungry = uint16(v)
 	}
 	consume := uint16(0)
+	tickMs := uint32(0)
 	hasHGEntry := false
 	if h.itemStore != nil {
 		if mInfo, ok := h.itemStore.GetItemInfo(mvIt.ItemID); ok && mInfo != nil {
 			if hg, hasHG := h.lookupMoverHG(mInfo.InxName); hasHG {
 				hasHGEntry = true
 				consume = hg.ConsumeHG
+				tickMs = hg.Tick
+			} else if rid, hasRid := h.lookupRiding(mInfo.InxName); hasRid && rid != nil {
+				hasHGEntry = true
+				consume = rid.UGauge
+				tickMs = rid.Tick
 			}
 		}
 	}
-	// Si MoverHG.shn no define ConsumeHG > 0 (ej. M_Sidecar01_2 tiene ConsumeHG=0), no drenar nada.
+	// Si MoverHG.shn / Riding.shn no define consumo > 0 (ej. M_Sidecar01_2 tiene ConsumeHG=0), no drenar nada.
 	if !hasHGEntry || consume == 0 {
 		return
 	}
+	now := time.Now()
+	if tickMs > 0 && !player.LastMoverHGTick.IsZero() && now.Sub(player.LastMoverHGTick) < time.Duration(tickMs)*time.Millisecond {
+		return
+	}
+	player.LastMoverHGTick = now
 	if curHungry <= consume {
 		curHungry = 0
 	} else {
@@ -522,10 +696,66 @@ func (h *Handler) tickMoverHungryDrain(player *ZonePlayer) {
 	}
 }
 
-// MoverHGDef modela una fila de MoverHG.shn (hambre/estamina por MoverIDX).
+// tickMoverRegen aplica la regeneración de HP/SP de MoverUpgradeEffect.shn (HPSPRecoveryTick / HPSPRecovery)
+// mientras el jugador está montado sobre un Mover con grado > 0.
+func (h *Handler) tickMoverRegen(player *ZonePlayer, now time.Time) {
+	if h == nil || player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	if player.State != 6 || player.ActiveMoverItemKey <= 0 || player.ActiveRideItemID != 0 {
+		return
+	}
+	opts, _ := h.charRepo.GetItemOptions(player.ActiveMoverItemKey)
+	grade := uint8(opts[iotMoverGrade])
+	if grade == 0 {
+		return
+	}
+	eff, ok := h.lookupMoverUpgradeEffect(grade)
+	if !ok || eff.HPSPRecovery == 0 {
+		return
+	}
+	interval := time.Duration(eff.HPSPRecoveryTick) * time.Millisecond
+	if interval <= 0 {
+		interval = time.Second
+	}
+	if !player.LastMoverRegenTick.IsZero() && now.Sub(player.LastMoverRegenTick) < interval {
+		return
+	}
+	player.LastMoverRegenTick = now
+	rec := int(eff.HPSPRecovery)
+	hpChg := false
+	spChg := false
+	if player.MaxHP > 0 && player.Char.CurHP > 0 && player.Char.CurHP < player.MaxHP {
+		player.Char.CurHP += rec
+		if player.Char.CurHP > player.MaxHP {
+			player.Char.CurHP = player.MaxHP
+		}
+		hpChg = true
+	}
+	if player.MaxSP > 0 && player.Char.CurSP < player.MaxSP {
+		player.Char.CurSP += rec
+		if player.Char.CurSP > player.MaxSP {
+			player.Char.CurSP = player.MaxSP
+		}
+		spChg = true
+	}
+	if hpChg && player.Client != nil {
+		hpPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+		hpPkt.WriteUint32(uint32(player.Char.CurHP))
+		hpPkt.WriteUint16(player.NextHPChangeOrder())
+		_ = player.Client.SendPacket(hpPkt)
+	}
+	if spChg && player.Client != nil {
+		spPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SPCHANGE_CMD)
+		spPkt.WriteUint32(uint32(player.Char.CurSP))
+		_ = player.Client.SendPacket(spPkt)
+	}
+}
+
+// MoverHGDef modela una fila de MoverHG.shn (hambre/estamina por MoverIDX; FeedType es STR(32)).
 type MoverHGDef struct {
 	MoverIDX      string
-	FeedType      uint8
+	FeedType      string
 	RestoreAmount uint16
 	MaxHG         uint16
 	CreateHG      uint16
@@ -568,7 +798,7 @@ func (h *Handler) lookupMoverHG(itemInx string) (MoverHGDef, bool) {
 	}
 	return MoverHGDef{
 		MoverIDX:      moverInx,
-		FeedType:      uint8(row.GetInt("FeedType")),
+		FeedType:      strings.TrimSpace(row.GetString("FeedType")),
 		RestoreAmount: uint16(row.GetInt("RestoreAmount")),
 		MaxHG:         uint16(row.GetInt("MaxHG")),
 		CreateHG:      uint16(row.GetInt("CreateHG")),
@@ -616,4 +846,30 @@ func (h *Handler) canUseSkillWhileMounted(moverIDX string, skillInx string) bool
 		}
 	}
 	return false
+}
+
+// canPlayerUseSkillWhileMounted resuelve la montura activa del jugador y consulta MoverUseSkill.shn.
+func (h *Handler) canPlayerUseSkillWhileMounted(player *ZonePlayer, skillInx string) bool {
+	if h == nil || player == nil || player.Char == nil || skillInx == "" {
+		return false
+	}
+	if player.MoverHandle == 0 && player.ActiveMoverItemKey == 0 {
+		return false
+	}
+	var moverIDX string
+	if player.ActiveMoverItemKey > 0 && h.charRepo != nil && h.itemStore != nil {
+		if it := h.findItemAt(player.Char.ID, 9, player.ActiveMoverSlot); it != nil && it.ItemKey == player.ActiveMoverItemKey {
+			if info, ok := h.itemStore.GetItemInfo(it.ItemID); ok && info != nil {
+				if mdef, okM := h.lookupMoverDef(info.InxName); okM && mdef != nil {
+					moverIDX = mdef.MoverIDX
+				} else {
+					moverIDX = info.InxName
+				}
+			}
+		}
+	}
+	if moverIDX == "" {
+		return false
+	}
+	return h.canUseSkillWhileMounted(moverIDX, skillInx)
 }
