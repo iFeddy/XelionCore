@@ -102,13 +102,16 @@ func TestMapsFase30F_All7LuaFieldCallbacksAndOXFieldScript(t *testing.T) {
 	if ds.NpcSchedule == nil {
 		t.Errorf("expected ds.NpcSchedule initialized from NpcSchedule.shn")
 	}
-	// Probar lógica de ventana temporal de NpcScheduleEntry
-	entry := NpcScheduleEntry{MobIndex: "EventNPC", MapIndex: "Rou", Year: 2026, Month: 12, Day: 25, Hour: 10, Minute: 0, LifeHour: 2}
+	// Probar lógica de ventana temporal y recurrencia NS_CycleHour de NpcScheduleEntry (42B PDB exactos)
+	entry := NpcScheduleEntry{MobInx: "EventNPC", Year: 2026, Month: 12, Day: 25, Hour: 10, Minute: 0, CycleHour: 24, LifeHour: 2, IsMsg: true}
 	if !entry.IsActiveAt(time.Date(2026, 12, 25, 11, 0, 0, 0, time.UTC)) {
 		t.Errorf("expected NpcScheduleEntry active inside LifeHour window")
 	}
 	if entry.IsActiveAt(time.Date(2026, 12, 25, 13, 0, 0, 0, time.UTC)) {
 		t.Errorf("expected NpcScheduleEntry inactive outside LifeHour window")
+	}
+	if !entry.IsActiveAt(time.Date(2026, 12, 26, 11, 0, 0, 0, time.UTC)) {
+		t.Errorf("expected NpcScheduleEntry active on next NS_CycleHour (24h) recurrence")
 	}
 
 	// Verificar alias real "Tutorial" de data/LuaScript/Tutorial/Tutorial.lua:28

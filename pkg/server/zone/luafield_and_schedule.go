@@ -209,27 +209,35 @@ func (m *ZoneMap) LoadFieldScript(scriptName string) bool {
 }
 
 // ============================================================================
-// NpcSchedule.shn (42B/fila en Zone.pdb: nm_SetNPC @ 0x004C67F2)
+// NpcSchedule.shn (42B/fila exactos en re/pdo/Zone.pdb: nm_SetNPC @ 0x004C67F2)
+//   +0x00 char[32]       Mob_Inx
+//   +0x20 unsigned short NS_Year
+//   +0x22 unsigned char  NS_Month
+//   +0x23 unsigned char  NS_Day
+//   +0x24 unsigned char  NS_Hour
+//   +0x25 unsigned char  NS_Minute
+//   +0x26 unsigned short NS_CycleHour
+//   +0x28 unsigned char  NS_LifeHour
+//   +0x29 unsigned char  NS_IsMsg
 // ============================================================================
 
-// NpcScheduleEntry representa una fila oficial de data/NpcSchedule.shn.
+// NpcScheduleEntry representa una fila oficial (42B) de data/NpcSchedule.shn.
 type NpcScheduleEntry struct {
-	MobIndex string
-	MapIndex string
-	X        int32
-	Y        int32
-	Direct   int16
-	Year     int
-	Month    int
-	Day      int
-	Hour     int
-	Minute   int
-	LifeHour int
+	MobInx    string
+	Year      int
+	Month     int
+	Day       int
+	Hour      int
+	Minute    int
+	CycleHour int
+	LifeHour  int
+	IsMsg     bool
 }
 
-// IsActiveAt evalúa si la entrada de NpcSchedule.shn debe estar activa en el instante t.
+// IsActiveAt evalúa si la entrada de NpcSchedule.shn debe estar activa en el instante t,
+// respetando NS_Year..NS_Minute, NS_LifeHour y la recurrencia periódica NS_CycleHour.
 func (e NpcScheduleEntry) IsActiveAt(t time.Time) bool {
-	if e.MobIndex == "" || e.MapIndex == "" {
+	if e.MobInx == "" {
 		return false
 	}
 	if e.Year == 0 && e.Month == 0 && e.Day == 0 {
@@ -239,9 +247,13 @@ func (e NpcScheduleEntry) IsActiveAt(t time.Time) bool {
 	if t.Before(start) {
 		return false
 	}
+	elapsed := t.Sub(start)
+	if e.CycleHour > 0 {
+		cycle := time.Duration(e.CycleHour) * time.Hour
+		elapsed = elapsed % cycle
+	}
 	if e.LifeHour > 0 {
-		end := start.Add(time.Duration(e.LifeHour) * time.Hour)
-		return t.Before(end)
+		return elapsed < time.Duration(e.LifeHour)*time.Hour
 	}
 	return true
 }
@@ -256,46 +268,57 @@ func maxInt(a, b int) int {
 // NpcScheduleManager gestiona horarios de aparición/desaparición de NPCs desde NpcSchedule.shn.
 type NpcScheduleManager struct {
 	Entries []NpcScheduleEntry
+	byMob   map[string][]NpcScheduleEntry
 }
 
 // BuildNpcScheduleManager carga las filas de NpcSchedule.shn (actualmente 0 filas en el cliente oficial).
 func BuildNpcScheduleManager(tbl *shn.File) *NpcScheduleManager {
-	mgr := &NpcScheduleManager{}
+	mgr := &NpcScheduleManager{
+		byMob: make(map[string][]NpcScheduleEntry),
+	}
 	if tbl == nil || len(tbl.Rows) == 0 {
 		return mgr
 	}
 	mgr.Entries = make([]NpcScheduleEntry, 0, len(tbl.Rows))
 	for i := range tbl.Rows {
 		r := &tbl.Rows[i]
-		mgr.Entries = append(mgr.Entries, NpcScheduleEntry{
-			MobIndex: strings.TrimSpace(r.GetString("NS_MobIndex")),
-			MapIndex: strings.TrimSpace(r.GetString("NS_MapIndex")),
-			X:        int32(r.GetInt("NS_X")),
-			Y:        int32(r.GetInt("NS_Y")),
-			Direct:   int16(r.GetInt("NS_Dir")),
-			Year:     r.GetInt("NS_Year"),
-			Month:    r.GetInt("NS_Month"),
-			Day:      r.GetInt("NS_Day"),
-			Hour:     r.GetInt("NS_Hour"),
-			Minute:   r.GetInt("NS_Minute"),
-			LifeHour: r.GetInt("NS_LifeHour"),
-		})
+		e := NpcScheduleEntry{
+			MobInx:    strings.TrimSpace(r.GetString("Mob_Inx")),
+			Year:      r.GetInt("NS_Year"),
+			Month:     r.GetInt("NS_Month"),
+			Day:       r.GetInt("NS_Day"),
+			Hour:      r.GetInt("NS_Hour"),
+			Minute:    r.GetInt("NS_Minute"),
+			CycleHour: r.GetInt("NS_CycleHour"),
+			LifeHour:  r.GetInt("NS_LifeHour"),
+			IsMsg:     r.GetInt("NS_IsMsg") != 0,
+		}
+		if e.MobInx == "" {
+			continue
+		}
+		mgr.Entries = append(mgr.Entries, e)
+		k := strings.ToLower(e.MobInx)
+		mgr.byMob[k] = append(mgr.byMob[k], e)
 	}
 	return mgr
 }
 
-// ActiveEntriesForMap retorna las entradas programadas activas para mapID en el instante now.
-func (m *NpcScheduleManager) ActiveEntriesForMap(mapID string, now time.Time) []NpcScheduleEntry {
+// ShouldSpawnNPC indica si el NPC mobInx puede spawnearse en el instante now según NpcSchedule.shn.
+// Si el NPC no tiene filas en NpcSchedule.shn (caso estándar / tabla vacía), retorna true en O(1).
+func (m *NpcScheduleManager) ShouldSpawnNPC(mobInx string, now time.Time) bool {
 	if m == nil || len(m.Entries) == 0 {
-		return nil
+		return true
 	}
-	var out []NpcScheduleEntry
-	for _, e := range m.Entries {
-		if strings.EqualFold(e.MapIndex, mapID) && e.IsActiveAt(now) {
-			out = append(out, e)
+	rules := m.byMob[strings.ToLower(strings.TrimSpace(mobInx))]
+	if len(rules) == 0 {
+		return true
+	}
+	for _, r := range rules {
+		if r.IsActiveAt(now) {
+			return true
 		}
 	}
-	return out
+	return false
 }
 
 // ============================================================================

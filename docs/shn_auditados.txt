@@ -1,0 +1,14 @@
+# SHN Auditados al 100% en XelionCore (Paridad 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + WorldManager.pdb)
+
+## Fase 30 — Sistema de Mapas, Geometría, PvP/PK, Permisos, Instancias y LuaField (docs/plan/PLAN_MAPAS_PARIDAD_100.md)
+# Nota: Ningún archivo binario .shn en disco fue alterado; la auditoría verifica esquema binario PDB, carga en DataStore, uso en runtime y cobertura 100%.
+
+data/MapInfo.shn                 # 228 filas | 76B PDB (10/10 campos en MapInfoCatalog O(1): ID, MapName, Name, IsWMLink, RegenX/Y, KingdomMap, MapFolderName -> 228/228 .shbd, InSide, Sight)
+data/View/MapViewInfo.shn        # 228 filas | Referencia cliente + ChecksumEngine MD5 49/49
+data/FieldLvCondition.shn        # 74 filas  | 38B PDB (MapIndex, ModeIDLv 1 y 2, LvFrom, LvTo en canEnterField, MapLinkScroll, RandomGate y fc_CanEnterIndun)
+data/MapBuff.shn                 # 5 filas   | 48B PDB (MapName, ModeIDLv, AbStateIDX -> mbdb_SetAbstate 0x004645C0 con BaseMapID + ModeIDLv)
+data/StateField.shn              # 6 filas   | 48B PDB (AbStateInx, MapName, StateSet -> fm_IsRefuseAbstate 0x00464540 + StateSet==1 con BaseMapID)
+data/TownPortal.shn              # 11 filas  | 43B PDB (Index, MinLevel, TP_GroupNo, MapName, X, Y -> sp_NC_MAP_TOWNPORTAL_REQ 0x0049FE70)
+data/MapLinkPoint.shn            # 16851 filas | Verificado en ASM 0x005B6992 (solo checksum MD5 cliente / auto-way-finding client-side)
+data/MapWayPoint.shn             # 14886 filas | Verificado en ASM 0x005B69F0 (solo checksum MD5 cliente)
+data/NpcSchedule.shn             # 0 filas oficiales | 42B PDB exactos (Mob_Inx, NS_Year..NS_Minute, NS_CycleHour, NS_LifeHour, NS_IsMsg -> NpcScheduleManager + loadMapNPCs)

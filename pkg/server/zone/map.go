@@ -1255,7 +1255,11 @@ func (mm *MapManager) loadMapNPCs(zMap *ZoneMap) {
 	zMap.npcs = make(map[uint16]*ZoneNPC)
 	zMap.gates = nil
 
+	nowSchedule := time.Now()
 	for _, n := range npcs {
+		if mm.dataStore != nil && mm.dataStore.NpcSchedule != nil && !mm.dataStore.NpcSchedule.ShouldSpawnNPC(n.MobName, nowSchedule) {
+			continue
+		}
 		mobID := mm.resolveMobID(n.MobName)
 		handle := zMap.nextObjID
 		zMap.nextObjID++
