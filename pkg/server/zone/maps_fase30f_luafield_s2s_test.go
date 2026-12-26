@@ -111,6 +111,46 @@ func TestMapsFase30F_All7LuaFieldCallbacksAndOXFieldScript(t *testing.T) {
 		t.Errorf("expected NpcScheduleEntry inactive outside LifeHour window")
 	}
 
+	// Verificar alias real "Tutorial" de data/LuaScript/Tutorial/Tutorial.lua:28
+	if NormalizeLuaFieldEvent("Tutorial") != LuaFieldEventTutorialStep {
+		t.Errorf("expected NormalizeLuaFieldEvent(\"Tutorial\") == %q, got %q", LuaFieldEventTutorialStep, NormalizeLuaFieldEvent("Tutorial"))
+	}
+
+	// Verificar firma oficial de Tutorial.lua: cMoveLayer(h, 1, 1) + cMobRegen_XY_Layer(..., 1, 1, h)
+	tutScript := `
+		function TestTutLayer(mapID, pHnd)
+			cMoveLayer(pHnd, 1, 1)
+			return cMobRegen_XY_Layer(mapID, "Slime", 1000, 1000, 0, 1, 1, pHnd)
+		end
+	`
+	tmpTut := filepath.Join(t.TempDir(), "tut_layer.lua")
+	if err := os.WriteFile(tmpTut, []byte(tutScript), 0o600); err != nil {
+		t.Fatalf("WriteFile tut_layer.lua failed: %v", err)
+	}
+	if err := eng.DoFile(tmpTut); err != nil {
+		t.Fatalf("DoFile tut_layer.lua failed: %v", err)
+	}
+	inst.AddPlayer(p)
+	resMobH, err := eng.CallFunction("TestTutLayer", glua.LString(inst.MapID), glua.LNumber(p.MapObjectID))
+	if err != nil || len(resMobH) == 0 {
+		t.Fatalf("TestTutLayer failed: err=%v res=%v", err, resMobH)
+	}
+	mobH := uint16(glua.LVAsNumber(resMobH[0]))
+	if mobH == 0 {
+		t.Fatalf("expected cMobRegen_XY_Layer 8-arg to spawn Slime")
+	}
+	mob := inst.GetMonster(mobH)
+	if mob == nil || p.LayerMain == 0 || mob.LayerMain != p.LayerMain {
+		t.Errorf("expected Tutorial.lua 3-arg cMoveLayer and 8-arg cMobRegen_XY_Layer to match per-player LayerMain: player=%d mob=%v", p.LayerMain, mob)
+	}
+
+	// Verificar contabilización viva de IndunDamageTaken en instancia
+	ApplyPlayerDamageWithMinHP(p, 123)
+	if p.IndunDamageTaken < 123 {
+		t.Errorf("expected IndunDamageTaken >= 123 inside instance, got %d", p.IndunDamageTaken)
+	}
+	inst.RemovePlayer(p)
+
 	// Verificar S2S Zone -> World: RegisterZoneMapsToWorld (0x180F + 0xA419)
 	bridge := &captureWMSBridge30F{}
 	h.SetWMSBridge(bridge)

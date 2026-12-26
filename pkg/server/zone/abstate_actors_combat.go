@@ -139,6 +139,9 @@ func ApplyPlayerDamageWithMinHP(p *ZonePlayer, dmg int) (restHP uint32, isDead b
 		return 0, false
 	}
 	if dmg > 0 {
+		if p.CurrentMap != nil && p.CurrentMap.IsInstance {
+			p.IndunDamageTaken += uint64(dmg)
+		}
 		nextHP := p.Char.CurHP - dmg
 		if nextHP < 0 {
 			nextHP = 0
@@ -848,9 +851,19 @@ func ProcessPlayerDotHotTick(zMap *ZoneMap, p *ZonePlayer, st *ActiveAbState, no
 				maxHP = p.MaxHP
 			}
 			if p.Char.CurHP < maxHP {
+				oldHP := p.Char.CurHP
 				p.Char.CurHP += hpHeal
 				if p.Char.CurHP > maxHP {
 					p.Char.CurHP = maxHP
+				}
+				if healed := p.Char.CurHP - oldHP; healed > 0 && zMap != nil && zMap.IsInstance {
+					healer := p
+					if st.CasterHandle != 0 && st.CasterHandle != p.MapObjectID {
+						if caster := zMap.GetPlayer(st.CasterHandle); caster != nil {
+							healer = caster
+						}
+					}
+					healer.IndunHealingDone += uint64(healed)
 				}
 				hpChanged = true
 			}

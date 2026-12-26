@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -94,17 +95,23 @@ func (r *ZoneMapRegistry) RegisteredInstanceDungeons() []RegisteredIndunMap {
 	return out
 }
 
-// IndunRankRecord almacena una marca individual para el RankingServer de Instance Dungeons (0xA41B..0xA424).
+// IndunRankRecord almacena las marcas previas y actuales para el RankingServer de Instance Dungeons (0xA41A..0xA424).
 type IndunRankRecord struct {
-	MapID        string
-	ModeIDLv     byte
-	CharID       int
-	CharName     string
-	CharClass    byte
-	DamageDealt  uint64
-	DamageTaken  uint64
-	HealingDone  uint64
-	ClearTimeSec uint32
+	MapID            string
+	ModeIDLv         byte
+	CharID           int
+	CharName         string
+	CharClass        byte
+	DamageDealt      uint64
+	DamageTaken      uint64
+	HealingDone      uint64
+	ClearTimeSec     uint32
+	RecordedAt       time.Time
+	PrevDamageDealt  uint64
+	PrevDamageTaken  uint64
+	PrevHealingDone  uint64
+	PrevClearTimeSec uint32
+	PrevRecordedAt   time.Time
 }
 
 // IndunRankStore administra las tablas de ranking de instancias en WorldService.
@@ -118,16 +125,25 @@ func NewIndunRankStore() *IndunRankStore {
 	return &IndunRankStore{}
 }
 
-// SaveRecord inserta o actualiza el mejor registro de un personaje en (MapID, ModeIDLv).
+// SaveRecord inserta o actualiza el registro de un personaje en (MapID, ModeIDLv),
+// preservando la marca previa para PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK (62B).
 func (s *IndunRankStore) SaveRecord(rec IndunRankRecord) {
 	if s == nil || rec.MapID == "" || rec.CharName == "" {
 		return
+	}
+	if rec.RecordedAt.IsZero() {
+		rec.RecordedAt = time.Now()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.records {
 		cur := &s.records[i]
 		if strings.EqualFold(cur.MapID, rec.MapID) && cur.ModeIDLv == rec.ModeIDLv && strings.EqualFold(cur.CharName, rec.CharName) {
+			cur.PrevDamageDealt = cur.DamageDealt
+			cur.PrevDamageTaken = cur.DamageTaken
+			cur.PrevHealingDone = cur.HealingDone
+			cur.PrevClearTimeSec = cur.ClearTimeSec
+			cur.PrevRecordedAt = cur.RecordedAt
 			if rec.DamageDealt > cur.DamageDealt {
 				cur.DamageDealt = rec.DamageDealt
 			}
@@ -140,6 +156,7 @@ func (s *IndunRankStore) SaveRecord(rec IndunRankRecord) {
 			if rec.ClearTimeSec > 0 && (cur.ClearTimeSec == 0 || rec.ClearTimeSec < cur.ClearTimeSec) {
 				cur.ClearTimeSec = rec.ClearTimeSec
 			}
+			cur.RecordedAt = rec.RecordedAt
 			return
 		}
 	}
@@ -180,9 +197,9 @@ func (s *IndunRankStore) QueryTab(mapID string, modeIDLv byte, tab int, limit in
 	return list
 }
 
-// FindMyRecord retorna el registro de un personaje en (mapID, modeIDLv) y su posición (1-indexed).
-func (s *IndunRankStore) FindMyRecord(mapID string, modeIDLv byte, charName string) (IndunRankRecord, uint32, bool) {
-	sorted := s.QueryTab(mapID, modeIDLv, 0, 0)
+// FindMyRecordByTab retorna el registro de un personaje en (mapID, modeIDLv) y su posición (1-indexed) en esa pestaña.
+func (s *IndunRankStore) FindMyRecordByTab(mapID string, modeIDLv byte, charName string, tab int) (IndunRankRecord, uint32, bool) {
+	sorted := s.QueryTab(mapID, modeIDLv, tab, 0)
 	for i, r := range sorted {
 		if strings.EqualFold(r.CharName, charName) {
 			return r, uint32(i + 1), true
@@ -191,13 +208,56 @@ func (s *IndunRankStore) FindMyRecord(mapID string, modeIDLv byte, charName stri
 	return IndunRankRecord{}, 0, false
 }
 
-// writeIndunRankTabResponse serializa PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_*_ACK (19B header + N*30B entries).
+// FindMyRecord retorna el registro de un personaje en (mapID, modeIDLv) ordenado por DamageDealt (tab 0).
+func (s *IndunRankStore) FindMyRecord(mapID string, modeIDLv byte, charName string) (IndunRankRecord, uint32, bool) {
+	return s.FindMyRecordByTab(mapID, modeIDLv, charName, 0)
+}
+
+// writeShineIndunRankClientValue serializa exactamente 32 bytes de SHINE_INDUN_RANK_CLIENT_VALUE (WorldManager.pdb):
+// +0x00 Name5 nCharID(20B) | +0x14 uint8 nCharClass(1B) | +0x15..+0x17 pad(3B) | +0x18 uint64 nValue(8B).
+func writeShineIndunRankClientValue(pw *protocol.PacketWriter, r IndunRankRecord, tab int) {
+	pw.WriteString(r.CharName, 20)
+	pw.WriteByte(r.CharClass)
+	pw.Fill(3, 0) // alineación exacta +0x18 (WorldManager.pdb sizeof=32)
+	var val uint64
+	switch tab {
+	case 1:
+		val = r.DamageTaken
+	case 2:
+		val = r.HealingDone
+	default:
+		val = r.DamageDealt
+	}
+	pw.WriteUint64(val)
+}
+
+// writeIndunPlayTimeDate escribe 6 bytes (Hour, Minute, Second, Year-2000, Month, Day) para MYRANK_ACK (62B).
+func writeIndunPlayTimeDate(pw *protocol.PacketWriter, clearSec uint32, ts time.Time) {
+	pw.WriteByte(byte(clearSec / 3600))
+	pw.WriteByte(byte((clearSec % 3600) / 60))
+	pw.WriteByte(byte(clearSec % 60))
+	if ts.IsZero() {
+		pw.WriteByte(0)
+		pw.WriteByte(0)
+		pw.WriteByte(0)
+		return
+	}
+	yr := ts.Year() - 2000
+	if yr < 0 {
+		yr = 0
+	}
+	pw.WriteByte(byte(yr))
+	pw.WriteByte(byte(ts.Month()))
+	pw.WriteByte(byte(ts.Day()))
+}
+
+// writeIndunRankTabResponse serializa PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_*_ACK (19B header + N*32B SHINE_INDUN_RANK_CLIENT_VALUE).
 func writeIndunRankTabResponse(client *network.Client, op uint16, records []IndunRankRecord, tab int, myRank uint32) {
 	if client == nil {
 		return
 	}
 	resp := protocol.NewPacketWriter(op)
-	resp.Fill(12, 0) // shapeInfo1st, 2nd, 3th (3 * 4B)
+	resp.Fill(12, 0) // shapeInfo1st, 2nd, 3th (3 * 4B PROTO_AVATAR_SHAPE_INFO)
 	resp.WriteUint16(0)
 	resp.WriteUint32(myRank)
 	count := len(records)
@@ -206,20 +266,77 @@ func writeIndunRankTabResponse(client *network.Client, op uint16, records []Indu
 	}
 	resp.WriteByte(byte(count))
 	for i := 0; i < count; i++ {
-		r := records[i]
-		resp.WriteString(r.CharName, 20)
-		resp.WriteByte(r.CharClass)
-		resp.WriteByte(0)
-		var val uint64
-		switch tab {
-		case 1:
-			val = r.DamageTaken
-		case 2:
-			val = r.HealingDone
-		default:
-			val = r.DamageDealt
-		}
-		resp.WriteUint64(val)
+		writeShineIndunRankClientValue(resp, records[i], tab)
 	}
 	_ = client.SendPacket(resp)
+}
+
+// writeIndunRankFullResponse serializa PROTO_NC_INSTANCE_DUNGEON_RANK_ACK (0xA41F, 1972B exactos en WorldManager.pdb):
+// SHINE_INDUN_INFO(13B) + 9*PROTO_AVATAR_SHAPE_INFO(36B) + 3 counts(3B) + 3 * 20 * SHINE_INDUN_RANK_CLIENT_VALUE(32B).
+func writeIndunRankFullResponse(client *network.Client, mapID string, modeLv byte, dealt, taken, healed []IndunRankRecord) {
+	if client == nil {
+		return
+	}
+	resp := protocol.NewPacketWriter(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_ACK)
+	resp.WriteString(mapID, 12)
+	resp.WriteByte(modeLv)
+	resp.Fill(36, 0) // 9 * PROTO_AVATAR_SHAPE_INFO (4B cada uno)
+	clamp20 := func(n int) int {
+		if n > 20 {
+			return 20
+		}
+		return n
+	}
+	dc, tc, hc := clamp20(len(dealt)), clamp20(len(taken)), clamp20(len(healed))
+	resp.WriteByte(byte(dc))
+	resp.WriteByte(byte(tc))
+	resp.WriteByte(byte(hc))
+	writeSlot20 := func(list []IndunRankRecord, tab int) {
+		for i := 0; i < 20; i++ {
+			if i < len(list) {
+				writeShineIndunRankClientValue(resp, list[i], tab)
+			} else {
+				resp.Fill(32, 0)
+			}
+		}
+	}
+	writeSlot20(dealt, 0)
+	writeSlot20(taken, 1)
+	writeSlot20(healed, 2)
+	_ = client.SendPacket(resp)
+}
+
+// canMapAllowParty consulta FieldAttr.Permissions.CanParty en FieldList.json para un mapa dado.
+func (h *Handler) canMapAllowParty(mapName string) bool {
+	if h == nil || h.dataStore == nil || h.dataStore.Fields == nil || strings.TrimSpace(mapName) == "" {
+		return true
+	}
+	if f, ok := h.dataStore.Fields.GetField(mapName); ok && f != nil {
+		return f.Permissions.CanParty
+	}
+	return true
+}
+
+// canClientUseParty valida FieldAttr.Permissions.CanParty del mapa actual del cliente conectado a WorldService.
+func (h *Handler) canClientUseParty(client *network.Client) bool {
+	if h == nil || client == nil || client.CharacterID <= 0 || h.charRepo == nil {
+		return true
+	}
+	ch, err := h.charRepo.GetCharacterByID(client.CharacterID)
+	if err != nil || ch == nil {
+		return true
+	}
+	return h.canMapAllowParty(ch.TownName)
+}
+
+// canCharNameUseParty valida FieldAttr.Permissions.CanParty del mapa actual del destinatario por nombre.
+func (h *Handler) canCharNameUseParty(charName string) bool {
+	if h == nil || h.charRepo == nil || strings.TrimSpace(charName) == "" {
+		return true
+	}
+	ch, err := h.charRepo.GetCharacterByName(strings.TrimSpace(charName))
+	if err != nil || ch == nil {
+		return true
+	}
+	return h.canMapAllowParty(ch.TownName)
 }

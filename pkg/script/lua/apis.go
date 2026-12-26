@@ -1188,9 +1188,12 @@ func (e *Engine) registerAllOfficialAPIs() {
 			case glua.LString:
 				actStr = string(v)
 			case glua.LNumber:
-				if int(v) == 1 {
+				switch int(v) {
+				case 1:
 					actStr = "open"
-				} else {
+				case 2:
+					actStr = "break"
+				default:
 					actStr = "close"
 				}
 			}
@@ -1320,8 +1323,21 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0
 	}))
 	L.SetGlobal("cMoveLayer", L.NewFunction(func(L *glua.LState) int {
+		// Firma oficial (Tutorial.lua:656): cMoveLayer(handle, layerType, layerNumberType)
+		// También acepta 2 args legacy: cMoveLayer(handle, layerID).
 		handle := uint32(L.OptInt(1, 0))
-		layer := L.OptInt(2, 0)
+		layerType := L.OptInt(2, 0)
+		layer := layerType
+		if L.GetTop() >= 3 {
+			layerNumType := L.OptInt(3, 0)
+			if layerType == 0 {
+				layer = 0
+			} else if layerNumType == 1 && handle > 0 {
+				layer = (layerType << 16) | int(handle&0xFFFF)
+			} else {
+				layer = (layerType << 16) | (layerNumType & 0xFFFF)
+			}
+		}
 		if ext, ok := br.(LuaFieldRuntimeBridge); ok {
 			ext.MoveLayer(handle, layer)
 		}
@@ -1369,7 +1385,20 @@ func (e *Engine) registerAllOfficialAPIs() {
 				x := float64(L.OptNumber(3, 0))
 				y := float64(L.OptNumber(4, 0))
 				dir := L.OptInt(5, 0)
-				layer := L.OptInt(6, 0)
+				layerType := L.OptInt(6, 0)
+				layer := layerType
+				// Firma oficial de 8 args (Tutorial.lua:383,467): (map, mob, x, y, dir, layerType, layerNumType, ownerHandle)
+				if L.GetTop() >= 7 {
+					layerNumType := L.OptInt(7, 0)
+					ownerHnd := uint32(L.OptInt(8, 0))
+					if layerType == 0 {
+						layer = 0
+					} else if layerNumType == 1 && ownerHnd > 0 {
+						layer = (layerType << 16) | int(ownerHnd&0xFFFF)
+					} else {
+						layer = (layerType << 16) | (layerNumType & 0xFFFF)
+					}
+				}
 				handle := ext.MobRegenXYByName(mapName, mobInx, x, y, dir, layer)
 				L.Push(glua.LNumber(handle))
 				return 1

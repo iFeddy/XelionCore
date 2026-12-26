@@ -710,44 +710,70 @@ func readIndunRankTabQuery(pkt *protocol.Packet) (mapID string, modeLv byte) {
 func (h *Handler) handleBattleRankClearTime(client *network.Client, pkt *protocol.Packet) {
 	mapID, modeLv := readIndunRankTabQuery(pkt)
 	records := h.indunRankStore.QueryTab(mapID, modeLv, 0, 20)
-	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	_, myRank, _ := h.indunRankStore.FindMyRecordByTab(mapID, modeLv, client.CharName, 0)
 	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGEDEALT_ACK, records, 0, myRank)
 }
 
 func (h *Handler) handleBattleRankScore(client *network.Client, pkt *protocol.Packet) {
 	mapID, modeLv := readIndunRankTabQuery(pkt)
 	records := h.indunRankStore.QueryTab(mapID, modeLv, 1, 20)
-	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	_, myRank, _ := h.indunRankStore.FindMyRecordByTab(mapID, modeLv, client.CharName, 1)
 	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGETAKEN_ACK, records, 1, myRank)
 }
 
 func (h *Handler) handleBattleRankPoint(client *network.Client, pkt *protocol.Packet) {
 	mapID, modeLv := readIndunRankTabQuery(pkt)
 	records := h.indunRankStore.QueryTab(mapID, modeLv, 2, 20)
-	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	_, myRank, _ := h.indunRankStore.FindMyRecordByTab(mapID, modeLv, client.CharName, 2)
 	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_HEALINGDONE_ACK, records, 2, myRank)
 }
 
 func (h *Handler) handleBattleRankMyScore(client *network.Client, pkt *protocol.Packet) {
-	// Struct oficial PDB: PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK (62 bytes)
+	// Struct oficial PDB (WorldManager.pdb): PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK (62 bytes exactos):
+	// +0x00 nErr(2) | +0x02 nPrevDamageDealt(8) | +0x0A nPrevDamageTaken(8) | +0x12 nPrevHealingDone(8)
+	// +0x1A..+0x1F nPrevPlayTime(H,M,S,Y,Mo,D: 6B)
+	// +0x20 nCurrDamageDealt(8) | +0x28 nCurrDamageTaken(8) | +0x30 nCurrHealingDone(8)
+	// +0x38..+0x3D nCurrPlayTime(H,M,S,Y,Mo,D: 6B)
 	mapID, modeLv := readIndunRankTabQuery(pkt)
-	rec, myRank, found := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	rec, _, found := h.indunRankStore.FindMyRecordByTab(mapID, modeLv, client.CharName, 0)
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK)
 	if !found {
 		resp.Fill(62, 0)
 	} else {
-		resp.WriteUint16(0)                // nErr (2B)
-		resp.WriteUint32(myRank)           // nRank (4B)
-		resp.WriteString(rec.CharName, 20) // sCharName (20B)
-		resp.WriteByte(rec.CharClass)      // nClass (1B)
-		resp.WriteByte(0)                  // pad (1B)
-		resp.WriteUint64(rec.DamageDealt)  // 8B
-		resp.WriteUint64(rec.DamageTaken)  // 8B
-		resp.WriteUint64(rec.HealingDone)  // 8B
-		resp.WriteUint32(rec.ClearTimeSec) // 4B
-		resp.Fill(6, 0)                    // pad to 62B exact
+		resp.WriteUint16(0) // +0x00: nErr (2B)
+		// Bloque Prev (+0x02..+0x1F = 30B)
+		resp.WriteUint64(rec.PrevDamageDealt)
+		resp.WriteUint64(rec.PrevDamageTaken)
+		resp.WriteUint64(rec.PrevHealingDone)
+		writeIndunPlayTimeDate(resp, rec.PrevClearTimeSec, rec.PrevRecordedAt)
+		// Bloque Curr (+0x20..+0x3D = 30B)
+		resp.WriteUint64(rec.DamageDealt)
+		resp.WriteUint64(rec.DamageTaken)
+		resp.WriteUint64(rec.HealingDone)
+		writeIndunPlayTimeDate(resp, rec.ClearTimeSec, rec.RecordedAt)
 	}
 	_ = client.SendPacket(resp)
+}
+
+// handleBattleRankFullReq atiende PROTO_NC_INSTANCE_DUNGEON_RANK_REQ (0xA41A) devolviendo
+// un PROTO_NC_INSTANCE_DUNGEON_RANK_ACK (0xA41F, 1972B exactos) por cada SHINE_INDUN_INFO solicitado.
+func (h *Handler) handleBattleRankFullReq(client *network.Client, pkt *protocol.Packet) {
+	if client == nil || pkt == nil || pkt.Reader == nil || pkt.Reader.Remaining() < 2 {
+		return
+	}
+	count, _ := pkt.Reader.ReadUint16()
+	for i := uint16(0); i < count; i++ {
+		if pkt.Reader.Remaining() < 13 {
+			break
+		}
+		raw, _ := pkt.Reader.ReadString(12)
+		mapID := strings.TrimRight(strings.TrimSpace(raw), "\x00")
+		modeLv, _ := pkt.Reader.ReadByte()
+		dealt := h.indunRankStore.QueryTab(mapID, modeLv, 0, 20)
+		taken := h.indunRankStore.QueryTab(mapID, modeLv, 1, 20)
+		healed := h.indunRankStore.QueryTab(mapID, modeLv, 2, 20)
+		writeIndunRankFullResponse(client, mapID, modeLv, dealt, taken, healed)
+	}
 }
 
 // ============================================================================

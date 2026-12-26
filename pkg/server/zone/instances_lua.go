@@ -326,6 +326,11 @@ func (m *ZoneMap) bridgeIndunRankResult(args []int) {
 			_ = p.Client.SendPacket(pw)
 		}
 		if m.handler != nil && p != nil {
+			dealt := p.IndunDamageDealt
+			if dealt == 0 && score > 0 {
+				dealt = score
+			}
+			m.NotifyRankingValue(p, dealt)
 			m.handler.PublishIndunRankToWorld(m.EffectiveBaseMapID(), int(m.EffectiveModeIDLv()), elapsed, p)
 		}
 	}

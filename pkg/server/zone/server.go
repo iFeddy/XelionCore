@@ -138,6 +138,9 @@ func (s *Server) Start() error {
 		_ = s.s2sClient.Start()
 		log.Printf("[ZoneServer] S2S WMS bridge targeting WorldService at %s (World=%d, Zone=%d)",
 			s.config.WorldS2SAddr, s.config.WorldNo, s.config.ZoneNo)
+		if s.handler != nil {
+			s.handler.RegisterZoneMapsToWorld()
+		}
 	}
 
 	// Zone.exe 10Hz event tick (100ms) for KingdomQuestGateKeeper waves (exe: 0x00499699)

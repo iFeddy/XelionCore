@@ -339,6 +339,9 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			if actualHealed < 0 {
 				actualHealed = 0
 			}
+			if actualHealed > 0 && caster != nil && caster.CurrentMap != nil && caster.CurrentMap.IsInstance {
+				caster.IndunHealingDone += uint64(actualHealed)
+			}
 			restHP := uint32(tp.Char.CurHP)
 			if tp.Client != nil {
 				hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)

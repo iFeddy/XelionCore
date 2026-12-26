@@ -524,15 +524,18 @@ func (m *ZoneMap) IsPartyBattleZone() bool {
 }
 
 // IsTeamPVPKQActive indica si el mapa tiene activo combate PvP por equipos KQ (0x1828).
+// IsTeamPVPKQActive porta 1:1 ShinePlayer::so_IsTeamPVPKQ (re/XelZone.exe @ 0x0055D6C0..0x0055D6FA):
+// consulta fm_GetKQhandle() en KQContainer y verifica exclusivamente elem.Info.IsTeamPVP != 0 (offset +0x16C).
+// No usa FieldAttr.Combat.IsPkKq ni MapInfo.KingdomMap==4 (Abyss/PartyBattle maps).
 func (m *ZoneMap) IsTeamPVPKQActive() bool {
 	if m == nil {
 		return false
 	}
-	if m.MapInfo != nil && m.MapInfo.KingdomMap == 4 {
-		return true
-	}
-	if m.FieldEntry != nil && m.FieldEntry.Combat.IsPkKq {
-		return true
+	kqHnd := m.fm_GetKQhandle()
+	if kqHnd != kqInvalidHandle && m.handler != nil {
+		if elem, _, ok := m.handler.kqState().container.kqc_SearchHandle(kqHnd); ok && elem != nil {
+			return elem.Info.IsTeamPVP != 0
+		}
 	}
 	return false
 }
@@ -1502,6 +1505,11 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 	}
 
 	// 6. Hook oficial FieldScript "MapLogin" en instancias Lua (Zone.exe cFieldScriptFunc) + áreas .aid
+	if m.IsInstance {
+		p.IndunDamageDealt = 0
+		p.IndunDamageTaken = 0
+		p.IndunHealingDone = 0
+	}
 	m.NotifyPlayerMapLogin(p)
 	m.EvaluatePlayerAreas(p)
 

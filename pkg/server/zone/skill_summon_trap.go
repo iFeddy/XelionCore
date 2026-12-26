@@ -274,6 +274,7 @@ func (h *Handler) SpawnSkillSummon(
 				Hidden:            hidden,
 			}
 			zMap.AddSkillSummon(s)
+			zMap.NotifyServantSummon(caster.MapObjectID, mob.Handle)
 			spawned = append(spawned, s)
 		}
 	}

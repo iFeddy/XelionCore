@@ -432,6 +432,10 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleScenarioAreaLeaveAck(client, pkt)
 	case protocol.PROTO_NC_CHAR_TUTORIAL_STEP_ACK:
 		h.handleCharTutorialStepAck(client, pkt)
+	case protocol.PROTO_NC_INSTANCE_DUNGEON_DELETE_DUNGEON_CMD:
+		if player, ok := h.getPlayer(client); ok && player != nil && player.CurrentMap != nil {
+			h.DeleteInstanceDungeonByLeader(player, player.CurrentMap.EffectiveBaseMapID(), player.CurrentMap.IndunLevel)
+		}
 	case protocol.PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_ACK:
 		h.handleInstanceDungeonLevelSelectMenuAck(client, pkt)
 	case protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_REQ:
@@ -902,7 +906,15 @@ func (h *Handler) handleTransferKey(client *network.Client, pkt *protocol.Packet
 		player.Char.XPos = transfer.TargetX
 		player.Char.YPos = transfer.TargetY
 	}
-	zMap := h.mapManager.GetOrCreateMap(mapID)
+	var zMap *ZoneMap
+	if h.fieldStore != nil && h.mapManager != nil && h.mapManager.ClusterManager != nil {
+		if tm := h.fieldStore.TutorialMap(); tm != nil && strings.EqualFold(tm.MapID, mapID) {
+			zMap = h.mapManager.ClusterManager.EnterTutorialMapCluster(h.mapManager, player)
+		}
+	}
+	if zMap == nil {
+		zMap = h.mapManager.GetOrCreateMap(mapID)
+	}
 	player.CurrentMap = zMap
 	zMap.AssignObjectID(player)
 	h.mu.Lock()
@@ -2767,6 +2779,7 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 		movePkt.WriteUint16(200)
 		movePkt.WriteUint16(0)
 		oldMap.syncMoveAOI(player, prevX, prevY, movePkt)
+		oldMap.EvaluatePlayerAreas(player)
 
 		if player.Pet != nil {
 			pet := player.Pet
@@ -2812,7 +2825,15 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 		oldMap.RemovePlayer(player)
 	}
 
-	newMap := h.mapManager.GetOrCreateMap(targetMapID)
+	var newMap *ZoneMap
+	if h.fieldStore != nil && h.mapManager != nil && h.mapManager.ClusterManager != nil {
+		if tm := h.fieldStore.TutorialMap(); tm != nil && strings.EqualFold(tm.MapID, targetMapID) {
+			newMap = h.mapManager.ClusterManager.EnterTutorialMapCluster(h.mapManager, player)
+		}
+	}
+	if newMap == nil {
+		newMap = h.mapManager.GetOrCreateMap(targetMapID)
+	}
 	// Preservar posición de retorno antes de ingresar a una instancia efímera (nunca corromper TownName en MySQL)
 	if oldMap != nil && !IsEphemeralMap(oldMap) && IsEphemeralMap(newMap) {
 		player.PreInstanceReturnMap = oldMap.EffectiveBaseMapID()

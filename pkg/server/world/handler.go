@@ -356,9 +356,17 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	// Subsistema Oficial de Grupos (Party - Dept: 14)
 	case protocol.PROTO_NC_PARTY_JOIN_REQ:
 		targetName, _ := pkt.Reader.ReadString(20)
+		if !h.canClientUseParty(client) || !h.canCharNameUseParty(targetName) {
+			_ = client.SendPacket(protocol.New_PROTO_NC_PARTY_JOIN_ACK(targetName, 0, 5))
+			break
+		}
 		h.partyMgr.InviteMember(client, targetName)
 
 	case protocol.PROTO_NC_PARTY_JOINPROPOSE_ALLOW_ACK:
+		if !h.canClientUseParty(client) {
+			h.partyMgr.RejectInvite(client)
+			break
+		}
 		h.partyMgr.AcceptInvite(client)
 
 	case protocol.PROTO_NC_PARTY_JOINPROPOSE_REJECT_ACK:
@@ -738,6 +746,9 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleHolyPromiseDelDown(client, pkt)
 
 	// Subsistema Oficial de Mazmorras Instanciadas / BattleRank (Dept: 41)
+	case protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_REQ:
+		h.handleBattleRankFullReq(client, pkt)
+
 	case protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGEDEALT_REQ:
 		h.handleBattleRankClearTime(client, pkt)
 

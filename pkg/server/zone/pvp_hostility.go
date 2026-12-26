@@ -319,15 +319,17 @@ func SendMapModePacketsOnLoginComplete(h *Handler, p *ZonePlayer) {
 	attrPkt.WriteUint32(uint32(zMap.GetFieldMapType()))
 	_ = p.Client.SendPacket(attrPkt)
 
-	// 4. Bloque crítico PvP/PK (0x004440C9..0x00444109)
+	// 4. Bloque crítico PvP/PK (re/XelZone.exe @ 0x004440C9..0x00444109):
+	// Si so_IsTeamPVPKQ()==1 -> salta a 0x4440FD emitiendo únicamente 0x1828; si no -> evalúa 0x1812 y 0x1818.
 	if zMap.IsTeamPVPKQActive() {
 		_ = p.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MAP_KQTEAMBATTLEZONE_ON_CMD))
-	}
-	if zMap.IsFreePKActive() {
-		_ = p.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MAP_FREEPKZONE_ON_CMD))
-	}
-	if zMap.IsPartyBattleZone() {
-		_ = p.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MAP_PARTYBATTLEZONE_ON_CMD))
+	} else {
+		if zMap.IsFreePKActive() {
+			_ = p.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MAP_FREEPKZONE_ON_CMD))
+		}
+		if zMap.IsPartyBattleZone() {
+			_ = p.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MAP_PARTYBATTLEZONE_ON_CMD))
+		}
 	}
 
 	// 5. PROTO_NC_MAP_CAN_USE_REVIVEITEM_CMD (0x182B, 1B) (so_ply_SendCanUseReviveItem @ 0x005616F0)

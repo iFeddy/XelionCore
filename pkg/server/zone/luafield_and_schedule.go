@@ -38,7 +38,7 @@ func NormalizeLuaFieldEvent(eventName string) string {
 		return LuaFieldEventMapLogin
 	case "itemuse", "plyitemuse":
 		return LuaFieldEventItemUse
-	case "tutorialstep":
+	case "tutorialstep", "tutorial":
 		return LuaFieldEventTutorialStep
 	case "maplogout", "plymaplogout":
 		return LuaFieldEventMapLogout

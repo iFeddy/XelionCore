@@ -84,6 +84,8 @@ func TestMapsFase30C_LoginCompleteEmitsPvPZonePacketsAndImmortalSec(t *testing.T
 				}
 			case protocol.PROTO_NC_MAP_PARTYBATTLEZONE_ON_CMD:
 				sawPartyBattle = true
+			case protocol.PROTO_NC_MAP_KQTEAMBATTLEZONE_ON_CMD:
+				t.Errorf("%s: unexpected PROTO_NC_MAP_KQTEAMBATTLEZONE_ON_CMD (0x1828) on non-TeamPVPKQ map", mapName)
 			case protocol.PROTO_NC_MAP_CAN_USE_REVIVEITEM_CMD:
 				sawRevive = true
 				if len(pkt.Payload) != 1 || pkt.Payload[0] != 1 {
