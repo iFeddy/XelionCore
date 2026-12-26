@@ -25,6 +25,7 @@ func zoneMapLookupKeys(zMap *ZoneMap, explicitName string) []string {
 	}
 	add(explicitName)
 	if zMap != nil {
+		add(zMap.EffectiveBaseMapID())
 		add(zMap.MapID)
 		add(zMap.ShortName)
 		add(zMap.Name)

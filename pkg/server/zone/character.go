@@ -408,6 +408,7 @@ type ZonePlayer struct {
 	SubLayer             byte
 	LayerMain            uint32
 	PartyID              int
+	RaidID               int
 	GuildID              int
 	GuildWarEnemyGuildID int
 	DuelOpponentHandle   uint16
@@ -419,6 +420,16 @@ type ZonePlayer struct {
 	HasActiveTownPortal   bool
 	ActiveTownPortalGroup int
 	ActiveTownPortalOwner uint16
+	// Estado de Instance Dungeons (ModeIDGate 0xA40C/0xA40D, retorno seguro DB y métricas IndunRank 0xA412)
+	ModeIDWaitState       bool
+	PendingIndunNPCHandle uint16
+	PreInstanceReturnMap  string
+	PreInstanceReturnX    int
+	PreInstanceReturnY    int
+	IndunDamageDealt      uint64
+	IndunDamageTaken      uint64
+	IndunHealingDone      uint64
+	ActiveQuestIDs        map[int]bool
 	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
 	PassiveStats    PassiveParamContainer
 	BaseLP          int
@@ -1699,6 +1710,26 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	} else {
 		pw.WriteByte(0) // 0x0ea (234): IsUseItemMinimon (1)
 	}
+}
+
+// HasActiveQuest verifica si el personaje tiene activa la misión questID (usado por fc_CanEnterIndun).
+func (p *ZonePlayer) HasActiveQuest(questID int) bool {
+	if p == nil || questID <= 0 {
+		return false
+	}
+	if p.ActiveQuestIDs != nil && p.ActiveQuestIDs[questID] {
+		return true
+	}
+	if p.CurrentMap != nil && p.CurrentMap.handler != nil && p.CurrentMap.handler.charRepo != nil && p.Char != nil {
+		if quests, err := p.CurrentMap.handler.charRepo.GetCharacterQuests(p.Char.ID); err == nil {
+			for _, q := range quests {
+				if q != nil && q.QuestNo == questID && q.Status == 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (p *ZonePlayer) hasActiveMinimonAutoUse() bool {

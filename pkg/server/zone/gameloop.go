@@ -146,6 +146,9 @@ func (gl *MapGameLoop) tick1s() {
 	gl.zMap.TickMonsters1s(now)
 	gl.zMap.CleanupExpiredDrops(DefaultDropDespawnAge)
 	gl.zMap.TickInstanceLua(now)
+	if gl.zMap.IsInstance && gl.zMap.handler != nil && gl.zMap.handler.mapManager != nil && gl.zMap.handler.mapManager.ClusterManager != nil {
+		gl.zMap.handler.mapManager.ClusterManager.RoutineTick(gl.zMap.handler.mapManager, now)
+	}
 	for _, p := range players {
 		if p.Char == nil || p.Char.CurHP <= 0 {
 			continue
@@ -533,9 +536,6 @@ func (gl *MapGameLoop) tick30s() {
 					px, py := p.GetPosition()
 					p.Char.XPos = int(px)
 					p.Char.YPos = int(py)
-					if gl.zMap.MapID != "" {
-						p.Char.TownName = gl.zMap.MapID
-					}
 					p.Char.TCharacterState.HP = p.Char.CurHP
 					p.Char.TCharacterState.SP = p.Char.CurSP
 					p.Char.TCharacterState.HPStones = p.StonesHP
@@ -548,7 +548,19 @@ func (gl *MapGameLoop) tick30s() {
 							p.Char.TCharacterState.XPos = loginX
 							p.Char.TCharacterState.YPos = loginY
 						}
+					} else if IsEphemeralMap(gl.zMap) {
+						// Nunca sobrescribir TownName en MySQL con clave efímera de instancia/tutorial/SystemMap
+						retMap, retX, retY := SafeReturnPosForInstance(gl.zMap.handler, p, gl.zMap)
+						if retMap != "" {
+							p.Char.TownName = retMap
+							p.Char.TCharacterState.XPos = retX
+							p.Char.TCharacterState.YPos = retY
+							_ = gl.zMap.handler.charRepo.SaveCharLocation(p.Char.ID, retMap, retX, retY, p.Rotation)
+						}
 					} else {
+						if gl.zMap.MapID != "" {
+							p.Char.TownName = gl.zMap.MapID
+						}
 						p.Char.TCharacterState.XPos = p.Char.XPos
 						p.Char.TCharacterState.YPos = p.Char.YPos
 						_ = gl.zMap.handler.charRepo.SaveCharLocation(p.Char.ID, p.Char.TownName, p.Char.XPos, p.Char.YPos, p.Rotation)

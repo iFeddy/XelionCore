@@ -555,6 +555,21 @@ func (m *ZoneMap) SetCanUseReviveItem(enabled bool) {
 	m.Broadcast(pw, 0)
 }
 
+// EffectiveModeIDLv retorna el ModeIDLv activo de una instancia (1=Normal, 2=Hard) para MapBuff.shn,
+// o 0 si no es una instancia con dificultad asignada.
+func (m *ZoneMap) EffectiveModeIDLv() uint32 {
+	if m == nil {
+		return 0
+	}
+	m.mu.RLock()
+	lvl := m.IndunLevel
+	m.mu.RUnlock()
+	if lvl < ILT_MAX {
+		return uint32(lvl)
+	}
+	return 0
+}
+
 // EffectiveBaseMapID retorna la clave oficial de mapa base (BaseMapID si está definida, fallback MapID).
 func (m *ZoneMap) EffectiveBaseMapID() string {
 	if m == nil {
@@ -954,25 +969,46 @@ func (m *ZoneMap) Close() {
 
 // MapManager manages active ZoneMap instances dynamically mapped from data/World/Map definitions.
 type MapManager struct {
-	mu         sync.RWMutex
-	fieldStore *field.Store
-	npcStore   *npc.Store
-	blockStore *blockinfo.Store
-	dataStore  *DataStore
-	handler    *Handler
-	mobMap     map[string]uint16 // InxName -> MobID
-	maps       map[string]*ZoneMap
-	zoneFilter int // -1 carga todos los mapas; >=0 filtra mapas pertenecientes a Zone0X
+	mu             sync.RWMutex
+	fieldStore     *field.Store
+	npcStore       *npc.Store
+	blockStore     *blockinfo.Store
+	dataStore      *DataStore
+	handler        *Handler
+	ClusterManager *ClusterManager
+	mobMap         map[string]uint16 // InxName -> MobID
+	maps           map[string]*ZoneMap
+	zoneFilter     int // -1 carga todos los mapas; >=0 filtra mapas pertenecientes a Zone0X
 }
 
 // NewMapManager initializes a new dynamic MapManager.
 func NewMapManager(fieldStore *field.Store) *MapManager {
 	return &MapManager{
-		fieldStore: fieldStore,
-		mobMap:     make(map[string]uint16),
-		maps:       make(map[string]*ZoneMap),
-		zoneFilter: -1,
+		fieldStore:     fieldStore,
+		ClusterManager: NewClusterManager(),
+		mobMap:         make(map[string]uint16),
+		maps:           make(map[string]*ZoneMap),
+		zoneFilter:     -1,
 	}
+}
+
+// RemoveMap detiene y elimina un ZoneMap efímero de mm.maps evitando fugas de RAM (mc_DeleteInstanceDungeon).
+func (mm *MapManager) RemoveMap(mapID string) bool {
+	if mm == nil {
+		return false
+	}
+	key := strings.ToLower(strings.TrimSpace(mapID))
+	mm.mu.Lock()
+	zMap, ok := mm.maps[key]
+	if ok {
+		delete(mm.maps, key)
+	}
+	mm.mu.Unlock()
+	if ok && zMap != nil {
+		zMap.Close()
+		return true
+	}
+	return false
 }
 
 // SetZoneFilter asigna el número de nodo Zone00..Zone04 (-1 = todos los mapas en modo single-node).
@@ -1466,10 +1502,11 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 	m.NotifyPlayerMapLogin(p)
 	m.EvaluatePlayerAreas(p)
 
-	// 7. StateField.shn (StateSet == 1) y MapBuff.shn (mbdb_SetAbstate @ 0x004645C0)
+	// 7. StateField.shn (StateSet == 1) y MapBuff.shn (mbdb_SetAbstate @ 0x004645C0) usando BaseMapID + ModeIDLv real
 	if m.handler != nil {
-		m.handler.ApplyStateFieldOnMapEnter(p, m, m.MapID)
-		m.handler.ApplyMapBuffsOnMapEnter(p, m, m.MapID, 0)
+		baseID := m.EffectiveBaseMapID()
+		m.handler.ApplyStateFieldOnMapEnter(p, m, baseID)
+		m.handler.ApplyMapBuffsOnMapEnter(p, m, baseID, m.EffectiveModeIDLv())
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iFeddy/XelionCore/pkg/data/field"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 	"github.com/iFeddy/XelionCore/pkg/script/lua"
@@ -119,6 +120,10 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 
 	mm.maps[k] = zMap
 	mm.loadMapNPCs(zMap)
+	if mm.dataStore != nil && strings.EqualFold(kind, "ID") {
+		// Poblar spawns de data/MobRegen/Instant/<baseMapID>.json si existen
+		zMap.LoadMobsFromRegen(mm.dataStore)
+	}
 	if strings.EqualFold(kind, "GT") {
 		zMap.SpawnGuildTournamentDoors()
 	}
@@ -308,9 +313,13 @@ func (m *ZoneMap) bridgeIndunRankResult(args []int) {
 		writeFixedStr(pw, charName, 20) // nCharID (Name5)
 		pw.WriteByte(charClass)         // nCharClass
 		pw.Fill(3, 0)                   // padding +21..+23 (offset +24 nDamageDealt)
-		pw.WriteUint64(score)           // nDamageDealt
-		pw.WriteUint64(0)               // nDamageTaken
-		pw.WriteUint64(0)               // nHealingDone
+		dealt := pl.IndunDamageDealt
+		if dealt == 0 && score > 0 {
+			dealt = score
+		}
+		pw.WriteUint64(dealt)               // nDamageDealt
+		pw.WriteUint64(pl.IndunDamageTaken) // nDamageTaken
+		pw.WriteUint64(pl.IndunHealingDone) // nHealingDone
 	}
 	for _, p := range players {
 		if p.Client != nil {
@@ -555,56 +564,82 @@ func (m *ZoneMap) bridgeRewardGuildTournament(winningGuild string) {
 // Dept 41: Instance Dungeons (2 C2S) & Dept 22: Kingdom Quests en Mapa
 // ============================================================================
 
-// handleInstanceDungeonLevelSelectMenuAck maneja PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_ACK (0xA40D).
+// handleInstanceDungeonLevelSelectMenuAck porta 1:1 sp_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_ACK
+// (0xA40D, re/XelZone.exe @ 0x00485810):
+//   - Valida ModeIDWaitState, !InTrade, State != Dead, nNPCHandle == PendingIndunNPCHandle, distancia al NPC y eLevelType < ILT_MAX
+//   - Busca InstanceDungeonEntry exacta por (npc.RoleArg, eLevelType)
+//   - Valida fc_CanEnterIndun (5 checks), consume NeedItem y entra/crea instancia compartida vía ClusterManager
+//   - Warpea a coordenadas exactas de LinkTable.json (cero hardcode (1000, 1000)).
 func (h *Handler) handleInstanceDungeonLevelSelectMenuAck(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
-	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 6 {
+	if player == nil || player.Char == nil || player.CurrentMap == nil || pkt.Reader.Remaining() < 6 {
 		return
 	}
-	_, _ = pkt.Reader.ReadUint16() // npcHandle
-	levelType, _ := pkt.Reader.ReadUint32()
+	npcHandle, _ := pkt.Reader.ReadUint16()
+	levelTypeRaw, _ := pkt.Reader.ReadUint32()
+	levelType := ID_LEVEL_TYPE(levelTypeRaw)
 
-	if h.fieldStore == nil || h.mapManager == nil {
+	if !player.ModeIDWaitState || player.ActiveTrade != nil || player.State == 3 {
 		return
 	}
-	dungeons := h.fieldStore.GetAllInstanceDungeons()
-	if len(dungeons) == 0 {
+	if player.PendingIndunNPCHandle != 0 && npcHandle != player.PendingIndunNPCHandle {
 		return
 	}
-	chosen := dungeons[0]
-	for _, d := range dungeons {
-		if d.ModeIDLv == int(levelType) || d.IDNo == int(levelType) {
-			chosen = d
+	player.ModeIDWaitState = false
+	player.PendingIndunNPCHandle = 0
+
+	if levelType >= ILT_MAX || h.fieldStore == nil || h.mapManager == nil || h.mapManager.ClusterManager == nil {
+		return
+	}
+	npc, foundNPC := player.CurrentMap.GetNPC(npcHandle)
+	if !foundNPC || npc == nil || !isWithinIndunNPCDist(player, npc) {
+		return
+	}
+
+	entries := h.findInstanceDungeonsByArg(npc.RoleArg)
+	var chosen *field.InstanceDungeonEntry
+	for i := range entries {
+		if entries[i].ModeIDLv == int(levelType) {
+			chosen = &entries[i]
 			break
 		}
 	}
-	instKey := fmt.Sprintf("%s_id_%d_%d", chosen.MapID, chosen.IDNo, player.Char.ID)
-	scriptPath := ""
-	if chosen.ScriptName != "" {
-		if strings.HasSuffix(strings.ToLower(chosen.ScriptName), ".lua") {
-			scriptPath = chosen.ScriptName
-		} else if strings.Contains(chosen.ScriptName, "/") {
-			scriptPath = chosen.ScriptName + ".lua"
-		} else {
-			scriptPath = filepath.Join("ID", chosen.ScriptName, chosen.ScriptName+".lua")
-		}
+	if chosen == nil {
+		return
 	}
-	instMap := h.mapManager.CreateInstanceMap(chosen.MapID, instKey, "ID", uint16(chosen.IDNo), chosen.LimitTime, scriptPath)
-	if instMap != nil {
-		h.WarpPlayer(player, instMap.MapID, 1000, 1000, 0)
+
+	errCode, regNum, cat := CanEnterIndun(h, player, *chosen)
+	if errCode != ENTER_MAP_ERR_NONE {
+		SendEnterMapErrMsg(h, player, errCode, *chosen)
+		return
 	}
-	// PROTO_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD (0xA413, sizeof = 2 + N*13 SHINE_INDUN_INFO)
-	reg := protocol.NewPacketWriter(protocol.PROTO_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD)
-	reg.WriteUint16(1) // nMapCount
-	writeFixedStr(reg, chosen.MapID, 12)
-	reg.WriteByte(byte(chosen.ModeIDLv))
-	_ = client.SendPacket(reg)
+	slot, enterErr := h.mapManager.ClusterManager.PlayerInToInstanceDungeon(h.mapManager, player, *chosen, cat, regNum)
+	if enterErr != ENTER_MAP_ERR_NONE || slot == nil || slot.Map == nil {
+		SendEnterMapErrMsg(h, player, enterErr, *chosen)
+		return
+	}
+	if !ConsumeIndunNeedItem(h, player, *chosen) {
+		SendEnterMapErrMsg(h, player, ENTER_MAP_ERR_NEED_ITEM, *chosen)
+		return
+	}
+
+	sx, sy, dir := ResolveIndunSpawnCoords(h, chosen.Argument, chosen.MapID)
+	h.WarpPlayerForce(player, slot.Map.MapID, sx, sy, dir)
 }
 
-// handleInstanceDungeonRankListReq maneja PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_REQ (0xA417).
+// handleInstanceDungeonRankListReq porta sp_NC_INSTANCE_DUNGEON_RANK_LIST_REQ (0xA417, 0x00564DB0) ->
+// sp_SendIndunList (0x00564830): emite PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_ACK (0xA418, 2B + N*13B SHINE_INDUN_INFO).
 func (h *Handler) handleInstanceDungeonRankListReq(client *network.Client, pkt *protocol.Packet) {
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_ACK)
-	ack.WriteUint16(0) // nMapCount
+	var dungeons []field.InstanceDungeonEntry
+	if h.fieldStore != nil {
+		dungeons = h.fieldStore.GetAllInstanceDungeons()
+	}
+	ack.WriteUint16(uint16(len(dungeons))) // nMapCount
+	for _, d := range dungeons {
+		writeFixedStr(ack, d.MapID, 12) // sMapIndex (Name3, 12B)
+		ack.WriteByte(byte(d.ModeIDLv)) // nModeIDLv (1B)
+	}
 	_ = client.SendPacket(ack)
 }
 
@@ -1232,7 +1267,16 @@ func (m *ZoneMap) TickInstanceLua(now time.Time) {
 		} else {
 			m.bridgeScenarioEnd()
 		}
-		m.bridgeLinkToAll(m.MapID, "Rou", 1000, 1000)
+		if m.handler != nil && m.handler.mapManager != nil && m.handler.mapManager.ClusterManager != nil {
+			if slot := m.handler.mapManager.ClusterManager.FindByMapKey(m.MapID); slot != nil {
+				m.handler.mapManager.ClusterManager.DeleteInstanceDungeon(m.handler.mapManager, slot)
+				return
+			}
+		}
+		retMap, retX, retY := SafeReturnPosForInstance(m.handler, nil, m)
+		if retMap != "" {
+			m.bridgeLinkToAll(m.MapID, retMap, float64(retX), float64(retY))
+		}
 	}
 }
 

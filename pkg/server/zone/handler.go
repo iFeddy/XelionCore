@@ -700,6 +700,14 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 					player.Char.TCharacterState.XPos = loginX
 					player.Char.TCharacterState.YPos = loginY
 				}
+			} else if IsEphemeralMap(player.CurrentMap) {
+				retMap, retX, retY := SafeReturnPosForInstance(h, player, player.CurrentMap)
+				if retMap != "" {
+					player.Char.TownName = retMap
+					player.Char.TCharacterState.XPos = retX
+					player.Char.TCharacterState.YPos = retY
+					_ = h.charRepo.SaveCharLocation(player.Char.ID, retMap, retX, retY, player.Rotation)
+				}
 			} else {
 				player.Char.TownName = mapID
 				player.Char.TCharacterState.XPos = player.Char.XPos
@@ -1298,8 +1306,9 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Zone.exe so_ply_SendSellItemInfo_Client (0x00537970): restaurar lista de recompra (0x305B)
 	h.restoreAndSendRepurchaseList(player)
 
-	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks)
+	// exe: 0x00443922..0x00444034 (sp_NC_MAP_LOGINCOMPLETE_CMD KQ hooks) y sp_EscapeFromEmptyID (0x00440910)
 	h.onPlayerMapLoginCompleteKQ(player)
+	EscapeFromEmptyID(h, player)
 
 	// Loguear entrada de mapa en GameLog Tipo 1 (nType = 1 para ingreso)
 	if h.gameLogDispatcher != nil && player.Char != nil {
@@ -2377,7 +2386,15 @@ func (h *Handler) handleNPCClick(client *network.Client, pkt *protocol.Packet) {
 
 	player.OpenNPCMobID = npc.MobID
 
-	// Si es un RandomGate (NPCRole_RandomMulti_Portal @ 0x004C3850, ej. GB_Touter -> GBHouse01..05), elegir destino al azar
+	// Despachar roles oficiales de portales: IDGate (0x004C33F0), ModeIDGate (0x004C35D0 -> 0xA40C) y RandomGate (0x004C3850)
+	if strings.EqualFold(npc.Role, "IDGate") {
+		h.handleIDGateClick(player, npc)
+		return
+	}
+	if strings.EqualFold(npc.Role, "ModeIDGate") {
+		h.handleModeIDGateClick(player, npc)
+		return
+	}
 	if strings.EqualFold(npc.Role, "RandomGate") {
 		if gateArg := npc.GateLinkArg(); gateArg != "" {
 			h.triggerRandomGateWarp(player, gateArg)
@@ -2732,7 +2749,7 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 		player.Rotation = rotation
 		player.LastWarpTime = time.Now()
 
-		if h.charRepo != nil && player.Char != nil {
+		if h.charRepo != nil && player.Char != nil && !IsEphemeralMap(oldMap) {
 			_ = h.charRepo.SaveCharLocation(player.Char.ID, oldMap.MapID, x, y, rotation)
 		}
 
@@ -2796,8 +2813,20 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 	}
 
 	newMap := h.mapManager.GetOrCreateMap(targetMapID)
+	// Preservar posición de retorno antes de ingresar a una instancia efímera (nunca corromper TownName en MySQL)
+	if oldMap != nil && !IsEphemeralMap(oldMap) && IsEphemeralMap(newMap) {
+		player.PreInstanceReturnMap = oldMap.EffectiveBaseMapID()
+		player.PreInstanceReturnX = prevX
+		player.PreInstanceReturnY = prevY
+	} else if !IsEphemeralMap(newMap) {
+		player.PreInstanceReturnMap = ""
+		player.PreInstanceReturnX = 0
+		player.PreInstanceReturnY = 0
+	}
 	player.CurrentMap = newMap
-	player.Char.TownName = newMap.MapID
+	if !IsEphemeralMap(newMap) {
+		player.Char.TownName = newMap.MapID
+	}
 	player.Char.XPos = x
 	player.Char.YPos = y
 	player.Char.TCharacterState.XPos = x
@@ -2812,6 +2841,12 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 				h.SavePreKQReturnPos(player, oldMap.MapID, prevX, prevY)
 			}
 			_, _, _, _, _, _, _, _ = h.so_SaveLocation(player) // exe: 0x004542F0
+		} else if IsEphemeralMap(newMap) {
+			retMap, retX, retY := SafeReturnPosForInstance(h, player, newMap)
+			if retMap != "" {
+				player.Char.TownName = retMap
+				_ = h.charRepo.SaveCharLocation(player.Char.ID, retMap, retX, retY, rotation)
+			}
 		} else {
 			_ = h.charRepo.SaveCharLocation(player.Char.ID, newMap.MapID, x, y, rotation)
 		}
