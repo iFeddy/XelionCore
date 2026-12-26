@@ -1131,7 +1131,7 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 	// 7. Validar línea de visión (LoS) con .shbd (Zone.exe 0x0057FD52: so_FindBlockLocate -> 0x0FD1)
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
-	if player.CurrentMap.blockInfo != nil && player.CurrentMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
+	if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
 		sendSkillBashCastFail(client, 0x0FD1)
 		return
 	}
@@ -1581,7 +1581,7 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 
 	// 6. LoS en FLD (Zone.exe 0x0057F605..0x0057F638 -> 0x0FD1)
 	px, py := player.GetPosition()
-	if player.CurrentMap.blockInfo != nil && player.CurrentMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(fldX), float64(fldY)) {
+	if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(fldX), float64(fldY)) {
 		sendSkillBashCastFail(client, 0x0FD1)
 		return
 	}
@@ -2099,7 +2099,7 @@ func (h *Handler) handleMoverSkillBashObjCastReq(client *network.Client, pkt *pr
 
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
-	if player.CurrentMap.blockInfo != nil && player.CurrentMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
+	if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
 		sendSkillBashCastFail(client, 0x0FD1)
 		return
 	}
@@ -2223,7 +2223,7 @@ func (h *Handler) handleMoverSkillBashFldCastReq(client *network.Client, pkt *pr
 	}
 
 	px, py := player.GetPosition()
-	if player.CurrentMap.blockInfo != nil && player.CurrentMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(fldX), float64(fldY)) {
+	if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(fldX), float64(fldY)) {
 		sendSkillBashCastFail(client, 0x0FD1)
 		return
 	}
@@ -2343,7 +2343,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	}
 
 	// Validar línea de visión (LoS)
-	if player.CurrentMap.blockInfo != nil && player.CurrentMap.blockInfo.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
+	if player.CurrentMap.IsWorldAttackBlocked(float64(px), float64(py), float64(tx), float64(ty)) {
 		return // Ataque bloqueado por obstáculo
 	}
 

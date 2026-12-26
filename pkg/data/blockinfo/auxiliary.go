@@ -67,6 +67,70 @@ func (aa *ArenaAttribute) IsBlocked(tileX, tileY uint32) bool {
 	return (aa.Data[byteIdx] & (1 << bit)) != 0
 }
 
+// IsAttackBlocked traza línea de visión de ataque (Bresenham) exclusivamente sobre el bitmap .shab.
+func (aa *ArenaAttribute) IsAttackBlocked(x0, y0, x1, y1 uint32) bool {
+	if aa == nil || len(aa.Data) == 0 {
+		return false
+	}
+	if x0 >= aa.WidthTiles || y0 >= aa.HeightTiles || x1 >= aa.WidthTiles || y1 >= aa.HeightTiles {
+		return true
+	}
+	if aa.IsBlocked(x0, y0) || aa.IsBlocked(x1, y1) {
+		// Paridad mbi_IsAttackBlock: comprobar si el tile destino o trayectoria está bloqueado en .shab
+		if aa.IsBlocked(x1, y1) {
+			return true
+		}
+	}
+
+	dx := int(x1) - int(x0)
+	dy := int(y1) - int(y0)
+	sx := 1
+	if dx < 0 {
+		sx = -1
+		dx = -dx
+	}
+	sy := 1
+	if dy < 0 {
+		sy = -1
+		dy = -dy
+	}
+
+	err := dx - dy
+	curX := int(x0)
+	curY := int(y0)
+
+	for {
+		if (uint32(curX) != x0 || uint32(curY) != y0) && (uint32(curX) != x1 || uint32(curY) != y1) {
+			if aa.IsBlocked(uint32(curX), uint32(curY)) {
+				return true
+			}
+		}
+		if curX == int(x1) && curY == int(y1) {
+			break
+		}
+		e2 := 2 * err
+		if e2 > -dy {
+			err -= dy
+			curX += sx
+		}
+		if e2 < dx {
+			err += dx
+			curY += sy
+		}
+	}
+	return false
+}
+
+// IsWorldAttackBlocked consulta la trayectoria de ataque en coordenadas de mundo sobre .shab.
+func (aa *ArenaAttribute) IsWorldAttackBlocked(wx0, wy0, wx1, wy1 float64) bool {
+	if aa == nil || len(aa.Data) == 0 {
+		return false
+	}
+	tx0, ty0 := WorldToTile(wx0, wy0)
+	tx1, ty1 := WorldToTile(wx1, wy1)
+	return aa.IsAttackBlocked(tx0, ty0, tx1, ty1)
+}
+
 // LoadBDTFile lee tablas binarias de detalle de bloques y estructuras (.bdt).
 func LoadBDTFile(path string) ([]byte, error) {
 	return os.ReadFile(path)

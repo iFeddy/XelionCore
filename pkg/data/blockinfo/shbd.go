@@ -10,11 +10,14 @@ import (
 
 // MapBlockInformation representa la matriz de bloqueo y transitabilidad cargada desde archivos .shbd oficiales
 // (equivalente exacto en C++ a MapBlock::MapBlockInformation en Zone.pdb).
+//   +0x14 mbi_MoveBlockBuffer   -> Data (.shbd)
+//   +0x18 mbi_AttackBlockBuffer -> AttackBlock (.shab, presente solo en 8 mapas)
 type MapBlockInformation struct {
 	RowBytes    uint32
 	HeightTiles uint32
 	WidthTiles  uint32
 	Data        []byte
+	AttackBlock *ArenaAttribute
 }
 
 // LoadSHBD deserializa un archivo .shbd desde un io.Reader.
@@ -72,59 +75,23 @@ func (mbi *MapBlockInformation) IsMoveBlocked(tileX, tileY uint32) bool {
 	return (mbi.Data[byteIdx] & (1 << bit)) != 0
 }
 
-// IsAttackBlocked verifica si la línea de visión (LoS) entre dos celdas de tile está obstruida.
-// Aplica el algoritmo determinístico de trazado de líneas de Bresenham verificando IsMoveBlocked en cada paso.
-func (mbi *MapBlockInformation) IsAttackBlocked(x0, y0, x1, y1 uint32) bool {
-	if mbi == nil || len(mbi.Data) == 0 {
+// IsAttackTileBlocked verifica un único tile contra mbi_AttackBlockBuffer (.shab).
+// Paridad Zone.exe MapBlockInformation::mbi_IsAttackBlock @ 0x0049DF00: si no hay .shab retorna false.
+func (mbi *MapBlockInformation) IsAttackTileBlocked(tileX, tileY uint32) bool {
+	if mbi == nil || mbi.AttackBlock == nil {
 		return false
 	}
+	return mbi.AttackBlock.IsBlocked(tileX, tileY)
+}
 
-	// Si el origen o destino están fuera de rango
-	if x0 >= mbi.WidthTiles || y0 >= mbi.HeightTiles || x1 >= mbi.WidthTiles || y1 >= mbi.HeightTiles {
-		return true
+// IsAttackBlocked verifica si la línea de visión de ataque (LoS) entre dos celdas de tile está obstruida.
+// Paridad Zone.exe MapBlockInformation::mbi_IsAttackBlock @ 0x0049DF00: consulta EXCLUSIVAMENTE
+// mbi_AttackBlockBuffer (.shab); si el mapa no posee .shab retorna false inmediatamente sin tocar .shbd.
+func (mbi *MapBlockInformation) IsAttackBlocked(x0, y0, x1, y1 uint32) bool {
+	if mbi == nil || mbi.AttackBlock == nil {
+		return false
 	}
-
-	dx := int(x1) - int(x0)
-	dy := int(y1) - int(y0)
-	sx := 1
-	if dx < 0 {
-		sx = -1
-		dx = -dx
-	}
-	sy := 1
-	if dy < 0 {
-		sy = -1
-		dy = -dy
-	}
-
-	err := dx - dy
-	curX := int(x0)
-	curY := int(y0)
-
-	for {
-		// Validar celda intermedia (excluyendo el origen exacto)
-		if (uint32(curX) != x0 || uint32(curY) != y0) && (uint32(curX) != x1 || uint32(curY) != y1) {
-			if mbi.IsMoveBlocked(uint32(curX), uint32(curY)) {
-				return true
-			}
-		}
-
-		if curX == int(x1) && curY == int(y1) {
-			break
-		}
-
-		e2 := 2 * err
-		if e2 > -dy {
-			err -= dy
-			curX += sx
-		}
-		if e2 < dx {
-			err += dx
-			curY += sy
-		}
-	}
-
-	return false
+	return mbi.AttackBlock.IsAttackBlocked(x0, y0, x1, y1)
 }
 
 // FindNearestWalkable localiza en espiral la celda transitable más cercana dentro de maxRadius tiles.

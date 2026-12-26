@@ -6,13 +6,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 )
 
-// Constantes de acción de puerta compatibles con DoorAction de Zone.exe
+// Constantes de acción de puerta compatibles con MapBlock::DoorAction de Zone.pdb (mdbe_DoorAction @ 0x0049E080).
 const (
-	DoorActionClose = 0
-	DoorActionOpen  = 1
+	DoorActionClose = 0 // DA_CLOSE
+	DoorActionOpen  = 1 // DA_OPEN
+	DoorActionBreak = 2 // DA_BREAK
 )
 
 // MapDoorBlockElement representa un elemento de puerta o puente dinámico cargado desde archivos .sbi
@@ -27,6 +29,7 @@ type MapDoorBlockElement struct {
 	Extra       uint32
 	MoveBlock   []byte
 	AttackBlock []byte
+	State       byte
 	IsOpen      bool
 }
 
@@ -142,6 +145,7 @@ func (mda *MapDoorArray) Clone() *MapDoorArray {
 			Extra:       d.Extra,
 			MoveBlock:   d.MoveBlock,   // Referencia compartida inmutable a los bits
 			AttackBlock: d.AttackBlock, // Referencia compartida inmutable a los bits
+			State:       d.State,
 			IsOpen:      d.IsOpen,
 		}
 		clone.DoorList[i] = doorCopy
@@ -151,7 +155,9 @@ func (mda *MapDoorArray) Clone() *MapDoorArray {
 	return clone
 }
 
-// DoorAction abre o cierra una puerta por nombre (equivalente a MapBlock::MapDoorArray::mda_DoorAction).
+// DoorAction aplica DA_CLOSE(0), DA_OPEN(1) o DA_BREAK(2) sobre una puerta por nombre
+// (paridad Zone.exe MapBlock::MapDoorBlockElement::mdbe_DoorAction @ 0x0049E080).
+// Tanto DA_OPEN como DA_BREAK despejan las colisiones MoveBlock y AttackBlock de la puerta.
 func (mda *MapDoorArray) DoorAction(doorName string, action int) bool {
 	if mda == nil {
 		return false
@@ -161,10 +167,20 @@ func (mda *MapDoorArray) DoorAction(doorName string, action int) bool {
 
 	door, ok := mda.Doors[doorName]
 	if !ok {
+		for k, d := range mda.Doors {
+			if strings.EqualFold(k, doorName) {
+				door = d
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
 		return false
 	}
 
-	door.IsOpen = (action == DoorActionOpen)
+	door.State = byte(action)
+	door.IsOpen = (action == DoorActionOpen || action == DoorActionBreak)
 	return true
 }
 
@@ -177,6 +193,7 @@ func (mda *MapDoorArray) CloseAllDoors() {
 	defer mda.mu.Unlock()
 
 	for _, d := range mda.DoorList {
+		d.State = DoorActionClose
 		d.IsOpen = false
 	}
 }
@@ -240,6 +257,114 @@ func (mda *MapDoorArray) IsDoorAttackBlocked(tileX, tileY uint32) bool {
 					return true
 				}
 			}
+		}
+	}
+	return false
+}
+
+// IsDoorAttackPathBlocked traza una línea Bresenham entre dos tiles y retorna true si alguna
+// puerta cerrada (DA_CLOSE) obstruye la línea de ataque con su capa AttackBlock.
+func (mda *MapDoorArray) IsDoorAttackPathBlocked(x0, y0, x1, y1 uint32) bool {
+	if mda == nil {
+		return false
+	}
+	mda.mu.RLock()
+	hasClosed := false
+	for _, d := range mda.DoorList {
+		if !d.IsOpen && len(d.AttackBlock) > 0 {
+			hasClosed = true
+			break
+		}
+	}
+	mda.mu.RUnlock()
+	if !hasClosed {
+		return false
+	}
+
+	dx := int(x1) - int(x0)
+	dy := int(y1) - int(y0)
+	sx := 1
+	if dx < 0 {
+		sx = -1
+		dx = -dx
+	}
+	sy := 1
+	if dy < 0 {
+		sy = -1
+		dy = -dy
+	}
+	err := dx - dy
+	curX := int(x0)
+	curY := int(y0)
+	for {
+		if mda.IsDoorAttackBlocked(uint32(curX), uint32(curY)) {
+			return true
+		}
+		if curX == int(x1) && curY == int(y1) {
+			break
+		}
+		e2 := 2 * err
+		if e2 > -dy {
+			err -= dy
+			curX += sx
+		}
+		if e2 < dx {
+			err += dx
+			curY += sy
+		}
+	}
+	return false
+}
+
+// IsDoorMovePathBlocked traza una línea Bresenham entre dos tiles y retorna true si alguna
+// puerta cerrada (DA_CLOSE) obstruye el paso con su capa MoveBlock.
+func (mda *MapDoorArray) IsDoorMovePathBlocked(x0, y0, x1, y1 uint32) bool {
+	if mda == nil {
+		return false
+	}
+	mda.mu.RLock()
+	hasClosed := false
+	for _, d := range mda.DoorList {
+		if !d.IsOpen && len(d.MoveBlock) > 0 {
+			hasClosed = true
+			break
+		}
+	}
+	mda.mu.RUnlock()
+	if !hasClosed {
+		return false
+	}
+
+	dx := int(x1) - int(x0)
+	dy := int(y1) - int(y0)
+	sx := 1
+	if dx < 0 {
+		sx = -1
+		dx = -dx
+	}
+	sy := 1
+	if dy < 0 {
+		sy = -1
+		dy = -dy
+	}
+	err := dx - dy
+	curX := int(x0)
+	curY := int(y0)
+	for {
+		if mda.IsDoorMoveBlocked(uint32(curX), uint32(curY)) {
+			return true
+		}
+		if curX == int(x1) && curY == int(y1) {
+			break
+		}
+		e2 := 2 * err
+		if e2 > -dy {
+			err -= dy
+			curX += sx
+		}
+		if e2 < dx {
+			err += dx
+			curY += sy
 		}
 	}
 	return false

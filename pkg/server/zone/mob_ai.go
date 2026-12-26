@@ -334,14 +334,15 @@ func (b *ZoneWorldBridge) AggroReset(mobHandle uint32) {
 }
 
 func (b *ZoneWorldBridge) DoorAction(doorName string, action int) bool {
-	if b.zMap != nil && b.zMap.doors != nil {
-		return b.zMap.doors.DoorAction(doorName, action)
+	if b.zMap != nil {
+		return b.zMap.SetDoorAction(0, doorName, DoorAction(action))
 	}
 	return false
 }
 func (b *ZoneWorldBridge) DoorBuild(doorName string) bool {
-	if b.zMap != nil && b.zMap.doors != nil {
-		return b.zMap.doors.DoorAction(doorName, 1)
+	if b.zMap != nil {
+		d := b.zMap.BuildDoor(0, 0, 0, 0, doorName, 1000, DA_CLOSE)
+		return d != nil
 	}
 	return false
 }
@@ -1833,8 +1834,8 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 				continue
 			}
 		}
-		// Validar LoS en .shbd
-		if m.blockInfo != nil && m.blockInfo.IsWorldAttackBlocked(float64(mx), float64(my), float64(px), float64(py)) {
+		// Validar LoS de ataque (.shab + .sbi puertas, paridad Zone.exe mbi_IsAttackBlock 0x0049DF00)
+		if m.IsWorldAttackBlocked(float64(mx), float64(my), float64(px), float64(py)) {
 			continue
 		}
 		if dist < bestDist {
@@ -1862,7 +1863,7 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 		if dist > float64(detectRange) {
 			continue
 		}
-		if m.blockInfo != nil && m.blockInfo.IsWorldAttackBlocked(float64(mx), float64(my), float64(px), float64(py)) {
+		if m.IsWorldAttackBlocked(float64(mx), float64(my), float64(px), float64(py)) {
 			continue
 		}
 		if dist < bestDist {

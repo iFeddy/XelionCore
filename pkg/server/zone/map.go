@@ -381,7 +381,12 @@ type ZoneMap struct {
 	tents              map[uint16]uint16 // MapObjectID -> tentID
 	grid               *SpatialGrid
 	blockInfo          *blockinfo.MapBlockInformation
+	shab               *blockinfo.ArenaAttribute
 	doors              *blockinfo.MapDoorArray
+	aid                *blockinfo.AreaInfoData
+	doorsByHandle      map[uint16]*ZoneDoorBrief
+	doorsByBlock       map[string]*ZoneDoorBrief
+	onAreaTransition   func(areaName string, p *ZonePlayer, entered bool)
 	gameLoop           *MapGameLoop
 	FieldEntry         *field.FieldEntry
 	dataStore          *DataStore
@@ -439,6 +444,8 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 		pets:           make(map[uint16]*ZonePet),
 		droppedItems:   make(map[uint16]*ZoneDroppedItem),
 		tents:          make(map[uint16]uint16),
+		doorsByHandle:  make(map[uint16]*ZoneDoorBrief),
+		doorsByBlock:   make(map[string]*ZoneDoorBrief),
 		grid:           NewSpatialGrid(DefaultMinSight),
 		KQHandle:       kqInvalidHandle,
 		KQID:           kqInvalidID,
@@ -492,14 +499,340 @@ func (m *ZoneMap) ApplyMapInfo(info *MapInfoEntry) {
 // SetCollisionData configura la geometría binaria (.shbd) y puertas (.sbi) para validación de movimiento.
 // Paridad Zone.exe MapBlockInformation::mbi_Load @ 0x0049E775: mbi_mapxsize = (mbi_blockxsize * 625) / 100 = WidthTiles * 50 / 8.
 func (m *ZoneMap) SetCollisionData(mbi *blockinfo.MapBlockInformation, doors *blockinfo.MapDoorArray) {
+	var shab *blockinfo.ArenaAttribute
+	if mbi != nil {
+		shab = mbi.AttackBlock
+	}
+	m.SetGeometryData(mbi, shab, doors, nil)
+}
+
+// SetGeometryData configura la geometría completa del mapa (.shbd MoveBlock, .shab AttackBlock, .sbi Doors, .aid Areas).
+func (m *ZoneMap) SetGeometryData(mbi *blockinfo.MapBlockInformation, shab *blockinfo.ArenaAttribute, doors *blockinfo.MapDoorArray, aid *blockinfo.AreaInfoData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.blockInfo = mbi
+	if shab == nil && mbi != nil {
+		shab = mbi.AttackBlock
+	}
+	m.shab = shab
 	m.doors = doors
+	if aid != nil {
+		m.aid = aid
+	}
 	if mbi != nil && mbi.WidthTiles > 0 && mbi.HeightTiles > 0 {
 		m.Width = int(mbi.WidthTiles * 50 / 8)
 		m.Height = int(mbi.HeightTiles * 50 / 8)
 	}
+}
+
+// IsWorldAttackBlocked evalúa la línea de visión de ataque (LoS) con paridad exacta Zone.exe mbi_IsAttackBlock (0x0049DF00):
+// 1. Si el mapa posee .shab (solo 8 mapas oficiales), traza Bresenham sobre .shab; si NO posee .shab, NO consulta .shbd.
+// 2. Consulta siempre la capa AttackBlock de puertas .sbi cerradas (DA_CLOSE).
+func (m *ZoneMap) IsWorldAttackBlocked(wx0, wy0, wx1, wy1 float64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	shab := m.shab
+	if shab == nil && m.blockInfo != nil {
+		shab = m.blockInfo.AttackBlock
+	}
+	doors := m.doors
+	m.mu.RUnlock()
+
+	if shab != nil && shab.IsWorldAttackBlocked(wx0, wy0, wx1, wy1) {
+		return true
+	}
+	if doors != nil {
+		tx0, ty0 := blockinfo.WorldToTile(wx0, wy0)
+		tx1, ty1 := blockinfo.WorldToTile(wx1, wy1)
+		if doors.IsDoorAttackPathBlocked(tx0, ty0, tx1, ty1) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsWorldMoveBlocked evalúa si una coordenada de mundo está bloqueada por .shbd o por una puerta .sbi cerrada.
+func (m *ZoneMap) IsWorldMoveBlocked(wx, wy float64) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	mbi := m.blockInfo
+	doors := m.doors
+	m.mu.RUnlock()
+	if mbi != nil && mbi.IsWorldMoveBlocked(wx, wy) {
+		return true
+	}
+	if doors != nil {
+		tx, ty := blockinfo.WorldToTile(wx, wy)
+		if doors.IsDoorMoveBlocked(tx, ty) {
+			return true
+		}
+	}
+	return false
+}
+
+// BuildDoor construye una entidad ShineDoor (Zone.exe so_door_Build @ 0x0043F7B0), actualiza .sbi
+// y transmite PROTO_NC_BRIEFINFO_BUILDDOOR_CMD (0x1C0F, 48B) a todo el mapa.
+func (m *ZoneMap) BuildDoor(mobID uint16, x, y int32, dir int16, blockIndex string, scale uint16, initialState DoorAction) *ZoneDoorBrief {
+	if m == nil {
+		return nil
+	}
+	if scale == 0 {
+		scale = 1000
+	}
+	m.mu.Lock()
+	handle := m.nextObjID
+	m.nextObjID++
+	door := &ZoneDoorBrief{
+		Handle:     handle,
+		MobID:      mobID,
+		X:          x,
+		Y:          y,
+		Direct:     dir,
+		DoorState:  byte(initialState),
+		BlockIndex: blockIndex,
+		Scale:      scale,
+	}
+	if m.doorsByHandle == nil {
+		m.doorsByHandle = make(map[uint16]*ZoneDoorBrief)
+	}
+	if m.doorsByBlock == nil {
+		m.doorsByBlock = make(map[string]*ZoneDoorBrief)
+	}
+	m.doorsByHandle[handle] = door
+	if blk := strings.ToLower(strings.TrimSpace(blockIndex)); blk != "" {
+		m.doorsByBlock[blk] = door
+	}
+	doors := m.doors
+	m.mu.Unlock()
+
+	if doors != nil && blockIndex != "" {
+		_ = doors.DoorAction(blockIndex, int(initialState))
+	}
+
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BUILDDOOR_CMD)
+	door.WriteBuildDoor(pw)
+	m.Broadcast(pw, 0)
+	return door
+}
+
+// SetDoorAction aplica DA_CLOSE(0), DA_OPEN(1) o DA_BREAK(2) sobre una puerta ShineDoor (so_door_DoorAction @ 0x00550770),
+// actualiza .sbi (MoveBlock + AttackBlock) y difunde PROTO_NC_SCENARIO_DOORSTATE_CMD (0x6C09, 3B) a todo el mapa.
+func (m *ZoneMap) SetDoorAction(handle uint16, blockIndex string, action DoorAction) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	var door *ZoneDoorBrief
+	if handle != 0 && m.doorsByHandle != nil {
+		door = m.doorsByHandle[handle]
+	}
+	if door == nil && blockIndex != "" && m.doorsByBlock != nil {
+		door = m.doorsByBlock[strings.ToLower(strings.TrimSpace(blockIndex))]
+	}
+	if door != nil {
+		door.DoorState = byte(action)
+		if blockIndex == "" {
+			blockIndex = door.BlockIndex
+		}
+		if handle == 0 {
+			handle = door.Handle
+		}
+	}
+	doors := m.doors
+	m.mu.Unlock()
+
+	sbiOK := false
+	if doors != nil && blockIndex != "" {
+		sbiOK = doors.DoorAction(blockIndex, int(action))
+	}
+
+	if handle != 0 {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_SCENARIO_DOORSTATE_CMD)
+		pw.WriteUint16(handle)
+		pw.WriteByte(byte(action))
+		m.Broadcast(pw, 0)
+	}
+
+	return door != nil || sbiOK
+}
+
+// SendDoors envía todas las puertas ShineDoor activas al jugador entrante usando PROTO_NC_BRIEFINFO_DOOR_CMD (0x1C10, 1B + N*48B).
+func (m *ZoneMap) SendDoors(p *ZonePlayer) {
+	if m == nil || p == nil || p.Client == nil {
+		return
+	}
+	m.mu.RLock()
+	if len(m.doorsByHandle) == 0 {
+		m.mu.RUnlock()
+		return
+	}
+	list := make([]*ZoneDoorBrief, 0, len(m.doorsByHandle))
+	for _, d := range m.doorsByHandle {
+		if d != nil {
+			list = append(list, d)
+		}
+	}
+	m.mu.RUnlock()
+
+	for i := 0; i < len(list); i += BriefInfoMaxBatch {
+		end := i + BriefInfoMaxBatch
+		if end > len(list) {
+			end = len(list)
+		}
+		chunk := list[i:end]
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DOOR_CMD)
+		pw.WriteByte(byte(len(chunk)))
+		for _, d := range chunk {
+			d.WriteBuildDoor(pw)
+		}
+		_ = p.Client.SendPacket(pw)
+	}
+}
+
+// GetDoor recupera una entidad ShineDoor activa por su handle.
+func (m *ZoneMap) GetDoor(handle uint16) *ZoneDoorBrief {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.doorsByHandle[handle]
+}
+
+// SpawnGuildTournamentDoors construye las 6 puertas oficiales (DoorA0..B2) declaradas en GuildTournament.json.
+func (m *ZoneMap) SpawnGuildTournamentDoors() int {
+	if m == nil || m.dataStore == nil || m.dataStore.FieldStore == nil {
+		return 0
+	}
+	gt, ok := m.dataStore.FieldStore.GetGuildTournament(m.EffectiveBaseMapID())
+	if !ok || gt == nil {
+		return 0
+	}
+	count := 0
+	spawnList := func(doors []field.TournamentDoor) {
+		for _, td := range doors {
+			if strings.TrimSpace(td.Block) == "" {
+				continue
+			}
+			m.BuildDoor(0, int32(td.X), int32(td.Y), int16(td.Dir), td.Block, 1000, DA_CLOSE)
+			count++
+		}
+	}
+	spawnList(gt.DoorsA)
+	spawnList(gt.DoorsB)
+	return count
+}
+
+func (m *ZoneMap) getAID() *blockinfo.AreaInfoData {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	aid := m.aid
+	ds := m.dataStore
+	m.mu.RUnlock()
+	if aid != nil {
+		return aid
+	}
+	if ds != nil && ds.BlockInfo != nil {
+		base := m.EffectiveBaseMapID()
+		if ds.MapInfoCatalog != nil {
+			if folder := ds.MapInfoCatalog.ResolveFolderName(base); folder != "" {
+				if found := ds.BlockInfo.GetAID(folder); found != nil {
+					return found
+				}
+			}
+		}
+		return ds.BlockInfo.GetAID(base)
+	}
+	return nil
+}
+
+// EvaluatePlayerAreas implementa FieldMap::fm_AreaEntry (0x00427E80) y fm_AreaLeave (0x00509950)
+// evaluando en servidor las regiones .aid para la posición actual del jugador y disparando los hooks Lua.
+func (m *ZoneMap) EvaluatePlayerAreas(p *ZonePlayer) {
+	if m == nil || p == nil || p.Char == nil {
+		return
+	}
+	aid := m.getAID()
+	if aid == nil {
+		return
+	}
+	nowList := aid.AreasAt(float64(p.Char.XPos), float64(p.Char.YPos))
+	nowSet := make(map[string]struct{}, len(nowList))
+	for _, name := range nowList {
+		nowSet[name] = struct{}{}
+	}
+	if p.ActiveAreas == nil {
+		p.ActiveAreas = make(map[string]struct{}, len(nowSet))
+	}
+
+	var entered, left []string
+	for name := range nowSet {
+		if _, wasIn := p.ActiveAreas[name]; !wasIn {
+			entered = append(entered, name)
+		}
+	}
+	for name := range p.ActiveAreas {
+		if _, stillIn := nowSet[name]; !stillIn {
+			left = append(left, name)
+		}
+	}
+	p.ActiveAreas = nowSet
+
+	for _, name := range left {
+		m.NotifyAreaLeave(name, p)
+	}
+	for _, name := range entered {
+		m.NotifyAreaEntry(name, p)
+	}
+}
+
+// ClearPlayerAreas dispara AreaLeave para todas las áreas .aid activas cuando el jugador sale del mapa.
+func (m *ZoneMap) ClearPlayerAreas(p *ZonePlayer) {
+	if m == nil || p == nil || len(p.ActiveAreas) == 0 {
+		return
+	}
+	prev := make([]string, 0, len(p.ActiveAreas))
+	for name := range p.ActiveAreas {
+		prev = append(prev, name)
+	}
+	p.ActiveAreas = nil
+	for _, name := range prev {
+		m.NotifyAreaLeave(name, p)
+	}
+}
+
+// NotifyAreaEntry despacha el evento AreaEntry de FieldMap::fm_AreaEntry (0x00427E80) al script Lua y hooks del mapa.
+func (m *ZoneMap) NotifyAreaEntry(areaName string, p *ZonePlayer) {
+	if m == nil || p == nil || areaName == "" {
+		return
+	}
+	m.mu.RLock()
+	cb := m.onAreaTransition
+	m.mu.RUnlock()
+	if cb != nil {
+		cb(areaName, p, true)
+	}
+	m.dispatchLuaAreaEvent("AreaEntry", areaName, p.MapObjectID)
+}
+
+// NotifyAreaLeave despacha el evento AreaLeave de FieldMap::fm_AreaLeave (0x00509950) al script Lua y hooks del mapa.
+func (m *ZoneMap) NotifyAreaLeave(areaName string, p *ZonePlayer) {
+	if m == nil || p == nil || areaName == "" {
+		return
+	}
+	m.mu.RLock()
+	cb := m.onAreaTransition
+	m.mu.RUnlock()
+	if cb != nil {
+		cb(areaName, p, false)
+	}
+	m.dispatchLuaAreaEvent("AreaLeave", areaName, p.MapObjectID)
 }
 
 // GameLoop retorna el bucle de simulación del mapa.
@@ -688,25 +1021,40 @@ func (mm *MapManager) applyMapInfoLocked(zMap *ZoneMap) {
 	}
 }
 
-// SetBlockStore configura el repositorio de colisiones .shbd y puertas .sbi.
+// loadGeometryLocked carga .shbd, .shab, .sbi y .aid vía MapFolderName (con fallback a baseMapID).
+func (mm *MapManager) loadGeometryLocked(zMap *ZoneMap) {
+	if zMap == nil || mm.blockStore == nil {
+		return
+	}
+	baseID := zMap.EffectiveBaseMapID()
+	blockKey := mm.resolveBlockKeyLocked(baseID)
+	mbi := mm.blockStore.GetSHBD(blockKey)
+	if mbi == nil {
+		mbi = mm.blockStore.GetSHBD(baseID)
+	}
+	shab := mm.blockStore.GetSHAB(blockKey)
+	if shab == nil {
+		shab = mm.blockStore.GetSHAB(baseID)
+	}
+	doors := mm.blockStore.NewInstanceDoors(blockKey)
+	if doors == nil {
+		doors = mm.blockStore.NewInstanceDoors(baseID)
+	}
+	aid := mm.blockStore.GetAID(blockKey)
+	if aid == nil {
+		aid = mm.blockStore.GetAID(baseID)
+	}
+	zMap.SetGeometryData(mbi, shab, doors, aid)
+}
+
+// SetBlockStore configura el repositorio de colisiones .shbd, .shab, .sbi y .aid.
 func (mm *MapManager) SetBlockStore(blockStore *blockinfo.Store) {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 	mm.blockStore = blockStore
 
 	for _, zMap := range mm.maps {
-		if mm.blockStore != nil {
-			blockKey := mm.resolveBlockKeyLocked(zMap.EffectiveBaseMapID())
-			mbi := mm.blockStore.GetSHBD(blockKey)
-			if mbi == nil {
-				mbi = mm.blockStore.GetSHBD(zMap.EffectiveBaseMapID())
-			}
-			doors := mm.blockStore.NewInstanceDoors(blockKey)
-			if doors == nil {
-				doors = mm.blockStore.NewInstanceDoors(zMap.EffectiveBaseMapID())
-			}
-			zMap.SetCollisionData(mbi, doors)
-		}
+		mm.loadGeometryLocked(zMap)
 	}
 }
 
@@ -840,19 +1188,7 @@ func (mm *MapManager) GetOrCreateMap(mapID string) *ZoneMap {
 		}
 	}
 	mm.applyMapInfoLocked(zMap)
-
-	if mm.blockStore != nil {
-		blockKey := mm.resolveBlockKeyLocked(normID)
-		mbi := mm.blockStore.GetSHBD(blockKey)
-		if mbi == nil {
-			mbi = mm.blockStore.GetSHBD(normID)
-		}
-		doors := mm.blockStore.NewInstanceDoors(blockKey)
-		if doors == nil {
-			doors = mm.blockStore.NewInstanceDoors(normID)
-		}
-		zMap.SetCollisionData(mbi, doors)
-	}
+	mm.loadGeometryLocked(zMap)
 
 	mm.maps[key] = zMap
 	ds := mm.dataStore
@@ -974,8 +1310,9 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 3. Enviar NPCs, Gates, Monstruos vivos y Mascotas activas del mapa en AOI
+	// 3. Enviar NPCs, Gates, Puertas (0x1C10), Monstruos vivos y Mascotas activas del mapa en AOI
 	m.SendNPCs(p)
+	m.SendDoors(p)
 	if len(mobsInAOI) > 0 {
 		m.SendMobs(p, mobsInAOI)
 	}
@@ -1025,8 +1362,9 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		_ = p.Client.SendPacket(hpUpdate)
 	}
 
-	// 6. Hook oficial FieldScript "MapLogin" en instancias Lua (Zone.exe cFieldScriptFunc)
+	// 6. Hook oficial FieldScript "MapLogin" en instancias Lua (Zone.exe cFieldScriptFunc) + áreas .aid
 	m.NotifyPlayerMapLogin(p)
+	m.EvaluatePlayerAreas(p)
 
 	// 7. StateField.shn (StateSet == 1) y MapBuff.shn (mbdb_SetAbstate @ 0x004645C0)
 	if m.handler != nil {
@@ -1404,6 +1742,9 @@ func (m *ZoneMap) RemovePlayer(p *ZonePlayer) {
 	// Limpiar mascota activa del jugador antes de abandonar el mapa (preservar DuringPetSummon si es LINK_RESUMMON).
 	m.CleanupPlayerPetOnLeave(p, p != nil && p.PetLinkTransfer)
 
+	// Limpiar áreas .aid activas (FieldMap::fm_AreaLeave)
+	m.ClearPlayerAreas(p)
+
 	// Limpiar AbStates exclusivos de mapa (StateField.shn / MapBuff.shn)
 	if m.handler != nil && p != nil {
 		m.handler.ClearStateFieldOnMapLeave(p, m)
@@ -1475,8 +1816,9 @@ func (m *ZoneMap) validatePlayerMove(p *ZonePlayer, fromX, fromY, toX, toY int) 
 		}
 	}
 	if m.doors != nil {
-		tx, ty := blockinfo.WorldToTile(float64(toX), float64(toY))
-		if m.doors.IsDoorMoveBlocked(tx, ty) {
+		tx0, ty0 := blockinfo.WorldToTile(float64(fromX), float64(fromY))
+		tx1, ty1 := blockinfo.WorldToTile(float64(toX), float64(toY))
+		if m.doors.IsDoorMoveBlocked(tx1, ty1) || m.doors.IsDoorMovePathBlocked(tx0, ty0, tx1, ty1) {
 			return false
 		}
 	}
@@ -1574,6 +1916,7 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 		// Difusión AOI a los jugadores en la vecindad 3x3
 		m.grid.BroadcastAOI(movePw, toX, toY, p.MapObjectID)
 	}
+	m.EvaluatePlayerAreas(p)
 }
 
 // SyncPlayerPositionAOI actualiza la celda AOI del jugador durante la interpolación server-side.

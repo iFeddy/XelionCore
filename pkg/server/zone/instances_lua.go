@@ -114,21 +114,13 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 		}
 	}
 	mm.applyMapInfoLocked(zMap)
-	if mm.blockStore != nil {
-		blockKey := mm.resolveBlockKeyLocked(baseMapID)
-		mbi := mm.blockStore.GetSHBD(blockKey)
-		if mbi == nil {
-			mbi = mm.blockStore.GetSHBD(baseMapID)
-		}
-		doors := mm.blockStore.NewInstanceDoors(blockKey)
-		if doors == nil {
-			doors = mm.blockStore.NewInstanceDoors(baseMapID)
-		}
-		zMap.SetCollisionData(mbi, doors)
-	}
+	mm.loadGeometryLocked(zMap)
 
 	mm.maps[k] = zMap
 	mm.loadMapNPCs(zMap)
+	if strings.EqualFold(kind, "GT") {
+		zMap.SpawnGuildTournamentDoors()
+	}
 
 	// Inicializar Lua Engine para la instancia si existe el script
 	bridge := NewZoneWorldBridge(zMap)
@@ -649,9 +641,9 @@ func (h *Handler) handleGuildTournamentRecallEnterReq(client *network.Client, pk
 	accept, _ := pkt.Reader.ReadByte()
 	var errCode uint16
 	if accept != 0 && h.mapManager != nil {
-		gtMapID := "GT_Map01"
+		gtMapID := "GuildT04"
 		if h.fieldStore != nil {
-			for k := range map[string]struct{}{"GT_Map01": {}, "GuildTournament": {}} {
+			for _, k := range []string{"GuildT04", "GuildT02", "GuildT03"} {
 				if _, ok := h.fieldStore.GetGuildTournament(k); ok {
 					gtMapID = k
 					break
@@ -1464,51 +1456,82 @@ func (m *ZoneMap) bridgeDoorBuildByField(fieldName, mobInx string, x, y float64,
 	if target == nil {
 		return 0
 	}
-	h := target.bridgeSpawnNamedNPC(mobInx, x, y, dir)
-	if h == 0 {
-		target.mu.Lock()
-		h = uint32(target.nextObjID)
-		target.nextObjID++
-		target.mu.Unlock()
+	var mobID uint16
+	if target.handler != nil && target.handler.mapManager != nil {
+		mobID = target.handler.mapManager.resolveMobID(mobInx)
 	}
-	if target.doors != nil {
-		_ = target.doors.DoorAction(mobInx, 0)
+	doorScale := uint16(scale)
+	if doorScale == 0 {
+		doorScale = 1000
 	}
-	return h
+	door := target.BuildDoor(mobID, int32(x), int32(y), int16(dir), mobInx, doorScale, DA_CLOSE)
+	if door == nil {
+		return 0
+	}
+	return uint32(door.Handle)
 }
 
 func (m *ZoneMap) bridgeDoorActionByField(fieldOrHandle interface{}, blockName, action string) bool {
 	target := m
-	if s, ok := fieldOrHandle.(string); ok && s != "" {
-		target = m.resolveTargetMap(s)
+	var doorHandle uint16
+	switch v := fieldOrHandle.(type) {
+	case string:
+		if v != "" {
+			target = m.resolveTargetMap(v)
+		}
+	case uint32:
+		doorHandle = uint16(v)
+	case int:
+		doorHandle = uint16(v)
+	case int64:
+		doorHandle = uint16(v)
+	case float64:
+		doorHandle = uint16(v)
 	}
 	if target == nil {
 		return false
 	}
-	act := 0
-	if strings.EqualFold(action, "open") || action == "1" {
-		act = 1
+	act := DA_CLOSE
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "open", "1":
+		act = DA_OPEN
+	case "break", "2":
+		act = DA_BREAK
 	}
-	// Si no hay SHBD doors cargado para el bloque en tests headless, aceptar transición de estado lógica
-	if target.doors == nil {
+	if target.SetDoorAction(doorHandle, blockName, act) {
 		return true
 	}
-	if target.doors.DoorAction(blockName, act) {
-		return true
+	// Si no hay .sbi cargado para el bloque en tests headless, aceptar transición de estado lógica
+	return target.doors == nil || blockName != ""
+}
+
+func (m *ZoneMap) dispatchLuaAreaEvent(funcName, areaName string, playerHandle uint16) {
+	if m == nil || funcName == "" || areaName == "" {
+		return
 	}
-	return blockName != ""
+	m.mu.RLock()
+	eng := m.luaEngine
+	cbName := ""
+	if m.FieldScriptFuncs != nil {
+		cbName = m.FieldScriptFuncs[funcName]
+	}
+	m.mu.RUnlock()
+	if eng == nil {
+		return
+	}
+	targetFn := funcName
+	if cbName != "" {
+		targetFn = cbName
+	}
+	_, _ = eng.CallFunction(targetFn, glua.LString(areaName), glua.LNumber(playerHandle))
 }
 
 func (m *ZoneMap) bridgeIsInAreaByMap(handle uint32, mapName, areaName string) bool {
 	target := m.resolveTargetMap(mapName)
-	if target == nil || target.dataStore == nil || target.dataStore.BlockInfo == nil {
+	if target == nil {
 		return false
 	}
-	aid := target.dataStore.BlockInfo.GetAID(target.MapID)
-	if aid == nil && strings.Contains(target.MapID, "_") {
-		base := strings.SplitN(target.MapID, "_", 2)[0]
-		aid = target.dataStore.BlockInfo.GetAID(base)
-	}
+	aid := target.getAID()
 	if aid == nil {
 		return false
 	}

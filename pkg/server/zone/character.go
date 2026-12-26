@@ -404,6 +404,8 @@ type ZonePlayer struct {
 	// Identificadores sociales usados por auras GldAca / WedCpl (AbnormalStateElement*)
 	GuildAcademyID      int64
 	CouplePartnerCharID int64
+	// Áreas .aid activas en el mapa actual (FieldMap::fm_AreaEntry / fm_AreaLeave)
+	ActiveAreas map[string]struct{}
 	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
 	PassiveStats    PassiveParamContainer
 	BaseLP          int

@@ -21,6 +21,7 @@ type Store struct {
 
 	// Índices O(1) insensibles a mayúsculas/minúsculas y registro lazy de .bdt
 	shbdLower   map[string]*MapBlockInformation
+	shabLower   map[string]*ArenaAttribute
 	sbiLower    map[string]*MapDoorArray
 	aidLower    map[string]*AreaInfoData
 	bdtPaths    map[string]string // base -> fullPath
@@ -39,6 +40,7 @@ func NewStore() *Store {
 		SHMD:        make(map[string]string),
 		SHAD:        make(map[string]*ArenaAttribute),
 		shbdLower:   make(map[string]*MapBlockInformation),
+		shabLower:   make(map[string]*ArenaAttribute),
 		sbiLower:    make(map[string]*MapDoorArray),
 		aidLower:    make(map[string]*AreaInfoData),
 		bdtPaths:    make(map[string]string),
@@ -124,6 +126,7 @@ func LoadAll(blockInfoDir string) (*Store, error) {
 				return nil, fmt.Errorf("error cargando %s: %w", name, err)
 			}
 			store.SHAB[base] = aa
+			store.shabLower[lowerBase] = aa
 
 		case ".shmd":
 			txt, err := LoadSHMDFile(fullPath)
@@ -141,19 +144,15 @@ func LoadAll(blockInfoDir string) (*Store, error) {
 		}
 	}
 
-	// Paridad con Zone.exe mbi_Load (0x0049E3B0): los atributos .shab se combinan byte a byte (OR) en la matriz .shbd del mapa.
+	// Paridad Zone.exe mbi_Load (0x0049E3B0) + mbi_IsAttackBlock (0x0049DF00):
+	// .shab se mantiene separado en mbi.AttackBlock (+0x18) y NUNCA contamina mbi.Data (.shbd, +0x14).
 	for base, aa := range store.SHAB {
 		mbi := store.SHBD[base]
 		if mbi == nil {
 			mbi = store.shbdLower[strings.ToLower(base)]
 		}
-		if mbi == nil {
-			continue
-		}
-		if len(aa.Data) == len(mbi.Data) {
-			for i := range mbi.Data {
-				mbi.Data[i] |= aa.Data[i]
-			}
+		if mbi != nil {
+			mbi.AttackBlock = aa
 		}
 	}
 
@@ -247,6 +246,36 @@ func (s *Store) GetSHBD(mapName string) *MapBlockInformation {
 		}
 	}
 	for k, v := range s.SHBD {
+		if strings.EqualFold(k, mapName) {
+			return v
+		}
+	}
+	return nil
+}
+
+// GetSHAB busca la matriz de bloqueo de ataque (.shab) de un mapa en O(1) (insensible a mayúsculas/minúsculas).
+func (s *Store) GetSHAB(mapName string) *ArenaAttribute {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if aa, ok := s.SHAB[mapName]; ok {
+		return aa
+	}
+	lower := strings.ToLower(mapName)
+	if s.shabLower != nil {
+		if aa, ok := s.shabLower[lower]; ok {
+			return aa
+		}
+		if alias, ok := s.folderAlias[lower]; ok {
+			if aa, ok := s.shabLower[alias]; ok {
+				return aa
+			}
+		}
+		if len(s.shabLower) == len(s.SHAB) {
+			return nil
+		}
+	}
+	for k, v := range s.SHAB {
 		if strings.EqualFold(k, mapName) {
 			return v
 		}

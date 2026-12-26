@@ -76,9 +76,17 @@ func TestBlockInfo_LoadAll301Files(t *testing.T) {
 		t.Error("Expected out of bounds tile (3000, 3000) to be blocked")
 	}
 
-	// Test Bresenham attack blocked between blocked tiles
-	if !rou.IsAttackBlocked(0, 0, 10, 10) {
-		t.Error("Expected ray across border (0,0)->(10,10) in Rou to be blocked")
+	// Paridad Zone.exe mbi_IsAttackBlock (0x0049DF00): Rou no tiene .shab -> IsAttackBlocked retorna false
+	if rou.IsAttackBlocked(0, 0, 10, 10) {
+		t.Error("Expected Rou (no .shab) to return false from IsAttackBlocked (mbi_IsAttackBlock parity)")
+	}
+	// Mapas con .shab (ej. UrgDragon) deben cargar GetSHAB O(1) case-insensitive y enlazar AttackBlock
+	urgSHAB := store.GetSHAB("urgdragon")
+	if urgSHAB == nil {
+		t.Fatal("UrgDragon.shab missing from GetSHAB")
+	}
+	if urg := store.GetSHBD("UrgDragon"); urg == nil || urg.AttackBlock == nil {
+		t.Fatal("UrgDragon MapBlockInformation should have AttackBlock linked from .shab")
 	}
 
 	// Test SBI: AdlF.sbi
@@ -111,9 +119,18 @@ func TestBlockInfo_LoadAll301Files(t *testing.T) {
 		t.Error("DoorBlock01 should be open after DoorAction")
 	}
 
+	// Break DoorBlock01 (DA_BREAK = 2 clears move & attack collision like DA_OPEN)
+	instDoors.CloseAllDoors()
+	if !instDoors.DoorAction("DoorBlock01", blockinfo.DoorActionBreak) {
+		t.Error("DoorAction break failed")
+	}
+	if !d1.IsOpen || d1.State != blockinfo.DoorActionBreak {
+		t.Errorf("DoorBlock01 should be broken/open (IsOpen=true, State=2), got IsOpen=%v State=%d", d1.IsOpen, d1.State)
+	}
+
 	// CloseAllDoors
 	instDoors.CloseAllDoors()
-	if d1.IsOpen {
+	if d1.IsOpen || d1.State != blockinfo.DoorActionClose {
 		t.Error("DoorBlock01 should be closed after CloseAllDoors")
 	}
 

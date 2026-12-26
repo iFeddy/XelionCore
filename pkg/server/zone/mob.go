@@ -703,17 +703,8 @@ func (mm *MapManager) SetDataStore(ds *DataStore) {
 	maps := make([]*ZoneMap, 0, len(mm.maps))
 	for _, zMap := range mm.maps {
 		mm.applyMapInfoLocked(zMap)
-		if mm.blockStore != nil && zMap.blockInfo == nil {
-			blockKey := mm.resolveBlockKeyLocked(zMap.EffectiveBaseMapID())
-			mbi := mm.blockStore.GetSHBD(blockKey)
-			if mbi == nil {
-				mbi = mm.blockStore.GetSHBD(zMap.EffectiveBaseMapID())
-			}
-			doors := mm.blockStore.NewInstanceDoors(blockKey)
-			if doors == nil {
-				doors = mm.blockStore.NewInstanceDoors(zMap.EffectiveBaseMapID())
-			}
-			zMap.SetCollisionData(mbi, doors)
+		if mm.blockStore != nil && (zMap.blockInfo == nil || zMap.aid == nil) {
+			mm.loadGeometryLocked(zMap)
 		}
 		maps = append(maps, zMap)
 	}
