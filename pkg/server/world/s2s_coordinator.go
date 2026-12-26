@@ -148,6 +148,98 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 				h.kqMgr.HandleZ2WEndCmd(uint32(handle))
 			}
 		}
+
+	case "wms_NC_MAP_REGIST_CMD", "PROTO_NC_MAP_REGIST_CMD":
+		if h.zoneMapRegistry != nil {
+			var maps []string
+			if raw, ok := ev.Payload["maps"].([]string); ok {
+				maps = raw
+			} else if rawAny, ok := ev.Payload["maps"].([]interface{}); ok {
+				for _, item := range rawAny {
+					if s, okS := item.(string); okS {
+						maps = append(maps, s)
+					}
+				}
+			}
+			h.zoneMapRegistry.RegisterZoneMaps(zoneNo, maps)
+		}
+
+	case "wms_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD", "PROTO_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD":
+		if h.zoneMapRegistry != nil {
+			var entries []RegisteredIndunMap
+			if raw, ok := ev.Payload["induns"].([]map[string]interface{}); ok {
+				for _, m := range raw {
+					mapID := s2sString(m, "map_id")
+					modeLv, _ := s2sInt(m, "mode_id_lv")
+					idNo, _ := s2sInt(m, "id_no")
+					zNo, _ := s2sInt(m, "zone_no")
+					if zNo == 0 {
+						zNo = int(zoneNo)
+					}
+					if mapID != "" {
+						entries = append(entries, RegisteredIndunMap{MapID: mapID, ModeIDLv: byte(modeLv), IDNo: idNo, ZoneNo: uint16(zNo)})
+					}
+				}
+			} else if rawAny, ok := ev.Payload["induns"].([]interface{}); ok {
+				for _, item := range rawAny {
+					if m, okM := item.(map[string]interface{}); okM {
+						mapID := s2sString(m, "map_id")
+						modeLv, _ := s2sInt(m, "mode_id_lv")
+						idNo, _ := s2sInt(m, "id_no")
+						zNo, _ := s2sInt(m, "zone_no")
+						if zNo == 0 {
+							zNo = int(zoneNo)
+						}
+						if mapID != "" {
+							entries = append(entries, RegisteredIndunMap{MapID: mapID, ModeIDLv: byte(modeLv), IDNo: idNo, ZoneNo: uint16(zNo)})
+						}
+					}
+				}
+			}
+			h.zoneMapRegistry.RegisterInstanceDungeons(zoneNo, entries)
+		}
+
+	case "wms_NC_INSTANCE_DUNGEON_RANK_SAVE_WORLD_CMD", "PROTO_NC_INSTANCE_DUNGEON_RANK_SAVE_WORLD_CMD":
+		if h.indunRankStore != nil {
+			mapID := s2sString(ev.Payload, "map_id")
+			modeLv, _ := s2sInt(ev.Payload, "mode_id_lv")
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			charName := s2sString(ev.Payload, "char_name")
+			charClass, _ := s2sInt(ev.Payload, "char_class")
+			clearSec, _ := s2sInt(ev.Payload, "clear_time_sec")
+			dealt, _ := s2sInt(ev.Payload, "damage_dealt")
+			taken, _ := s2sInt(ev.Payload, "damage_taken")
+			healed, _ := s2sInt(ev.Payload, "healing_done")
+			h.indunRankStore.SaveRecord(IndunRankRecord{
+				MapID:        mapID,
+				ModeIDLv:     byte(modeLv),
+				CharID:       charID,
+				CharName:     charName,
+				CharClass:    byte(charClass),
+				DamageDealt:  uint64(dealt),
+				DamageTaken:  uint64(taken),
+				HealingDone:  uint64(healed),
+				ClearTimeSec: uint32(clearSec),
+			})
+		}
+
+	case "wms_NC_INSTANCE_DUNGEON_LEVEL_SELECT_CHECK_REQ", "wms_NC_INSTANCE_DUNGEON_LEVEL_SELECT_JOIN_REQ":
+		// Enrutamiento multi-nodo hacia el ZoneService propietario de target_map
+		targetMap := s2sString(ev.Payload, "map_id")
+		if targetMap != "" && h.zoneMapRegistry != nil && h.s2sSink != nil {
+			if targetZone, ok := h.zoneMapRegistry.ResolveZoneForMap(targetMap); ok {
+				echoSym := "wms_NC_INSTANCE_DUNGEON_LEVEL_SELECT_CHECK_ECHO_REQ"
+				if ev.Symbol == "wms_NC_INSTANCE_DUNGEON_LEVEL_SELECT_JOIN_REQ" {
+					echoSym = "wms_NC_INSTANCE_DUNGEON_LEVEL_SELECT_JOIN_ECHO_REQ"
+				}
+				h.s2sSink.SendToZone(targetZone, s2s.Event{
+					Symbol:  echoSym,
+					WorldID: h.worldID,
+					ZoneNo:  targetZone,
+					Payload: ev.Payload,
+				})
+			}
+		}
 	}
 }
 

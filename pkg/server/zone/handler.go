@@ -5032,6 +5032,11 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 	compCmd := protocol.NewPacketWriter(protocol.PROTO_NC_ITEM_USECOMPLETE_CMD)
 	_ = client.SendPacket(compCmd)
 
+	// Hook oficial FieldMap::LuaField+0x20 PlyItemUse
+	if player.CurrentMap != nil {
+		player.CurrentMap.NotifyPlayerItemUse(player, usedItemID)
+	}
+
 	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0) o UseSilverWings/MemoryFeather
 	if CanMapLinkOut(player.CurrentMap) {
 		if specRes.warpMap != "" {

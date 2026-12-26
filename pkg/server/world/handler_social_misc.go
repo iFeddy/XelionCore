@@ -693,22 +693,60 @@ func writeIndunRankEmptyTab(client *network.Client, op uint16) {
 	_ = client.SendPacket(resp)
 }
 
+func readIndunRankTabQuery(pkt *protocol.Packet) (mapID string, modeLv byte) {
+	if pkt == nil || pkt.Reader == nil {
+		return "", 0
+	}
+	if pkt.Reader.Remaining() >= 12 {
+		raw, _ := pkt.Reader.ReadString(12)
+		mapID = strings.TrimRight(strings.TrimSpace(raw), "\x00")
+	}
+	if pkt.Reader.Remaining() >= 1 {
+		modeLv, _ = pkt.Reader.ReadByte()
+	}
+	return mapID, modeLv
+}
+
 func (h *Handler) handleBattleRankClearTime(client *network.Client, pkt *protocol.Packet) {
-	writeIndunRankEmptyTab(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGEDEALT_ACK)
+	mapID, modeLv := readIndunRankTabQuery(pkt)
+	records := h.indunRankStore.QueryTab(mapID, modeLv, 0, 20)
+	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGEDEALT_ACK, records, 0, myRank)
 }
 
 func (h *Handler) handleBattleRankScore(client *network.Client, pkt *protocol.Packet) {
-	writeIndunRankEmptyTab(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGETAKEN_ACK)
+	mapID, modeLv := readIndunRankTabQuery(pkt)
+	records := h.indunRankStore.QueryTab(mapID, modeLv, 1, 20)
+	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_DAMAGETAKEN_ACK, records, 1, myRank)
 }
 
 func (h *Handler) handleBattleRankPoint(client *network.Client, pkt *protocol.Packet) {
-	writeIndunRankEmptyTab(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_HEALINGDONE_ACK)
+	mapID, modeLv := readIndunRankTabQuery(pkt)
+	records := h.indunRankStore.QueryTab(mapID, modeLv, 2, 20)
+	_, myRank, _ := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
+	writeIndunRankTabResponse(client, protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_HEALINGDONE_ACK, records, 2, myRank)
 }
 
 func (h *Handler) handleBattleRankMyScore(client *network.Client, pkt *protocol.Packet) {
 	// Struct oficial PDB: PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK (62 bytes)
+	mapID, modeLv := readIndunRankTabQuery(pkt)
+	rec, myRank, found := h.indunRankStore.FindMyRecord(mapID, modeLv, client.CharName)
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_TAB_MYRANK_ACK)
-	resp.Fill(62, 0)
+	if !found {
+		resp.Fill(62, 0)
+	} else {
+		resp.WriteUint16(0)                // nErr (2B)
+		resp.WriteUint32(myRank)           // nRank (4B)
+		resp.WriteString(rec.CharName, 20) // sCharName (20B)
+		resp.WriteByte(rec.CharClass)      // nClass (1B)
+		resp.WriteByte(0)                  // pad (1B)
+		resp.WriteUint64(rec.DamageDealt)  // 8B
+		resp.WriteUint64(rec.DamageTaken)  // 8B
+		resp.WriteUint64(rec.HealingDone)  // 8B
+		resp.WriteUint32(rec.ClearTimeSec) // 4B
+		resp.Fill(6, 0)                    // pad to 62B exact
+	}
 	_ = client.SendPacket(resp)
 }
 

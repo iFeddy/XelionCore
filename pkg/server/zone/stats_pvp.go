@@ -390,6 +390,9 @@ func sendCharDeadMenu(p *ZonePlayer) {
 		return
 	}
 	protectedByDeadlyBlessing := HasDeadlyBlessing(p)
+	if p.CurrentMap != nil {
+		p.CurrentMap.NotifyObjectDied(0, p.MapObjectID)
+	}
 	if p.CurrentMap != nil && p.CurrentMap.handler != nil {
 		TriggerPlayerKilledAbStateActors(p.CurrentMap.handler, p.CurrentMap, p)
 		p.CurrentMap.handler.onPlayerKQKnockDown(p)

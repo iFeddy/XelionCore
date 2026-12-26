@@ -1339,6 +1339,9 @@ func (mm *MapManager) GetOrCreateMap(mapID string) *ZoneMap {
 	if ds != nil {
 		zMap.SetDataStore(ds)
 	}
+	if zMap.FieldEntry != nil && zMap.FieldEntry.ScriptName != "" && zMap.FieldEntry.ScriptName != "-" {
+		zMap.LoadFieldScript(zMap.FieldEntry.ScriptName)
+	}
 	return zMap
 }
 
@@ -1879,7 +1882,8 @@ func (m *ZoneMap) RemovePlayer(p *ZonePlayer) {
 	// Limpiar mascota activa del jugador antes de abandonar el mapa (preservar DuringPetSummon si es LINK_RESUMMON).
 	m.CleanupPlayerPetOnLeave(p, p != nil && p.PetLinkTransfer)
 
-	// Limpiar áreas .aid activas (FieldMap::fm_AreaLeave)
+	// Hook oficial FieldScript "MapLogout" (FieldMap::LuaField+0x58 PlyMapLogout) y áreas .aid
+	m.NotifyPlayerMapLogout(p)
 	m.ClearPlayerAreas(p)
 
 	// Limpiar AbStates exclusivos de mapa (StateField.shn / MapBuff.shn)

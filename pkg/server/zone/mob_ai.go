@@ -666,6 +666,9 @@ func (b *ZoneWorldBridge) SaveTutorialInfo(playerHandle uint32, saveType, step i
 func (b *ZoneWorldBridge) ProgressTutorial(playerHandle uint32, step int) {
 	if b.zMap != nil {
 		b.zMap.bridgeProgressTutorial(playerHandle, step)
+		if p := b.zMap.GetPlayer(uint16(playerHandle)); p != nil {
+			b.zMap.NotifyTutorialStep(p, step)
+		}
 	}
 }
 func (b *ZoneWorldBridge) ShowKQTimerWithLife(mapName string, seconds int) {
@@ -1182,13 +1185,11 @@ func (b *ZoneWorldBridge) TimerObj(playerHandle uint32, seconds int) bool {
 }
 func (b *ZoneWorldBridge) RegisterFieldScriptFunc(mapName, eventName, funcName string) bool {
 	if b.zMap != nil {
-		b.zMap.mu.Lock()
-		if b.zMap.FieldScriptFuncs == nil {
-			b.zMap.FieldScriptFuncs = make(map[string]string)
+		target := b.zMap.resolveTargetMap(mapName)
+		if target == nil {
+			target = b.zMap
 		}
-		b.zMap.FieldScriptFuncs[eventName] = funcName
-		b.zMap.mu.Unlock()
-		return true
+		return target.RegisterFieldScriptCallback(eventName, funcName)
 	}
 	return false
 }
@@ -2968,8 +2969,12 @@ func (m *ZoneMap) ApplyDamageToMonster(mob *ZoneMonster, attacker *ZonePlayer, d
 	mob.mu.Unlock()
 
 	mob.RecordDamage(atkHandle, charID, dmg)
+	if m.IsInstance && attacker != nil && dmg > 0 {
+		attacker.IndunDamageDealt += uint64(dmg)
+	}
 
 	if isDead {
+		m.NotifyObjectDied(atkHandle, mob.Handle)
 		m.NotifyMonsterDeath(mob, attacker)
 	} else {
 		m.stopMonsterMovement(mob)

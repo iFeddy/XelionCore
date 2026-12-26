@@ -42,6 +42,8 @@ type Handler struct {
 	attendMgr          *attendanceManager
 	petResummonMu      sync.Mutex
 	pendingPetResummon map[uint32]*PetLinkResummonState
+	zoneMapRegistry    *ZoneMapRegistry
+	indunRankStore     *IndunRankStore
 }
 
 // PrisonSentence modela una condena activa en CPrisonServer (WorldManager.exe 0x00458360).
@@ -87,8 +89,10 @@ func NewHandler(
 		holyPromiseMgr: hpm,
 		zoneIP:         zoneIP,
 		zonePort:       zonePort,
-		activeClients:  make(map[int]*network.Client),
-		activePrisons:  make(map[string]*PrisonSentence),
+		activeClients:   make(map[int]*network.Client),
+		activePrisons:   make(map[string]*PrisonSentence),
+		zoneMapRegistry: NewZoneMapRegistry(),
+		indunRankStore:  NewIndunRankStore(),
 	}
 }
 

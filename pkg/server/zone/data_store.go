@@ -74,6 +74,7 @@ type DataStore struct {
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog
 	MapInfoCatalog     *MapInfoCatalog
+	NpcSchedule        *NpcScheduleManager
 	SingleData         map[string]uint16 // SingleData.shn (CSingleDataMap: DMG_MinusArea, SenMaxLP, etc.)
 }
 
@@ -429,6 +430,7 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	// 21. Universo de Geometría y Colisiones (BlockInfo/, .bdt lazy) y MapInfoCatalog O(1)
 	ds.MapInfoCatalog = BuildMapInfoCatalog(ds.GetSHN("MapInfo"))
 	log.Printf("[Zone][Data] Indexed %d MapInfo.shn entries in O(1) MapInfoCatalog.", ds.MapInfoCatalog.Count())
+	ds.NpcSchedule = BuildNpcScheduleManager(ds.GetSHN("NpcSchedule"))
 
 	blockInfoPath := filepath.Join(dataDir, "BlockInfo")
 	ds.BlockInfo, err = blockinfo.LoadAll(blockInfoPath)

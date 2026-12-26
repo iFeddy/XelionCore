@@ -325,6 +325,9 @@ func (m *ZoneMap) bridgeIndunRankResult(args []int) {
 		if p.Client != nil {
 			_ = p.Client.SendPacket(pw)
 		}
+		if m.handler != nil && p != nil {
+			m.handler.PublishIndunRankToWorld(m.EffectiveBaseMapID(), int(m.EffectiveModeIDLv()), elapsed, p)
+		}
 	}
 }
 
@@ -1177,23 +1180,6 @@ func (m *ZoneMap) resolveTargetMap(mapName string) *ZoneMap {
 	return m
 }
 
-// NotifyPlayerMapLogin dispara el callback Lua registrado por cFieldScriptFunc(Field, "MapLogin", cb).
-func (m *ZoneMap) NotifyPlayerMapLogin(p *ZonePlayer) {
-	if m == nil || p == nil || !m.IsInstance {
-		return
-	}
-	m.mu.RLock()
-	eng := m.luaEngine
-	cb := ""
-	if m.FieldScriptFuncs != nil {
-		cb = m.FieldScriptFuncs["MapLogin"]
-	}
-	m.mu.RUnlock()
-	if eng != nil && cb != "" {
-		_, _ = eng.CallFunction(cb, glua.LString(m.MapID), glua.LNumber(p.MapObjectID))
-	}
-}
-
 // LuaEngine retorna el runtime Lua asociado al mapa si está inicializado.
 func (m *ZoneMap) LuaEngine() *lua.Engine {
 	if m == nil {
@@ -1206,7 +1192,7 @@ func (m *ZoneMap) LuaEngine() *lua.Engine {
 
 // TickInstanceLua ejecuta Main(Field), timers AI (cTimerStart / OnTimer) y expulsión por tiempo límite.
 func (m *ZoneMap) TickInstanceLua(now time.Time) {
-	if m == nil || !m.IsInstance {
+	if m == nil || (!m.IsInstance && m.luaEngine == nil) {
 		return
 	}
 	m.mu.RLock()
