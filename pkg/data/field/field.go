@@ -25,8 +25,9 @@ type CombatFlags struct {
 
 // TeleportFlags defines routing permissions on a map.
 type TeleportFlags struct {
-	LinkIn  bool `json:"linkIn"`
-	LinkOut bool `json:"linkOut"`
+	LinkIn    bool `json:"linkIn"`
+	LinkOut   bool `json:"linkOut"`
+	SystemMap bool `json:"systemMap"`
 }
 
 // Coord represents a 2D position.
@@ -70,19 +71,59 @@ type ExpLossConfig struct {
 	ByPlayer  int `json:"byPlayer"`
 }
 
+// Official FIELD_MAP_TYPE constants from re/pdo/Zone.pdb (FieldOption::FieldAttr+0x36).
+const (
+	FieldMapTypeNormal          uint8 = 0
+	FieldMapTypeKingdomQuest    uint8 = 1
+	FieldMapTypeMiniHouse       uint8 = 2
+	FieldMapTypeInstanceDungeon uint8 = 3
+	FieldMapTypeTutorial        uint8 = 4
+)
+
 // FieldEntry defines the complete configuration for a world map or sub-layer.
 type FieldEntry struct {
-	Serial      int             `json:"serial"`
-	MapID       string          `json:"mapId"`
-	Name        string          `json:"name"`
-	IsKQ        bool            `json:"isKq"`
-	ImmortalSec int             `json:"immortalSec"`
-	Combat      CombatFlags     `json:"combat"`
-	Teleport    TeleportFlags   `json:"teleport"`
-	Respawn     RespawnConfig   `json:"respawn"`
-	Permissions PermissionFlags `json:"permissions"`
-	ExpLoss     ExpLossConfig   `json:"expLoss"`
-	Fiesta      int             `json:"fiesta"`
+	Serial       int             `json:"serial"`
+	MapID        string          `json:"mapId"`
+	SubFrom      string          `json:"subFrom"`
+	SubTo        string          `json:"subTo"`
+	Name         string          `json:"name"`
+	IsKQ         bool            `json:"isKq"`
+	FieldMapType uint8           `json:"fieldMapType"`
+	ImmortalSec  int             `json:"immortalSec"`
+	ScriptName   string          `json:"scriptName"`
+	Combat       CombatFlags     `json:"combat"`
+	Teleport     TeleportFlags   `json:"teleport"`
+	Respawn      RespawnConfig   `json:"respawn"`
+	Permissions  PermissionFlags `json:"permissions"`
+	ExpLoss      ExpLossConfig   `json:"expLoss"`
+	UsrSubLayer  uint8           `json:"usrSubLayer"`
+	CheckSum     uint8           `json:"checkSum"`
+	Fiesta       int             `json:"fiesta"`
+}
+
+// IsKingdomQuest reports whether this field is a Kingdom Quest map (FMT_KINGDOMQUEST = 1).
+func (f *FieldEntry) IsKingdomQuest() bool {
+	return f != nil && f.FieldMapType == FieldMapTypeKingdomQuest
+}
+
+// IsMiniHouse reports whether this field is a MiniHouse map (FMT_MINIHOUSE = 2).
+func (f *FieldEntry) IsMiniHouse() bool {
+	return f != nil && f.FieldMapType == FieldMapTypeMiniHouse
+}
+
+// IsInstanceDungeon reports whether this field is an Instance Dungeon map (FMT_INSTANCEDUNGEON = 3).
+func (f *FieldEntry) IsInstanceDungeon() bool {
+	return f != nil && f.FieldMapType == FieldMapTypeInstanceDungeon
+}
+
+// IsTutorial reports whether this field is a Tutorial map (FMT_TUTORIAL = 4).
+func (f *FieldEntry) IsTutorial() bool {
+	return f != nil && f.FieldMapType == FieldMapTypeTutorial
+}
+
+// IsSystemMap reports whether this field is marked as a system map (FieldAttr+0x6D).
+func (f *FieldEntry) IsSystemMap() bool {
+	return f != nil && f.Teleport.SystemMap
 }
 
 // InstanceDungeonEntry defines instance dungeon properties, zone process assignment, and requirements.

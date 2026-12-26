@@ -1,5 +1,6 @@
 [
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -16,6 +17,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -44,13 +46,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 0,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 1,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -67,6 +75,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -95,13 +104,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 1,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 2,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -118,6 +133,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -146,13 +162,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 2,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 3,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -169,6 +191,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -197,13 +220,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 3,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 5,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -220,6 +249,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -248,13 +278,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 5,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 6,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -271,6 +307,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -299,13 +336,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 6,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 7,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -322,6 +365,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -350,13 +394,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 7,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 8,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -373,6 +423,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -401,13 +452,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 8,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 9,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -424,6 +481,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -452,13 +510,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 9,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 10,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -475,6 +539,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -503,13 +568,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 10,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 11,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -526,6 +597,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -554,13 +626,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 11,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 12,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -577,6 +655,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -605,13 +684,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 12,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 13,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -628,6 +713,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -656,13 +742,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 13,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 14,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -679,6 +771,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -707,13 +800,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 14,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 15,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -730,6 +829,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -758,13 +858,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 15,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 16,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -781,6 +887,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -809,13 +916,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 16,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 17,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -832,6 +945,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -860,13 +974,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 17,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 18,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -883,6 +1003,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -911,13 +1032,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 18,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 19,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -934,6 +1061,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -962,13 +1090,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 19,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 20,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -985,6 +1119,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1013,13 +1148,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 20,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 21,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1036,6 +1177,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1064,13 +1206,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 21,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 22,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1087,6 +1235,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1115,13 +1264,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 22,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 23,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1138,6 +1293,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": false,
@@ -1166,13 +1322,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 23,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 24,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1189,6 +1351,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1217,13 +1380,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 24,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 25,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1240,6 +1409,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1268,13 +1438,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 25,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 26,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1291,6 +1467,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1319,13 +1496,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 26,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 27,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1342,6 +1525,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1370,13 +1554,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 27,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 28,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1393,6 +1583,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1421,13 +1612,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 28,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 29,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1444,6 +1641,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1472,13 +1670,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 29,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 30,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1495,6 +1699,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1523,13 +1728,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 30,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 31,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1546,6 +1757,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1574,13 +1786,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 31,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 32,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1597,6 +1815,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -1625,13 +1844,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 32,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 33,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1648,6 +1873,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1676,13 +1902,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 33,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 34,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1699,6 +1931,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1727,13 +1960,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 34,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 35,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1750,6 +1989,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1778,13 +2018,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 35,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 36,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1801,6 +2047,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1829,13 +2076,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 36,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 37,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1852,6 +2105,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1880,13 +2134,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 37,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 38,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1903,6 +2163,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -1931,13 +2192,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 38,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 39,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -1954,6 +2221,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -1982,13 +2250,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 39,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 40,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2005,6 +2279,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -2033,13 +2308,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 40,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 41,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2056,6 +2337,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -2084,13 +2366,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 41,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 42,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2107,6 +2395,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -2135,13 +2424,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 42,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 43,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2158,6 +2453,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -2186,13 +2482,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 43,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 44,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2209,6 +2511,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -2237,13 +2540,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 44,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 45,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2260,6 +2569,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -2288,13 +2598,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 45,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 46,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2311,6 +2627,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 7000,
     "isKq": false,
@@ -2339,13 +2656,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 46,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 47,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2362,6 +2685,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -2390,13 +2714,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 47,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 48,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2413,6 +2743,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -2441,13 +2772,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 48,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 49,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2464,6 +2801,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -2492,13 +2830,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 49,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 50,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2515,6 +2859,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -2543,13 +2888,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 50,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 51,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2566,6 +2917,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -2594,13 +2946,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 51,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 52,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2617,6 +2975,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -2645,13 +3004,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 52,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 53,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2668,6 +3033,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -2696,13 +3062,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 53,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 54,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2719,6 +3091,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -2747,13 +3120,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 54,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 55,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2770,6 +3149,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -2798,13 +3178,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 55,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 56,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2821,6 +3207,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -2849,13 +3236,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 56,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 106,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -2872,6 +3265,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -2900,13 +3294,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 106,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 58,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -2923,6 +3323,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -2951,13 +3352,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 58,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 59,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -2974,6 +3381,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3002,13 +3410,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 59,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 60,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3025,6 +3439,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3053,13 +3468,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 60,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 61,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3076,6 +3497,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3104,13 +3526,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 61,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 62,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3127,6 +3555,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3155,13 +3584,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 62,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 63,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3178,6 +3613,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3206,13 +3642,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 63,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 64,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3229,6 +3671,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3257,13 +3700,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 64,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 65,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3280,6 +3729,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3308,13 +3758,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 65,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 66,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3331,6 +3787,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3359,13 +3816,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 66,
+    "subFrom": "100",
+    "subTo": "103",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 67,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3382,6 +3845,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3410,13 +3874,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 67,
+    "subFrom": "200",
+    "subTo": "203",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 68,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3433,6 +3903,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3461,13 +3932,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 68,
+    "subFrom": "300",
+    "subTo": "303",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 69,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3484,6 +3961,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3512,13 +3990,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 69,
+    "subFrom": "400",
+    "subTo": "403",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 70,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3535,6 +4019,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3563,13 +4048,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 70,
+    "subFrom": "500",
+    "subTo": "503",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 71,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3586,6 +4077,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3614,13 +4106,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 71,
+    "subFrom": "600",
+    "subTo": "603",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 72,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3637,6 +4135,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3665,13 +4164,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 72,
+    "subFrom": "700",
+    "subTo": "703",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 73,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -3688,6 +4193,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3716,13 +4222,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 73,
+    "subFrom": "800",
+    "subTo": "803",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 74,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3739,6 +4251,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3767,13 +4280,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 74,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 75,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3790,6 +4309,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -3818,13 +4338,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 75,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 76,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3841,6 +4367,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3869,13 +4396,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 76,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 77,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -3892,6 +4425,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3920,13 +4454,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 77,
+    "subFrom": "0",
+    "subTo": "9",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 78,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": true,
@@ -3943,6 +4483,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -3983,13 +4524,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 78,
+    "subFrom": "100",
+    "subTo": "103",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 79,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": true,
@@ -4006,6 +4553,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -4046,13 +4594,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 79,
+    "subFrom": "200",
+    "subTo": "203",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 80,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": true,
@@ -4069,6 +4623,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -4109,13 +4664,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 80,
+    "subFrom": "300",
+    "subTo": "303",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 81,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": true,
@@ -4132,6 +4693,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -4172,13 +4734,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 81,
+    "subFrom": "400",
+    "subTo": "403",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 120,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": true,
@@ -4195,6 +4763,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -4235,13 +4804,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 120,
+    "subFrom": "500",
+    "subTo": "503",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 82,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4258,6 +4833,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -4286,13 +4862,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 82,
+    "subFrom": "00",
+    "subTo": "03",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 83,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4309,6 +4891,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -4337,13 +4920,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 83,
+    "subFrom": "00",
+    "subTo": "15",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 84,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4360,6 +4949,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -4388,13 +4978,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 84,
+    "subFrom": "00",
+    "subTo": "15",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 85,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4411,6 +5007,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -4439,13 +5036,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 85,
+    "subFrom": "00",
+    "subTo": "15",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 86,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4462,6 +5065,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -4494,13 +5098,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 86,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 87,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4517,6 +5127,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -4557,13 +5168,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 87,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 88,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4580,6 +5197,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -4620,13 +5238,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 88,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 89,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4643,6 +5267,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -4683,13 +5308,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 89,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 90,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -4706,6 +5337,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -4734,13 +5366,19 @@
         }
       ]
     },
+    "scriptName": "Map/OXFieldInit",
     "serial": 90,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 91,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4757,6 +5395,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 2,
     "fiesta": 99,
     "immortalSec": 5000,
     "isKq": true,
@@ -4785,13 +5424,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 91,
+    "subFrom": "0",
+    "subTo": "3",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 92,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4808,6 +5453,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -4836,13 +5482,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 92,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 93,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4859,6 +5511,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -4887,13 +5540,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 93,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 94,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4910,6 +5569,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -4938,13 +5598,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 94,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 95,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -4961,6 +5627,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 7000,
     "isKq": false,
@@ -4989,13 +5656,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 95,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 96,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5012,6 +5685,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 7000,
     "isKq": false,
@@ -5040,13 +5714,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 96,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 97,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5063,6 +5743,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": true,
@@ -5091,13 +5772,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 97,
+    "subFrom": "00",
+    "subTo": "10",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 98,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5114,6 +5801,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": true,
@@ -5142,13 +5830,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 98,
+    "subFrom": "00",
+    "subTo": "19",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 99,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5165,6 +5859,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -5193,13 +5888,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 99,
+    "subFrom": "00",
+    "subTo": "19",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 100,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5216,6 +5917,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -5244,13 +5946,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 100,
+    "subFrom": "00",
+    "subTo": "19",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 101,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5267,6 +5975,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": true,
@@ -5295,13 +6004,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 101,
+    "subFrom": "50",
+    "subTo": "51",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 102,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5318,6 +6033,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -5346,13 +6062,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 102,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 103,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5369,6 +6091,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -5397,13 +6120,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 103,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 104,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5420,6 +6149,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -5448,13 +6178,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 104,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 105,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5471,6 +6207,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -5499,13 +6236,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 105,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 107,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5522,6 +6265,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 3,
     "immortalSec": 7000,
     "isKq": false,
@@ -5550,13 +6294,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 107,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 108,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5573,6 +6323,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -5601,13 +6352,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 108,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 109,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5624,6 +6381,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -5652,13 +6410,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 109,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 110,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5675,6 +6439,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": true,
@@ -5703,13 +6468,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 110,
+    "subFrom": "0",
+    "subTo": "9",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 111,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5726,6 +6497,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -5754,13 +6526,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 111,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 112,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5777,6 +6555,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 10000,
     "isKq": false,
@@ -5805,13 +6584,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 112,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 113,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5828,6 +6613,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -5856,13 +6642,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 113,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 114,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -5879,6 +6671,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -5907,13 +6700,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 114,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 115,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5930,6 +6729,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -5958,13 +6758,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 115,
+    "subFrom": "0",
+    "subTo": "4",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 116,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -5981,6 +6787,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6009,13 +6816,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 116,
+    "subFrom": "00",
+    "subTo": "03",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 117,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -6032,6 +6845,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -6060,13 +6874,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 117,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 118,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -6083,6 +6903,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 7000,
     "isKq": false,
@@ -6111,13 +6932,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 118,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 119,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -6134,6 +6961,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 7000,
     "isKq": false,
@@ -6162,13 +6990,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 119,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 121,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6185,6 +7019,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -6213,13 +7048,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 121,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 122,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6236,6 +7077,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -6264,13 +7106,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 122,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 123,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6287,6 +7135,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -6315,13 +7164,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 123,
+    "subFrom": "00",
+    "subTo": "03",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 124,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -6338,6 +7193,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": false,
@@ -6366,13 +7222,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 124,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 125,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6389,6 +7251,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 3,
     "immortalSec": 10000,
     "isKq": true,
@@ -6417,13 +7280,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 125,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 127,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6440,6 +7309,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": true,
@@ -6468,13 +7338,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 127,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 126,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6491,6 +7367,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 4,
     "fiesta": 2,
     "immortalSec": 7000,
     "isKq": true,
@@ -6519,13 +7396,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 126,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 131,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6542,6 +7425,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 3,
     "immortalSec": 5000,
     "isKq": true,
@@ -6570,13 +7454,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 131,
+    "subFrom": "0",
+    "subTo": "9",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 133,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6593,6 +7483,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -6621,13 +7512,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 133,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 134,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6644,6 +7541,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6672,13 +7570,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 134,
+    "subFrom": "100",
+    "subTo": "109",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 135,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6695,6 +7599,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6723,13 +7628,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 135,
+    "subFrom": "200",
+    "subTo": "209",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 136,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6746,6 +7657,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6774,13 +7686,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 136,
+    "subFrom": "300",
+    "subTo": "309",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 137,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6797,6 +7715,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6825,13 +7744,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 137,
+    "subFrom": "400",
+    "subTo": "409",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 138,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6848,6 +7773,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6876,13 +7802,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 138,
+    "subFrom": "500",
+    "subTo": "509",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 139,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6899,6 +7831,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -6927,13 +7860,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 139,
+    "subFrom": "600",
+    "subTo": "609",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 128,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -6950,6 +7889,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -6978,13 +7918,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 128,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 141,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7001,6 +7947,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -7029,13 +7976,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 141,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 129,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7052,6 +8005,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -7080,13 +8034,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 129,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 130,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7103,6 +8063,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -7131,13 +8092,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 130,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 142,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7154,6 +8121,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -7182,13 +8150,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 142,
+    "subFrom": "00",
+    "subTo": "20",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 143,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7205,6 +8179,7 @@
       "byMonster": 1000,
       "byPlayer": 1000
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -7233,13 +8208,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 143,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 144,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7256,6 +8237,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": false,
@@ -7284,13 +8266,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 144,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 145,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7307,6 +8295,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 1,
     "immortalSec": 5000,
     "isKq": false,
@@ -7335,13 +8324,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 145,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 147,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7358,6 +8353,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -7386,13 +8382,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 147,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 148,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7409,6 +8411,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -7437,13 +8440,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 148,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 149,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7460,6 +8469,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -7488,13 +8498,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 149,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 146,
     "combat": {
       "enemyGuild": 2,
       "isFreePk": false,
@@ -7511,6 +8527,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": false,
@@ -7551,13 +8568,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 146,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 150,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7574,6 +8597,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -7602,13 +8626,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 150,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 151,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7625,6 +8655,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": true,
@@ -7653,13 +8684,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 151,
+    "subFrom": "00",
+    "subTo": "09",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 152,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7676,6 +8713,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 3,
     "fiesta": 0,
     "immortalSec": 10000,
     "isKq": true,
@@ -7704,13 +8742,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 152,
+    "subFrom": "00",
+    "subTo": "04",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 153,
     "combat": {
       "enemyGuild": 0,
       "isFreePk": false,
@@ -7727,6 +8771,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 1,
     "fiesta": 2,
     "immortalSec": 10000,
     "isKq": true,
@@ -7755,13 +8800,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 153,
+    "subFrom": "00",
+    "subTo": "07",
     "teleport": {
       "linkIn": false,
-      "linkOut": false
-    }
+      "linkOut": false,
+      "systemMap": true
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 154,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7778,6 +8829,7 @@
       "byMonster": 1000,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 2,
     "immortalSec": 5000,
     "isKq": false,
@@ -7806,13 +8858,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 154,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": false,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7829,6 +8887,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -7857,13 +8916,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 156,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7880,6 +8945,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -7908,13 +8974,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 157,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7931,6 +9003,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -7959,13 +9032,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 158,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -7982,6 +9061,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8010,13 +9090,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 159,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8033,6 +9119,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8061,13 +9148,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 160,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8084,6 +9177,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8112,13 +9206,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 161,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8135,6 +9235,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8163,13 +9264,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 162,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8186,6 +9293,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8214,13 +9322,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 163,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8237,6 +9351,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8265,13 +9380,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 164,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8288,6 +9409,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8316,13 +9438,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 165,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8339,6 +9467,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8367,13 +9496,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 166,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8390,6 +9525,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8418,13 +9554,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 167,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8441,6 +9583,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8469,13 +9612,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 168,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8492,6 +9641,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8520,13 +9670,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 169,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8543,6 +9699,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8571,13 +9728,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 170,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8594,6 +9757,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8622,13 +9786,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 171,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8645,6 +9815,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8673,13 +9844,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 172,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8696,6 +9873,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8724,13 +9902,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 173,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8747,6 +9931,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -8775,13 +9960,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 174,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8798,6 +9989,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8826,13 +10018,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 175,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8849,6 +10047,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8877,13 +10076,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 176,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8900,6 +10105,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8928,13 +10134,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 177,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -8951,6 +10163,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -8979,13 +10192,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 178,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9002,6 +10221,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9030,13 +10250,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 179,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9053,6 +10279,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9081,13 +10308,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 180,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9104,6 +10337,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9132,13 +10366,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 181,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9155,6 +10395,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9183,13 +10424,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 182,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9206,6 +10453,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9234,13 +10482,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 183,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9257,6 +10511,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9285,13 +10540,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 184,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9308,6 +10569,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9336,13 +10598,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 185,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9359,6 +10627,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9387,13 +10656,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 186,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9410,6 +10685,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9438,13 +10714,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 187,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9461,6 +10743,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9489,13 +10772,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 188,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9512,6 +10801,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9540,13 +10830,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 189,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9563,6 +10859,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9591,13 +10888,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 190,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9614,6 +10917,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9642,13 +10946,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 191,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9665,6 +10975,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9693,13 +11004,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 192,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9716,6 +11033,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9744,13 +11062,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 193,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9767,6 +11091,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9795,13 +11120,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 194,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9818,6 +11149,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -9846,13 +11178,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 195,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9869,6 +11207,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9897,13 +11236,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 196,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9920,6 +11265,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9948,13 +11294,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 197,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -9971,6 +11323,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -9999,13 +11352,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 198,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10022,6 +11381,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -10050,13 +11410,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 199,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10073,6 +11439,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10101,13 +11468,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 200,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10124,6 +11497,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10152,13 +11526,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 201,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10175,6 +11555,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10203,13 +11584,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 202,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10226,6 +11613,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10254,13 +11642,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 203,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10277,6 +11671,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10305,13 +11700,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 204,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10328,6 +11729,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10356,13 +11758,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 205,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10379,6 +11787,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -10407,13 +11816,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 206,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10430,6 +11845,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10458,13 +11874,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 207,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10481,6 +11903,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -10509,13 +11932,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 208,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10532,6 +11961,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -10560,13 +11990,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 209,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10583,6 +12019,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10611,13 +12048,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 210,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10634,6 +12077,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10662,13 +12106,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 211,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10685,6 +12135,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -10713,13 +12164,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 212,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10736,6 +12193,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10764,13 +12222,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 213,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10787,6 +12251,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10815,13 +12280,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 214,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10838,6 +12309,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10866,13 +12338,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 215,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10889,6 +12367,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10917,13 +12396,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 216,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10940,6 +12425,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -10968,13 +12454,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 217,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -10991,6 +12483,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11019,13 +12512,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 218,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11042,6 +12541,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11070,13 +12570,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 219,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11093,6 +12599,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11121,13 +12628,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 220,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11144,6 +12657,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11172,13 +12686,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 221,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11195,6 +12715,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11223,13 +12744,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 222,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11246,6 +12773,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11274,13 +12802,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 223,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11297,6 +12831,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11325,13 +12860,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 224,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11348,6 +12889,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11376,13 +12918,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 225,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11399,6 +12947,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11427,13 +12976,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 226,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11450,6 +13005,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -11478,13 +13034,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 227,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11501,6 +13063,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11529,13 +13092,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 228,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11552,6 +13121,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11580,13 +13150,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 229,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11603,6 +13179,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11631,13 +13208,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 230,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11654,6 +13237,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -11682,13 +13266,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 231,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11705,6 +13295,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -11733,13 +13324,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 232,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11756,6 +13353,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11784,13 +13382,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 233,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11807,6 +13411,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11835,13 +13440,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 234,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11858,6 +13469,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11886,13 +13498,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 235,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11909,6 +13527,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11937,13 +13556,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 236,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -11960,6 +13585,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -11988,13 +13614,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 237,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12011,6 +13643,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12039,13 +13672,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 238,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12062,6 +13701,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12090,13 +13730,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 239,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12113,6 +13759,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12141,13 +13788,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 240,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12164,6 +13817,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12192,13 +13846,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 241,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12215,6 +13875,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12243,13 +13904,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 242,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12266,6 +13933,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12294,13 +13962,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 243,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12317,6 +13991,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12345,13 +14020,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 244,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12368,6 +14049,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12396,13 +14078,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 245,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12419,6 +14107,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12447,13 +14136,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 246,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12470,6 +14165,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12498,13 +14194,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 247,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12521,6 +14223,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12549,13 +14252,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 248,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12572,6 +14281,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": true,
@@ -12600,13 +14310,19 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 249,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   },
   {
+    "checkSum": 0,
     "combat": {
       "enemyGuild": 1,
       "isFreePk": false,
@@ -12623,6 +14339,7 @@
       "byMonster": 0,
       "byPlayer": 0
     },
+    "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
     "isKq": false,
@@ -12651,10 +14368,15 @@
         }
       ]
     },
+    "scriptName": "-",
     "serial": 250,
+    "subFrom": "-",
+    "subTo": "-",
     "teleport": {
       "linkIn": true,
-      "linkOut": true
-    }
+      "linkOut": true,
+      "systemMap": false
+    },
+    "usrSubLayer": 0
   }
 ]

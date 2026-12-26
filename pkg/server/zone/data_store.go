@@ -35,6 +35,8 @@ type DataStore struct {
 	ItemStore          *item.Store
 	NPCStore           *npc.Store
 	MobRegen           map[string]*mobregen.MapRegen
+	MobRegenInstant    map[string]*mobregen.MapRegen // data/MobRegen/Instant/*.json (lower(mapName) -> regen)
+	MobRegenKQ         map[string]*mobregen.MapRegen // data/MobRegen/KingdomQuest/*.json (lower(mapName) -> regen)
 	MobSetting         *mobsetting.Database
 	MobAttack          *mobattack.Database
 	MobRoam            *mobroam.Database
@@ -71,7 +73,48 @@ type DataStore struct {
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog
+	MapInfoCatalog     *MapInfoCatalog
 	SingleData         map[string]uint16 // SingleData.shn (CSingleDataMap: DMG_MinusArea, SenMaxLP, etc.)
+}
+
+// GetMobRegen resuelve la configuración de respawn para baseMapID priorizando la carpeta correspondiente
+// (Instant/ para instancias, KingdomQuest/ para KQ, raíz para mapas normales) con fallback a MobRegen global.
+func (ds *DataStore) GetMobRegen(baseMapID string, isInstance, isKQ bool) *mobregen.MapRegen {
+	if ds == nil {
+		return nil
+	}
+	lower := strings.ToLower(strings.TrimSpace(baseMapID))
+	if lower == "" {
+		return nil
+	}
+	if isKQ && ds.MobRegenKQ != nil {
+		if mr, ok := ds.MobRegenKQ[lower]; ok && mr != nil {
+			return mr
+		}
+	}
+	if isInstance && ds.MobRegenInstant != nil {
+		if mr, ok := ds.MobRegenInstant[lower]; ok && mr != nil {
+			return mr
+		}
+	}
+	if ds.MobRegen != nil {
+		for k, v := range ds.MobRegen {
+			if strings.EqualFold(k, lower) {
+				return v
+			}
+		}
+	}
+	if ds.MobRegenInstant != nil {
+		if mr, ok := ds.MobRegenInstant[lower]; ok && mr != nil {
+			return mr
+		}
+	}
+	if ds.MobRegenKQ != nil {
+		if mr, ok := ds.MobRegenKQ[lower]; ok && mr != nil {
+			return mr
+		}
+	}
+	return nil
 }
 
 // GetSingleData consulta una clave oficial de SingleData.shn (insensible a mayúsculas/minúsculas).
@@ -213,12 +256,27 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 		log.Printf("[Zone][Data] Loaded NPC database (26 map spawns, LinkTable, Actions).")
 	}
 
-	// 6. Mob Regen
-	ds.MobRegen, err = mobregen.LoadAll(filepath.Join(dataDir, "MobRegen"))
+	// 6. Mob Regen (raíz + Instant/ + KingdomQuest/ indexados sin colisiones)
+	mobRegenDir := filepath.Join(dataDir, "MobRegen")
+	ds.MobRegen, err = mobregen.LoadAll(mobRegenDir)
 	if err != nil {
 		log.Printf("[Zone][Data] Warning: MobRegen load error: %v", err)
 	} else {
 		log.Printf("[Zone][Data] Loaded %d map mob respawn configurations.", len(ds.MobRegen))
+	}
+	ds.MobRegenInstant = make(map[string]*mobregen.MapRegen)
+	if instRegens, instErr := mobregen.LoadAll(filepath.Join(mobRegenDir, "Instant")); instErr == nil {
+		for k, v := range instRegens {
+			ds.MobRegenInstant[strings.ToLower(strings.TrimSpace(k))] = v
+		}
+		log.Printf("[Zone][Data] Indexed %d Instant MobRegen configurations.", len(ds.MobRegenInstant))
+	}
+	ds.MobRegenKQ = make(map[string]*mobregen.MapRegen)
+	if kqRegens, kqErr := mobregen.LoadAll(filepath.Join(mobRegenDir, "KingdomQuest")); kqErr == nil {
+		for k, v := range kqRegens {
+			ds.MobRegenKQ[strings.ToLower(strings.TrimSpace(k))] = v
+		}
+		log.Printf("[Zone][Data] Indexed %d KingdomQuest MobRegen configurations.", len(ds.MobRegenKQ))
 	}
 
 	// 7. Mob Setting & Behavior
@@ -368,17 +426,17 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 			ds.MobInfoSHN.RecordCount, mobInfoServer.RecordCount)
 	}
 
-	// 21. Universo de Geometría y Colisiones (BlockInfo/, .bdt lazy)
+	// 21. Universo de Geometría y Colisiones (BlockInfo/, .bdt lazy) y MapInfoCatalog O(1)
+	ds.MapInfoCatalog = BuildMapInfoCatalog(ds.GetSHN("MapInfo"))
+	log.Printf("[Zone][Data] Indexed %d MapInfo.shn entries in O(1) MapInfoCatalog.", ds.MapInfoCatalog.Count())
+
 	blockInfoPath := filepath.Join(dataDir, "BlockInfo")
 	ds.BlockInfo, err = blockinfo.LoadAll(blockInfoPath)
 	if err != nil {
 		log.Printf("[Zone][Data] Warning: BlockInfo load error: %v", err)
 	} else {
-		if mapInfo := ds.SHNTables["MapInfo"]; mapInfo != nil {
-			for i := range mapInfo.Rows {
-				r := &mapInfo.Rows[i]
-				ds.BlockInfo.SetFolderAlias(r.GetString("MapName"), r.GetString("MapFolderName"))
-			}
+		for _, entry := range ds.MapInfoCatalog.All() {
+			ds.BlockInfo.SetFolderAlias(entry.MapName, entry.MapFolderName)
 		}
 		log.Printf("[Zone][Data] Loaded %d geometry/collision files from BlockInfo/ (%d shbd, %d sbi, %d aid, %d bdt, %d shab, %d shmd, %d shad).",
 			ds.BlockInfo.TotalCount(), len(ds.BlockInfo.SHBD), len(ds.BlockInfo.SBI), len(ds.BlockInfo.AID),

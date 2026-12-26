@@ -353,12 +353,15 @@ type ActiveMagicField struct {
 type ZoneMap struct {
 	mu                 sync.RWMutex
 	ID                 uint16
-	MapID              string
+	MapID              string // Identificador único en runtime (instancia o mapa normal)
+	BaseMapID          string // Clave oficial en FieldList.json / MapInfo.shn / NPC / MobRegen
 	Name               string
 	ShortName          string
 	Width              int
 	Height             int
+	Sight              int
 	IsInside           bool
+	MapInfo            *MapInfoEntry
 	nextObjID            uint16
 	nextDropHandle       uint16
 	nextMoverHandle      uint16
@@ -421,10 +424,12 @@ type ZoneMap struct {
 // NewZoneMap creates a new map instance with real metadata and starts its GameLoop.
 func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 	zm := &ZoneMap{
-		ID:           id,
-		MapID:        mapID,
+		ID:             id,
+		MapID:          mapID,
+		BaseMapID:      mapID,
 		Name:           name,
 		ShortName:      mapID,
+		Sight:          DefaultMinSight,
 		nextObjID:      1,
 		nextDropHandle: DropItemHandleMin,
 		nextPetHandle:  PetHandleMin,
@@ -433,10 +438,10 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 		mobs:           make(map[uint16]*ZoneMonster),
 		pets:           make(map[uint16]*ZonePet),
 		droppedItems:   make(map[uint16]*ZoneDroppedItem),
-		tents:        make(map[uint16]uint16),
-		grid:         NewSpatialGrid(DefaultCellSize),
-		KQHandle:     kqInvalidHandle,
-		KQID:         kqInvalidID,
+		tents:          make(map[uint16]uint16),
+		grid:           NewSpatialGrid(DefaultMinSight),
+		KQHandle:       kqInvalidHandle,
+		KQID:           kqInvalidID,
 	}
 	zm.worldBridge = &ZoneWorldBridge{zMap: zm}
 	zm.gameLoop = NewMapGameLoop(zm)
@@ -444,15 +449,56 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 	return zm
 }
 
+// EffectiveBaseMapID retorna la clave oficial de mapa base (BaseMapID si está definida, fallback MapID).
+func (m *ZoneMap) EffectiveBaseMapID() string {
+	if m == nil {
+		return ""
+	}
+	if m.BaseMapID != "" {
+		return m.BaseMapID
+	}
+	return m.MapID
+}
+
+// SetSight configura el radio de visión AOI del mapa desde MapInfo.Sight (piso DefaultMinSight = 1600).
+func (m *ZoneMap) SetSight(sight int) {
+	if m == nil {
+		return
+	}
+	if sight < DefaultMinSight {
+		sight = DefaultMinSight
+	}
+	m.mu.Lock()
+	m.Sight = sight
+	grid := m.grid
+	m.mu.Unlock()
+	if grid != nil {
+		grid.SetSight(sight)
+	}
+}
+
+// ApplyMapInfo aplica los atributos oficiales de MapInfo.shn (Sight, InSide, MapInfo) al ZoneMap.
+func (m *ZoneMap) ApplyMapInfo(info *MapInfoEntry) {
+	if m == nil || info == nil {
+		return
+	}
+	m.mu.Lock()
+	m.MapInfo = info
+	m.IsInside = info.InSide != 0
+	m.mu.Unlock()
+	m.SetSight(int(info.Sight))
+}
+
 // SetCollisionData configura la geometría binaria (.shbd) y puertas (.sbi) para validación de movimiento.
+// Paridad Zone.exe MapBlockInformation::mbi_Load @ 0x0049E775: mbi_mapxsize = (mbi_blockxsize * 625) / 100 = WidthTiles * 50 / 8.
 func (m *ZoneMap) SetCollisionData(mbi *blockinfo.MapBlockInformation, doors *blockinfo.MapDoorArray) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.blockInfo = mbi
 	m.doors = doors
 	if mbi != nil && mbi.WidthTiles > 0 && mbi.HeightTiles > 0 {
-		m.Width = int(mbi.WidthTiles * 100 / 8)
-		m.Height = int(mbi.HeightTiles * 100 / 8)
+		m.Width = int(mbi.WidthTiles * 50 / 8)
+		m.Height = int(mbi.HeightTiles * 50 / 8)
 	}
 }
 
@@ -621,6 +667,27 @@ func (mm *MapManager) StopAll() {
 	}
 }
 
+// resolveBlockKeyLocked resuelve el nombre de carpeta BlockInfo desde MapInfoCatalog.MapFolderName
+// (paridad Zone.exe fm_Init @ 0x00464D50 -> mbib_Load @ 0x0049E940), con fallback a baseMapID.
+func (mm *MapManager) resolveBlockKeyLocked(baseMapID string) string {
+	if mm.dataStore != nil && mm.dataStore.MapInfoCatalog != nil {
+		if folder := mm.dataStore.MapInfoCatalog.ResolveFolderName(baseMapID); folder != "" {
+			return folder
+		}
+	}
+	return baseMapID
+}
+
+// applyMapInfoLocked aplica la entrada de MapInfo.shn correspondiente al BaseMapID del ZoneMap.
+func (mm *MapManager) applyMapInfoLocked(zMap *ZoneMap) {
+	if zMap == nil || mm.dataStore == nil || mm.dataStore.MapInfoCatalog == nil {
+		return
+	}
+	if info, ok := mm.dataStore.MapInfoCatalog.GetByName(zMap.EffectiveBaseMapID()); ok {
+		zMap.ApplyMapInfo(info)
+	}
+}
+
 // SetBlockStore configura el repositorio de colisiones .shbd y puertas .sbi.
 func (mm *MapManager) SetBlockStore(blockStore *blockinfo.Store) {
 	mm.mu.Lock()
@@ -629,8 +696,15 @@ func (mm *MapManager) SetBlockStore(blockStore *blockinfo.Store) {
 
 	for _, zMap := range mm.maps {
 		if mm.blockStore != nil {
-			mbi := mm.blockStore.GetSHBD(zMap.MapID)
-			doors := mm.blockStore.NewInstanceDoors(zMap.MapID)
+			blockKey := mm.resolveBlockKeyLocked(zMap.EffectiveBaseMapID())
+			mbi := mm.blockStore.GetSHBD(blockKey)
+			if mbi == nil {
+				mbi = mm.blockStore.GetSHBD(zMap.EffectiveBaseMapID())
+			}
+			doors := mm.blockStore.NewInstanceDoors(blockKey)
+			if doors == nil {
+				doors = mm.blockStore.NewInstanceDoors(zMap.EffectiveBaseMapID())
+			}
 			zMap.SetCollisionData(mbi, doors)
 		}
 	}
@@ -673,7 +747,7 @@ func (mm *MapManager) loadMapNPCs(zMap *ZoneMap) {
 	zMap.mu.Lock()
 	defer zMap.mu.Unlock()
 
-	npcs := mm.npcStore.GetNPCs(zMap.MapID, true)
+	npcs := mm.npcStore.GetNPCs(zMap.EffectiveBaseMapID(), true)
 	if len(npcs) == 0 {
 		return
 	}
@@ -757,6 +831,7 @@ func (mm *MapManager) GetOrCreateMap(mapID string) *ZoneMap {
 	}
 
 	zMap := NewZoneMap(serial, normID, name)
+	zMap.BaseMapID = normID
 	zMap.Width = width
 	zMap.Height = height
 	if mm.fieldStore != nil {
@@ -764,10 +839,18 @@ func (mm *MapManager) GetOrCreateMap(mapID string) *ZoneMap {
 			zMap.FieldEntry = entry
 		}
 	}
+	mm.applyMapInfoLocked(zMap)
 
 	if mm.blockStore != nil {
-		mbi := mm.blockStore.GetSHBD(normID)
-		doors := mm.blockStore.NewInstanceDoors(normID)
+		blockKey := mm.resolveBlockKeyLocked(normID)
+		mbi := mm.blockStore.GetSHBD(blockKey)
+		if mbi == nil {
+			mbi = mm.blockStore.GetSHBD(normID)
+		}
+		doors := mm.blockStore.NewInstanceDoors(blockKey)
+		if doors == nil {
+			doors = mm.blockStore.NewInstanceDoors(normID)
+		}
 		zMap.SetCollisionData(mbi, doors)
 	}
 

@@ -89,6 +89,7 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 	}
 
 	zMap := NewZoneMap(serial, instanceKey, name)
+	zMap.BaseMapID = baseMapID
 	zMap.Width = width
 	zMap.Height = height
 	zMap.IsInstance = true
@@ -100,15 +101,10 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 	zMap.handler = mm.handler
 	if mm.dataStore != nil {
 		zMap.mobCatalog = mm.dataStore.MobCatalog
-		if mm.dataStore.MobRegen != nil {
-			for kRegen, mr := range mm.dataStore.MobRegen {
-				if strings.EqualFold(kRegen, baseMapID) && mr != nil {
-					zMap.regenGroups = make(map[string]*MobRegenGroup, len(mr.Groups))
-					for grpID, grp := range mr.Groups {
-						zMap.regenGroups[grpID] = &MobRegenGroup{GroupID: grpID, Def: grp}
-					}
-					break
-				}
+		if mr := mm.dataStore.GetMobRegen(baseMapID, true, kind == "KQ"); mr != nil {
+			zMap.regenGroups = make(map[string]*MobRegenGroup, len(mr.Groups))
+			for grpID, grp := range mr.Groups {
+				zMap.regenGroups[grpID] = &MobRegenGroup{GroupID: grpID, Def: grp}
 			}
 		}
 	}
@@ -117,9 +113,17 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 			zMap.FieldEntry = entry
 		}
 	}
+	mm.applyMapInfoLocked(zMap)
 	if mm.blockStore != nil {
-		mbi := mm.blockStore.GetSHBD(baseMapID)
-		doors := mm.blockStore.NewInstanceDoors(baseMapID)
+		blockKey := mm.resolveBlockKeyLocked(baseMapID)
+		mbi := mm.blockStore.GetSHBD(blockKey)
+		if mbi == nil {
+			mbi = mm.blockStore.GetSHBD(baseMapID)
+		}
+		doors := mm.blockStore.NewInstanceDoors(blockKey)
+		if doors == nil {
+			doors = mm.blockStore.NewInstanceDoors(baseMapID)
+		}
 		zMap.SetCollisionData(mbi, doors)
 	}
 

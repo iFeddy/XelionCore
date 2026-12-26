@@ -16,6 +16,8 @@ type CellCoord struct {
 const (
 	// DefaultCellSize define el tamaño del sector en unidades de mundo oficiales (1000 unidades, ~80 celdas tile).
 	DefaultCellSize = 1000
+	// DefaultMinSight es el rango de visión mínimo oficial en MapInfo.shn (1600..10000).
+	DefaultMinSight = 1600
 )
 
 // GridEntityType discrimina el tipo de entidad alojada en la grilla espacial.
@@ -57,6 +59,53 @@ func NewSpatialGrid(cellSize int) *SpatialGrid {
 		cells:      make(map[CellCoord]map[uint16]GridEntity),
 		entityCell: make(map[uint16]CellCoord),
 	}
+}
+
+// CellSize retorna el tamaño actual de celda AOI en unidades de mundo.
+func (g *SpatialGrid) CellSize() int {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.cellSize
+}
+
+// SetSight ajusta dinámicamente el tamaño de celda AOI a partir de MapInfo.Sight (piso DefaultMinSight = 1600),
+// reindexando todas las entidades actualmente registradas si el tamaño cambia.
+func (g *SpatialGrid) SetSight(sight int) {
+	if sight < DefaultMinSight {
+		sight = DefaultMinSight
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cellSize == sight {
+		return
+	}
+	g.cellSize = sight
+	if len(g.entityCell) == 0 {
+		return
+	}
+	newCells := make(map[CellCoord]map[uint16]GridEntity, len(g.cells))
+	newEntityCell := make(map[uint16]CellCoord, len(g.entityCell))
+	for _, cell := range g.cells {
+		for h, ent := range cell {
+			x, y := ent.GetPosition()
+			cx := x / g.cellSize
+			cy := y / g.cellSize
+			if x < 0 && x%g.cellSize != 0 {
+				cx--
+			}
+			if y < 0 && y%g.cellSize != 0 {
+				cy--
+			}
+			coord := CellCoord{X: cx, Y: cy}
+			if _, ok := newCells[coord]; !ok {
+				newCells[coord] = make(map[uint16]GridEntity)
+			}
+			newCells[coord][h] = ent
+			newEntityCell[h] = coord
+		}
+	}
+	g.cells = newCells
+	g.entityCell = newEntityCell
 }
 
 // GetCellCoord calcula la coordenada de cuadrante (CellCoord) para una posición de mundo (x, y).

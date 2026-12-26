@@ -2507,6 +2507,20 @@ func (h *Handler) resolveClientMapID(mapName string, fallbackSerial uint16) uint
 	if mapName == "" {
 		return fallbackSerial
 	}
+	if h.dataStore != nil && h.dataStore.MapInfoCatalog != nil {
+		if entry, ok := h.dataStore.MapInfoCatalog.GetByName(mapName); ok {
+			return entry.ID
+		}
+		if h.mapManager != nil {
+			if inst := h.mapManager.GetMap(mapName); inst != nil {
+				if baseName := strings.TrimSpace(inst.EffectiveBaseMapID()); baseName != "" {
+					if entry, ok := h.dataStore.MapInfoCatalog.GetByName(baseName); ok {
+						return entry.ID
+					}
+				}
+			}
+		}
+	}
 	if tbl := h.getSHN("MapInfo"); tbl != nil {
 		for i := range tbl.Rows {
 			row := &tbl.Rows[i]

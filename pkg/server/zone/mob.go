@@ -684,6 +684,9 @@ func (mm *MapManager) SetDataStore(ds *DataStore) {
 	mm.mu.Lock()
 	mm.dataStore = ds
 	if ds != nil {
+		if ds.MapInfoCatalog == nil {
+			ds.MapInfoCatalog = BuildMapInfoCatalog(ds.GetSHN("MapInfo"))
+		}
 		if ds.MobCatalog == nil {
 			ds.MobCatalog = BuildMobCatalog(ds)
 		}
@@ -693,9 +696,25 @@ func (mm *MapManager) SetDataStore(ds *DataStore) {
 		if ds.CollectCatalog == nil {
 			ds.CollectCatalog = BuildCollectCatalog(ds)
 		}
+		if mm.blockStore == nil && ds.BlockInfo != nil {
+			mm.blockStore = ds.BlockInfo
+		}
 	}
 	maps := make([]*ZoneMap, 0, len(mm.maps))
 	for _, zMap := range mm.maps {
+		mm.applyMapInfoLocked(zMap)
+		if mm.blockStore != nil && zMap.blockInfo == nil {
+			blockKey := mm.resolveBlockKeyLocked(zMap.EffectiveBaseMapID())
+			mbi := mm.blockStore.GetSHBD(blockKey)
+			if mbi == nil {
+				mbi = mm.blockStore.GetSHBD(zMap.EffectiveBaseMapID())
+			}
+			doors := mm.blockStore.NewInstanceDoors(blockKey)
+			if doors == nil {
+				doors = mm.blockStore.NewInstanceDoors(zMap.EffectiveBaseMapID())
+			}
+			zMap.SetCollisionData(mbi, doors)
+		}
 		maps = append(maps, zMap)
 	}
 	mm.mu.Unlock()
@@ -742,18 +761,14 @@ func (m *ZoneMap) SetHandler(h *Handler) {
 	m.mu.Unlock()
 }
 
-// LoadMobsFromRegen carga todos los grupos de data/MobRegen/<MapID>.json y genera las instancias vivas de ZoneMonster.
+// LoadMobsFromRegen carga todos los grupos de data/MobRegen/<BaseMapID>.json (incluyendo Instant/ y KingdomQuest/)
+// y genera las instancias vivas de ZoneMonster.
 func (m *ZoneMap) LoadMobsFromRegen(ds *DataStore) int {
-	if m == nil || ds == nil || ds.MobRegen == nil {
+	if m == nil || ds == nil {
 		return 0
 	}
-	var mr *mobregen.MapRegen
-	for k, v := range ds.MobRegen {
-		if strings.EqualFold(k, m.MapID) {
-			mr = v
-			break
-		}
-	}
+	baseID := m.EffectiveBaseMapID()
+	mr := ds.GetMobRegen(baseID, m.IsInstance, m.InstanceKind == "KQ")
 	if mr == nil || len(mr.Groups) == 0 {
 		return 0
 	}
