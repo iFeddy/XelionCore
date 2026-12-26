@@ -414,6 +414,11 @@ type ZonePlayer struct {
 	IsPKer               bool
 	// Áreas .aid activas en el mapa actual (FieldMap::fm_AreaEntry / fm_AreaLeave)
 	ActiveAreas map[string]struct{}
+	// Ubicaciones guardadas de Wing (0x1814/0x1816) y estado de TownPortal activo (0x181A)
+	SavedWingLocations    map[byte]WingLocation
+	HasActiveTownPortal   bool
+	ActiveTownPortalGroup int
+	ActiveTownPortalOwner uint16
 	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
 	PassiveStats    PassiveParamContainer
 	BaseLP          int

@@ -141,7 +141,7 @@ func (h *Handler) handleTradeProposeReq(client *network.Client, pkt *protocol.Pa
 	if err != nil {
 		return
 	}
-	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapTrade(player.CurrentMap) {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C2)
 		return
 	}
@@ -186,7 +186,8 @@ func (h *Handler) handleTradeProposeYesAck(client *network.Client, pkt *protocol
 	proposer := h.findPlayerByHandle(player.PendingTradeFrom)
 	player.PendingTradeFrom = 0
 	if proposer == nil || proposer.Char == nil || proposer.Client == nil || proposer.ActiveTrade != nil || player.ActiveTrade != nil ||
-		player.State == 3 || player.State == 5 || proposer.State == 3 || proposer.State == 5 {
+		player.State == 3 || player.State == 5 || proposer.State == 3 || proposer.State == 5 ||
+		!CanMapTrade(player.CurrentMap) || !CanMapTrade(proposer.CurrentMap) {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C8)
 		return
 	}
@@ -710,7 +711,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 		ack.WriteUint16(errCode)
 		_ = client.SendPacket(ack)
 	}
-	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapBooth(player.CurrentMap) {
 		sendOpenAck(0x0A42)
 		return
 	}

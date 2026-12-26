@@ -604,7 +604,7 @@ func (h *Handler) handleItemReviveItemUseCmd(client *network.Client, pkt *protoc
 		sendReviveFail(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD, 0x0701)
 		return
 	}
-	if player.CurrentMap != nil && !player.CurrentMap.CanUseReviveItem {
+	if player.CurrentMap != nil && (!player.CurrentMap.CanUseReviveItem || !CanMapRestart(player.CurrentMap)) {
 		sendReviveFail(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD, 0x0701)
 		return
 	}

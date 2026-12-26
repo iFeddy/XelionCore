@@ -217,8 +217,29 @@ func (s *Store) GetLinks(onlyEnabled bool) []LinkTableEntry {
 func (s *Store) GetLinkByArg(arg string) (LinkTableEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	l, ok := s.linksByArg[arg]
-	return l, ok
+	if l, ok := s.linksByArg[arg]; ok {
+		return l, true
+	}
+	for _, l := range s.links {
+		if strings.EqualFold(l.Argument, arg) {
+			return l, true
+		}
+	}
+	return LinkTableEntry{}, false
+}
+
+// GetLinksByArg returns all enabled link entries matching argument (case-insensitive),
+// used by NPCRole_RandomMulti_Portal (RandomGate, e.g. GBHouse01..05).
+func (s *Store) GetLinksByArg(arg string) []LinkTableEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var res []LinkTableEntry
+	for _, l := range s.links {
+		if l.Enabled && strings.EqualFold(l.Argument, arg) {
+			res = append(res, l)
+		}
+	}
+	return res
 }
 
 // GetConditions returns all NPC conditions.

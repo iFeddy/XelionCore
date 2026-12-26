@@ -779,6 +779,10 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 		sendAck(0x3752, 0, 0)
 		return
 	}
+	if !CanMapLinkOut(player.CurrentMap) {
+		sendAck(0x3752, 0, 0)
+		return
+	}
 	if h.fieldStore == nil {
 		sendAck(0x374C, 0, 0)
 		return
@@ -788,20 +792,19 @@ func (h *Handler) handleMapLinkScrollReq(client *network.Client, pkt *protocol.P
 		sendAck(0x374C, 0, 0)
 		return
 	}
+	if !CanMapLinkIn(fld) {
+		sendAck(0x374C, 0, 0)
+		return
+	}
 	// 0x0052024F: destino == mapa actual -> 0x374F
 	if strings.EqualFold(fld.MapID, player.CurrentMap.MapID) {
 		sendAck(0x374F, 0, 0)
 		return
 	}
-	lvFrom := uint8(0)
-	lvTo := uint8(150)
-	if tbl := h.getSHN("MapInfo"); tbl != nil {
-		if row := tbl.FindRow("MapName", fld.MapID); row != nil {
-			lvFrom = uint8(row.GetInt("LvFrom"))
-			if lt := row.GetInt("LvTo"); lt > 0 {
-				lvTo = uint8(lt)
-			}
-		}
+	// Leer rango de nivel desde FieldLvCondition.shn (no columnas inexistentes de MapInfo.shn)
+	lvFrom, lvTo, foundLv := LookupFieldLvCondition(h.dataStore, fld.MapID, 1)
+	if !foundLv {
+		lvFrom, lvTo = 0, 150
 	}
 	// 0x0052028A..0x005202AC: level < LvFrom || level > LvTo -> 0x374D
 	if player.Char.Level < lvFrom || player.Char.Level > lvTo {

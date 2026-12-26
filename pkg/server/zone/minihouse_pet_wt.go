@@ -225,6 +225,13 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 32 {
 		return
 	}
+	// FieldAttr.Permissions.CanMiniHouse (11 mapas restringidos: EldPri, GBHouse, Job*, KDArena)
+	if !CanMapMiniHouse(player.CurrentMap) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_BUILDING_ACK)
+		ack.WriteUint16(1)
+		_ = client.SendPacket(ack)
+		return
+	}
 	maxVis, _ := pkt.Reader.ReadByte()
 	pw := readFixedStr(pkt.Reader, 9)
 	title := readFixedStr(pkt.Reader, 21)

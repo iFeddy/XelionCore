@@ -3,6 +3,7 @@ package zone
 import (
 	"fmt"
 	"log"
+	"math/rand"
 	"sort"
 	"strings"
 	"sync"
@@ -1523,6 +1524,9 @@ func (h *Handler) handleChatNormal(client *network.Client, pkt *protocol.Packet)
 	}
 
 	trimmed := strings.TrimSpace(text)
+	if !isZoneGM(player) && !CanMapChat(player.CurrentMap) && !strings.HasPrefix(trimmed, "&") {
+		return
+	}
 	if trimmed == "" && itemLinkCount == 0 {
 		return
 	}
@@ -1678,11 +1682,29 @@ func (h *Handler) handleBriefInfoInform(client *network.Client, pkt *protocol.Pa
 
 func (h *Handler) handleWingSave(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player == nil || player.CurrentMap == nil {
+	if !ok || player == nil || player.CurrentMap == nil || player.Char == nil {
 		return
 	}
-	if player.Char != nil {
-		player.Char.TownName = player.CurrentMap.MapID
+	var where byte
+	if pkt.Reader.Remaining() >= 1 {
+		where, _ = pkt.Reader.ReadByte()
+	}
+	// sp_NC_MAP_WING_SAVE_REQ (0x00589C80): validar estado (bitmask 0x46) y permisos LinkIn/LinkOut/!SystemMap
+	if player.State != 0 && player.State != 1 && player.State != 2 && player.State != 6 {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_SAVE_ACK, 0x1146)
+		return
+	}
+	if !CanMapWingSave(player.CurrentMap) {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_SAVE_ACK, 0x1143)
+		return
+	}
+	if player.SavedWingLocations == nil {
+		player.SavedWingLocations = make(map[byte]WingLocation)
+	}
+	player.SavedWingLocations[where] = WingLocation{
+		MapID: player.CurrentMap.EffectiveBaseMapID(),
+		X:     player.Char.XPos,
+		Y:     player.Char.YPos,
 	}
 	// so_SendErrorCode(dept=6, cmd=21, err=0) -> PROTO_NC_MAP_WING_SAVE_ACK (0x1815, wire len = 4)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_WING_SAVE_ACK)
@@ -1692,9 +1714,10 @@ func (h *Handler) handleWingSave(client *network.Client, pkt *protocol.Packet) {
 
 func (h *Handler) handleToNormalCoord(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player == nil || player.CurrentMap == nil {
+	if !ok || player == nil || player.CurrentMap == nil || player.Char == nil {
 		return
 	}
+	moved := false
 	if player.CurrentMap.blockInfo != nil {
 		tx, ty := blockinfo.WorldToTile(float64(player.Char.XPos), float64(player.Char.YPos))
 		if player.CurrentMap.blockInfo.IsMoveBlocked(tx, ty) {
@@ -1702,8 +1725,15 @@ func (h *Handler) handleToNormalCoord(client *network.Client, pkt *protocol.Pack
 				wx, wy := blockinfo.TileToWorld(nx, ny)
 				player.Char.XPos = int(wx)
 				player.Char.YPos = int(wy)
+				moved = true
 			}
 		}
+	}
+	// sp_NC_MAP_TONORMALCOORD_CMD (0x005522A0): notificar la nueva coordenada válida con MOVEFAIL + syncMoveAOI
+	if moved {
+		player.ClearMovement()
+		player.CurrentMap.sendMoveFail(player)
+		player.CurrentMap.syncMoveAOI(player, player.Char.XPos, player.Char.YPos, nil)
 	}
 }
 
@@ -1843,6 +1873,11 @@ func (h *Handler) sendMoverFail(client *network.Client, opCode uint16, errCode u
 func (h *Handler) handleMoverRideOn(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.CurrentMap == nil {
+		return
+	}
+	// FieldAttr.Permissions.CanRide (54 mapas restringidos: dungeons, Abyss, bosses)
+	if !CanMapRide(player.CurrentMap) {
+		h.sendMoverFail(client, protocol.PROTO_NC_MOVER_RIDE_ON_FAIL_CMD, 0x306A)
 		return
 	}
 	// sp_NC_MOVER_RIDE_ON_REQ (Zone.exe 0x00563300): bitmask de estado 0x06 (Normal=1, Move=2) -> 0x306A
@@ -2341,6 +2376,14 @@ func (h *Handler) handleNPCClick(client *network.Client, pkt *protocol.Packet) {
 		client.RemoteAddr(), player.Char.Name, npc.Name, npc.Handle, npc.MobID, npc.Role, npc.RoleArg)
 
 	player.OpenNPCMobID = npc.MobID
+
+	// Si es un RandomGate (NPCRole_RandomMulti_Portal @ 0x004C3850, ej. GB_Touter -> GBHouse01..05), elegir destino al azar
+	if strings.EqualFold(npc.Role, "RandomGate") {
+		if gateArg := npc.GateLinkArg(); gateArg != "" {
+			h.triggerRandomGateWarp(player, gateArg)
+			return
+		}
+	}
 
 	// Si es un Gate / Portal, ejecutar la transición usando RoleArg (clave de LinkTable.json) con fallback a GateToWhere
 	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
@@ -2872,16 +2915,28 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C2)
 		return
 	}
+	// Validar LinkOut en el mapa actual
+	if player.CurrentMap != nil && !CanMapLinkOut(player.CurrentMap) {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
+		return
+	}
+	// Validar dueño del portal si fue establecido explícitamente (0x0049FFA3)
+	if player.ActiveTownPortalOwner != 0 && player.ActiveTownPortalOwner != player.MapObjectID {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
+		return
+	}
 	// Consultar destino oficial en TownPortal.shn por columna Index
 	var targetMap string
 	var spawnX, spawnY int
 	var minLevel int
+	var tpGroupNo int
 	foundPortal := false
 	if tbl := h.getSHN("TownPortal"); tbl != nil {
 		for _, row := range tbl.Rows {
 			if row.GetByte("Index") == portalIndex {
 				targetMap = strings.TrimSpace(row.GetString("MapName"))
 				minLevel = int(row.GetByte("MinLevel"))
+				tpGroupNo = row.GetInt("TP_GroupNo")
 				spawnX = row.GetInt("X")
 				spawnY = row.GetInt("Y")
 				foundPortal = targetMap != ""
@@ -2890,6 +2945,10 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 		}
 	}
 	if !foundPortal {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
+		return
+	}
+	if player.HasActiveTownPortal && player.ActiveTownPortalGroup >= 0 && tpGroupNo != player.ActiveTownPortalGroup {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
 		return
 	}
@@ -2902,7 +2961,7 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 		client.RemoteAddr(), portalIndex, targetMap, spawnX, spawnY, player.Char.Name)
 
 	allowed, targetField := h.canEnterField(player, targetMap)
-	if !allowed {
+	if !allowed || !CanMapLinkIn(targetField) {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_TOWNPORTAL_ACK, 0x19C3)
 		return
 	}
@@ -2918,7 +2977,7 @@ func (h *Handler) handleTownPortal(client *network.Client, pkt *protocol.Packet)
 	h.WarpPlayer(player, targetMap, spawnX, spawnY, 0x55)
 }
 
-// handleWingFly procesa 0x1816 (PROTO_NC_MAP_WING_FLY_REQ -> sp_NC_MAP_WING_FLY_REQ en Zone.pdb).
+// handleWingFly procesa 0x1816 (PROTO_NC_MAP_WING_FLY_REQ -> sp_NC_MAP_WING_FLY_REQ @ 0x00589F00 en Zone.pdb).
 func (h *Handler) handleWingFly(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil {
@@ -2935,39 +2994,65 @@ func (h *Handler) handleWingFly(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 	// sp_CanRecallInThisMap (0x00589FE7): mapa bloqueado (!LinkOut) -> 0x1143
-	if player.CurrentMap != nil && h.fieldStore != nil {
-		if curField, okF := h.fieldStore.GetField(player.CurrentMap.MapID); okF && curField != nil && !curField.Teleport.LinkOut {
-			h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_FLY_ACK, 0x1143)
-			return
-		}
+	if player.CurrentMap != nil && !CanMapLinkOut(player.CurrentMap) {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_FLY_ACK, 0x1143)
+		return
 	}
 
-	log.Printf("[Zone][%s] Wing fly request (Where: %d) from '%s'",
-		client.RemoteAddr(), where, player.Char.Name)
+	// Recuperar ubicación guardada exactamente para el slot where (0x1814 -> 0x1816)
+	loc, hasSaved := player.SavedWingLocations[where]
+	if !hasSaved || loc.MapID == "" {
+		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_FLY_ACK, 0x1143)
+		return
+	}
 
-	targetMap := ""
-	if player.Char != nil {
-		targetMap = player.Char.TownName
-	}
-	if targetMap == "" && h.fieldStore != nil {
-		if f0, ok := h.fieldStore.GetFieldBySerial(0); ok && f0 != nil {
-			targetMap = f0.MapID
-		}
-	}
-	allowed, targetField := h.canEnterField(player, targetMap)
-	if !allowed {
+	log.Printf("[Zone][%s] Wing fly request (Where: %d -> %s %d,%d) from '%s'",
+		client.RemoteAddr(), where, loc.MapID, loc.X, loc.Y, player.Char.Name)
+
+	allowed, targetField := h.canEnterField(player, loc.MapID)
+	if !allowed || !CanMapLinkIn(targetField) {
 		h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_FLY_ACK, 0x1143)
 		return
 	}
 	h.sendUint16Ack(client, protocol.PROTO_NC_MAP_WING_FLY_ACK, 0x1141)
+	h.WarpPlayer(player, loc.MapID, loc.X, loc.Y, 0x55)
+}
 
-	spawnX := 6208
-	spawnY := 6405
-	if targetField != nil && len(targetField.Respawn.Spots) > 0 {
-		spawnX = targetField.Respawn.Spots[0].X
-		spawnY = targetField.Respawn.Spots[0].Y
+// triggerRandomGateWarp implementa NPCRole_RandomMulti_Portal::nrb_Role (Zone.exe @ 0x004C3850)
+// seleccionando uniformemente al azar entre todos los destinos habilitados en LinkTable.json para gateArg.
+func (h *Handler) triggerRandomGateWarp(player *ZonePlayer, gateArg string) bool {
+	if player == nil {
+		return false
 	}
-	h.WarpPlayer(player, targetMap, spawnX, spawnY, 0x55)
+	ns := h.npcStore
+	if ns == nil && h.dataStore != nil {
+		ns = h.dataStore.NPCStore
+	}
+	if ns == nil {
+		return false
+	}
+	links := ns.GetLinksByArg(gateArg)
+	if len(links) == 0 {
+		h.triggerGateWarp(player, gateArg)
+		return false
+	}
+	chosen := links[rand.Intn(len(links))]
+	destMap := strings.TrimSpace(chosen.MapClient)
+	if destMap == "" {
+		destMap = strings.TrimSpace(chosen.MapServer)
+	}
+	if destMap == "" {
+		return false
+	}
+	// Portales físicos RandomGate validan nivel en FieldLvCondition.shn pero permiten entrar a mapas con LinkIn=false (ej. GBHouse).
+	if !isZoneGM(player) && player.Char != nil && player.Char.Level > 0 {
+		if lvFrom, lvTo, okLv := LookupFieldLvCondition(h.dataStore, destMap, 1); okLv {
+			if player.Char.Level < lvFrom || player.Char.Level > lvTo {
+				return false
+			}
+		}
+	}
+	return h.WarpPlayerForce(player, destMap, int(chosen.X), int(chosen.Y), encodeCoordDir(chosen.Direct))
 }
 
 // sendCellChange implementa so_ply_ChangeCell (Zone.exe VA 0x518260):
@@ -4623,6 +4708,11 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		_ = client.SendPacket(ack)
 	}
 
+	// FieldAttr.Permissions.CanItem (EldPri, KDSoccer_W)
+	if !CanMapItem(player.CurrentMap) {
+		sendUseErr(0x0701, 0xFFFF)
+		return
+	}
 	// 0x00541732..0x00541769: bitmask 0x46 -> 0x0701
 	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
 		sendUseErr(0x0701, 0xFFFF)
@@ -4908,11 +4998,17 @@ func (h *Handler) executeItemUseNow(client *network.Client, player *ZonePlayer, 
 	_ = client.SendPacket(compCmd)
 
 	// UseItemRecallScroll::uib_Effect (Zone.exe VA 0x00599BF0) o UseSilverWings/MemoryFeather
-	if specRes.warpMap != "" {
-		h.WarpPlayer(player, specRes.warpMap, specRes.warpX, specRes.warpY, 0)
-	} else if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
-		if rc, ok := h.dataStore.MiscStore.GetRecallCoord(usedItemName); ok && rc != nil && rc.MapName != "" {
-			h.WarpPlayer(player, rc.MapName, rc.X, rc.Y, 0)
+	if CanMapLinkOut(player.CurrentMap) {
+		if specRes.warpMap != "" {
+			if _, dstF := h.canEnterField(player, specRes.warpMap); CanMapLinkIn(dstF) {
+				h.WarpPlayer(player, specRes.warpMap, specRes.warpX, specRes.warpY, 0)
+			}
+		} else if usedItemName != "" && h.dataStore != nil && h.dataStore.MiscStore != nil {
+			if rc, ok := h.dataStore.MiscStore.GetRecallCoord(usedItemName); ok && rc != nil && rc.MapName != "" {
+				if _, dstF := h.canEnterField(player, rc.MapName); CanMapLinkIn(dstF) {
+					h.WarpPlayer(player, rc.MapName, rc.X, rc.Y, 0)
+				}
+			}
 		}
 	}
 }
@@ -5193,7 +5289,7 @@ func (h *Handler) handleSoulStoneHPUse(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesHP <= 0 {
+	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesHP <= 0 || !CanMapStone(player.CurrentMap) {
 		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_USEFAIL_ACK)
 		_ = client.SendPacket(fail)
 		return
@@ -5235,7 +5331,7 @@ func (h *Handler) handleSoulStoneSPUse(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesSP <= 0 {
+	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesSP <= 0 || !CanMapStone(player.CurrentMap) {
 		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_USEFAIL_ACK)
 		_ = client.SendPacket(fail)
 		return

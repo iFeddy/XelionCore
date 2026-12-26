@@ -232,6 +232,10 @@ func (h *Handler) handleActShoutCmd(client *network.Client, pkt *protocol.Packet
 	if !ok || player == nil || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
+	// FieldAttr.Permissions.Shout (13 mapas restringidos: Abyss, EldPri, etc.)
+	if !isZoneGM(player) && !CanMapShout(player.CurrentMap) {
+		return
+	}
 	linkCount, _ := pkt.Reader.ReadByte()
 	msgLen, _ := pkt.Reader.ReadByte()
 	var content string
@@ -283,6 +287,10 @@ func (h *Handler) handleActShoutCmd(client *network.Client, pkt *protocol.Packet
 func (h *Handler) handleActRoarReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || pkt.Reader.Remaining() < 2 {
+		return
+	}
+	// FieldAttr.Permissions.Shout (13 mapas restringidos: Abyss, EldPri, etc.)
+	if !isZoneGM(player) && !CanMapShout(player.CurrentMap) {
 		return
 	}
 	slot, _ := pkt.Reader.ReadByte()

@@ -1413,7 +1413,7 @@ func (h *Handler) handleActProduceCastReq(client *network.Client, pkt *protocol.
 		_ = client.SendPacket(ack)
 	}
 
-	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapProduce(player.CurrentMap) {
 		sendFail(errProduceBadState)
 		return
 	}
