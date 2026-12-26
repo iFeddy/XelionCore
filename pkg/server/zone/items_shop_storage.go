@@ -69,15 +69,23 @@ const (
 // emite PROTO_NC_ACT_NPC_ACTION_CMD (0x2072, 9B total = 2B opcode + 7B payload):
 //   +0x02: actionType (uint8)
 //   +0x03: npcHandle  (uint16)
-//   +0x05: actionIdx  (uint32)
+//   +0x05: nECode     (uint32, resuelto desde ReactionType.shn si el NPC coincide)
 func (h *Handler) sendNpcReaction(player *ZonePlayer, actionType uint8) {
 	if player == nil || player.Client == nil || player.OpenNPCHandle == 0 {
 		return
 	}
+	var ecode uint32
+	if player.CurrentMap != nil && h.dataStore != nil && h.dataStore.ReactionTypeCatalog != nil {
+		if npc, ok := player.CurrentMap.GetNPC(player.OpenNPCHandle); ok && npc != nil {
+			if code, found := h.dataStore.ReactionTypeCatalog.Lookup(actionType, npc.Name); found {
+				ecode = code
+			}
+		}
+	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPC_ACTION_CMD)
 	pw.WriteByte(actionType)
 	pw.WriteUint16(player.OpenNPCHandle)
-	pw.WriteUint32(0)
+	pw.WriteUint32(ecode)
 	_ = player.Client.SendPacket(pw)
 }
 

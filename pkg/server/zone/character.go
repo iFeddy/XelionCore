@@ -479,7 +479,8 @@ type ZonePlayer struct {
 	MoveUpdatedAt time.Time
 	PrevExp       uint64
 	NextExp       uint64
-	GatheringObj  uint16
+	GatheringObj      uint16
+	GatheringExpireAt time.Time
 
 	// Campos de subsistemas de la Fase 12 (Combate, Skills, AbState, PK)
 	TargetHandle          uint16

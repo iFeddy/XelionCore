@@ -99,6 +99,12 @@ func (c *KQContributeList) kqcl_SendMobKill(handle uint32, charRegNum uint32, mo
 
 // RecordKQMobKill actualiza KQContributeList cuando un jugador mata un mob en un mapa KQ (exe: 0x00499FF0).
 func (h *Handler) RecordKQMobKill(zMap *ZoneMap, killer *ZonePlayer) {
+	h.RecordKQMobKillWithMob(zMap, nil, killer)
+}
+
+// RecordKQMobKillWithMob replica ShineMob::so_KilledBy (re/XelZone.exe @ 0x004328D2..0x004329B1):
+// acredita MobInfoServer.KQKillPoint al killer y a los miembros vivos de su party dentro de 1000 unidades (dist^2 < 0xF4240).
+func (h *Handler) RecordKQMobKillWithMob(zMap *ZoneMap, mob *ZoneMonster, killer *ZonePlayer) {
 	if h == nil || zMap == nil || killer == nil || killer.Char == nil {
 		return
 	}
@@ -106,7 +112,25 @@ func (h *Handler) RecordKQMobKill(zMap *ZoneMap, killer *ZonePlayer) {
 	if kqHandle == kqInvalidHandle {
 		return
 	}
-	h.kqState().contribute.kqcl_SendMobKill(kqHandle, uint32(killer.Char.ID), 1)
+	pts := 1
+	if mob != nil && mob.KQKillPoint > 0 {
+		pts = int(mob.KQKillPoint)
+	}
+	if h.charRepo != nil {
+		if partyNo, _, _, err := h.charRepo.GetPartyByChar(killer.Char.ID); err == nil && partyNo > 0 && mob != nil {
+			mx, my := mob.GetPosition()
+			members := h.resolvePartyMembersInRange(zMap, partyNo, int32(mx), int32(my), 1000)
+			if len(members) > 0 {
+				for _, mPlayer := range members {
+					if mPlayer != nil && mPlayer.Char != nil {
+						h.kqState().contribute.kqcl_SendMobKill(kqHandle, uint32(mPlayer.Char.ID), pts)
+					}
+				}
+				return
+			}
+		}
+	}
+	h.kqState().contribute.kqcl_SendMobKill(kqHandle, uint32(killer.Char.ID), pts)
 }
 
 // ============================================================================

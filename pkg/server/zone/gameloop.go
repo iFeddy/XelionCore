@@ -378,12 +378,15 @@ func (gl *MapGameLoop) tick1s() {
 			gl.zMap.handler.TickToggleSkills1s(p)
 		}
 
-		// Completar o cancelar ítems en casteo diferido (CastingTime > 0) y crafteo activo (Produce)
+		// Completar o cancelar ítems en casteo diferido (CastingTime > 0), crafteo activo (Produce) y Gather expirado (sp_Schedule_Gather @ 0x0046CB40)
 		if gl.zMap.handler != nil && p.PendingItemUse != nil {
 			gl.zMap.handler.tickPendingItemUse(p, now)
 		}
 		if gl.zMap.handler != nil && p.ActiveProduce != nil {
 			gl.zMap.handler.tickActiveProduce(p, now)
+		}
+		if gl.zMap.handler != nil && p.GatheringObj != 0 && !p.GatheringExpireAt.IsZero() && now.After(p.GatheringExpireAt) {
+			gl.zMap.handler.cancelPlayerGather(p)
 		}
 
 		// Rutina periódica de Minimon Auto-Use (UseItemMinimon_NormalRoutine / ChargedRoutine)

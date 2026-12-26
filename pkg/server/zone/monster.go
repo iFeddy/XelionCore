@@ -97,6 +97,9 @@ type ZoneMonster struct {
 	Men               uint16
 	KQKillPoint       uint16
 	BroadAtDead       bool
+	TurnSpeed         uint16
+	WalkChase         uint16
+	RoamingNumber     uint8
 	AtkHPRcvDly       uint16
 	AtkHPRcv          uint16
 	ResetInterval     uint8
@@ -129,8 +132,10 @@ type ZoneMonster struct {
 	LastMoveTick   time.Time
 	LastAttackAt   time.Time
 	LastDamagedAt  time.Time
-	LastPeaceHPAt  time.Time
-	LastAtkHPAt    time.Time
+	LastPeaceHPAt      time.Time
+	LastAtkHPAt        time.Time
+	NextPeaceChatAt    time.Time // MobChat.json Peace [Rate0, Rate1] ms
+	LastCycleTriggerAt time.Time // MobSettingEventCycle 1s tick
 	AttackSeqIndex int
 	LastSkillName  string
 	MobAI          *mobattack.MobAI
@@ -207,36 +212,52 @@ func NewZoneMonster(handle uint16, mobID uint16, name, mapID string, x, y int32,
 }
 
 // CheckAbStateResist replica ShineMob::so_AbnormalState_Resist (Zone.exe @ 0x00416660) y su
-// jump table en 0x004166F8 usando Abstate.SubDispelIndex (offset +0xF8) contra MobResist.shn (permille 0..1000).
+// jump table en 0x004166F8 usando Abstate.SubDispelIndex (offset +0xF8) contra MobResist.shn (permille 0..1000),
+// con fallback a las columnas legacy de MobInfoServer.shn (BloodingResi/StunResi/MoveSpeedResi/FearResi).
 // Retorna true si el monstruo resiste el estado anormal.
 func (m *ZoneMonster) CheckAbStateResist(subDispelIndex int) bool {
-	if m == nil || m.Resist == nil || subDispelIndex <= 0 {
+	if m == nil || subDispelIndex <= 0 {
 		return false
 	}
 	var res uint16
-	switch subDispelIndex {
-	case 1:
-		res = m.Resist.ResStun
-	case 2:
-		res = m.Resist.ResMoveSpeed
-	case 3:
-		res = m.Resist.ResFear
-	case 4:
-		res = m.Resist.ResDot
-	case 7:
-		res = m.Resist.ResReverse
-	case 8:
-		res = m.Resist.ResBinding
-	case 9:
-		res = m.Resist.ResMesmerize
-	case 10:
-		res = m.Resist.ResSeverBone
-	case 11:
-		res = m.Resist.ResKnockBack
-	case 12:
-		res = m.Resist.ResTBMinus
-	default:
-		return false
+	if m.Resist != nil {
+		switch subDispelIndex {
+		case 1:
+			res = m.Resist.ResStun
+		case 2:
+			res = m.Resist.ResMoveSpeed
+		case 3:
+			res = m.Resist.ResFear
+		case 4:
+			res = m.Resist.ResDot
+		case 7:
+			res = m.Resist.ResReverse
+		case 8:
+			res = m.Resist.ResBinding
+		case 9:
+			res = m.Resist.ResMesmerize
+		case 10:
+			res = m.Resist.ResSeverBone
+		case 11:
+			res = m.Resist.ResKnockBack
+		case 12:
+			res = m.Resist.ResTBMinus
+		default:
+			return false
+		}
+	} else if m.Template != nil {
+		switch subDispelIndex {
+		case 1:
+			res = m.Template.StunResi
+		case 2:
+			res = m.Template.MoveSpeedResi
+		case 3:
+			res = m.Template.FearResi
+		case 4:
+			res = m.Template.BloodingResi
+		default:
+			return false
+		}
 	}
 	if res == 0 {
 		return false
@@ -368,6 +389,12 @@ func (m *ZoneMonster) GetUseWeaponRate(idx int) uint16 {
 // y evalúa rand(1000) <= GetUseWeaponRate(i). Retorna (-1, nil) si ninguna arma aplica.
 // Requiere que el caller mantenga m.mu.Lock() o se invoque sin contención.
 func (m *ZoneMonster) SelectWeapon(now time.Time) (int, *MobWeaponEntry) {
+	return m.SelectWeaponWithCatalog(now, nil)
+}
+
+// SelectWeaponWithCatalog extiende SelectWeapon validando además el coste de SP de la skill
+// según Zone.exe ShineMob::so_mob_SelectWeapon (0x004AB8DF..0x004AB90A).
+func (m *ZoneMonster) SelectWeaponWithCatalog(now time.Time, ds *DataStore) (int, *MobWeaponEntry) {
 	if m == nil || m.Template == nil || len(m.Template.Weapons) == 0 {
 		return -1, nil
 	}
@@ -377,10 +404,16 @@ func (m *ZoneMonster) SelectWeapon(now time.Time) (int, *MobWeaponEntry) {
 				continue
 			}
 		}
+		we := &m.Template.Weapons[i]
+		if we.Skill != "" && ds != nil && ds.MobCatalog != nil {
+			if sdef := ds.MobCatalog.SkillsByInx[strings.ToLower(we.Skill)]; sdef != nil && sdef.DemandSP > 0 && m.CurSP < int(sdef.DemandSP) {
+				continue
+			}
+		}
 		rate := int(m.GetUseWeaponRate(i))
 		if rand.Intn(1000) <= rate {
 			m.CurWeaponIdx = i
-			return i, &m.Template.Weapons[i]
+			return i, we
 		}
 	}
 	m.CurWeaponIdx = -1

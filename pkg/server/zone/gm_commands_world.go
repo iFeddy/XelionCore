@@ -654,7 +654,8 @@ func killMonsterByGM(zm *ZoneMap, mob *ZoneMonster, killer *ZonePlayer) bool {
 		return false
 	}
 	mob.mu.Lock()
-	if mob.IsDead {
+	cheatProtected := !mob.IsKillableByCheat && (mob.Template != nil || mob.IsKillableByUser || mob.IsKillableByMob)
+	if mob.IsDead || cheatProtected {
 		mob.mu.Unlock()
 		return false
 	}

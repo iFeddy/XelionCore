@@ -74,10 +74,13 @@ type DataStore struct {
 	FishingStore       *fishingdata.Store
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
-	AdminLvCatalog     *AdminLvCatalog
-	MapInfoCatalog     *MapInfoCatalog
-	NpcSchedule        *NpcScheduleManager
-	SingleData         map[string]uint16 // SingleData.shn (CSingleDataMap: DMG_MinusArea, SenMaxLP, etc.)
+	AdminLvCatalog      *AdminLvCatalog
+	MapInfoCatalog      *MapInfoCatalog
+	NpcSchedule         *NpcScheduleManager
+	GatherCatalog       *GatherCatalog
+	ReactionTypeCatalog *ReactionTypeCatalog
+	ActionRangeCatalog  *ActionRangeCatalog
+	SingleData          map[string]uint16 // SingleData.shn (CSingleDataMap: DMG_MinusArea, SenMaxLP, etc.)
 }
 
 // GetMobRegen resuelve la configuración de respawn para baseMapID priorizando la carpeta correspondiente
@@ -433,6 +436,9 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 	ds.MapInfoCatalog = BuildMapInfoCatalog(ds.GetSHN("MapInfo"))
 	log.Printf("[Zone][Data] Indexed %d MapInfo.shn entries in O(1) MapInfoCatalog.", ds.MapInfoCatalog.Count())
 	ds.NpcSchedule = BuildNpcScheduleManager(ds.GetSHN("NpcSchedule"))
+	ds.GatherCatalog = BuildGatherCatalog(ds.GetSHN("Gather"), ds.ItemStore)
+	ds.ReactionTypeCatalog = BuildReactionTypeCatalog(ds.GetSHN("ReactionType"))
+	ds.ActionRangeCatalog = BuildActionRangeCatalog(ds.GetSHN("ActionRangeFactor"))
 
 	blockInfoPath := filepath.Join(dataDir, "BlockInfo")
 	ds.BlockInfo, err = blockinfo.LoadAll(blockInfoPath)

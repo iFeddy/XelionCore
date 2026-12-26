@@ -4,6 +4,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -52,11 +53,27 @@ type RandomOptionCatalog struct {
 
 // PartyBonusTables indexa PartyBonusByMember.shn, PartyBonusByLvDiff.shn y PartyBonusLimit.shn.
 type PartyBonusTables struct {
-	ByMember map[int]int      // count -> ratio (1000 = 100%)
-	ByLvDiff map[int]int      // abs(maxLv - memberLv) -> ratio (1000 = 100%)
-	MaxLvLim map[uint8]uint64 // level -> max bonus exp cap
-	MaxMemK  int
-	MaxDiffK int
+	ByMember    map[int]int      // eligibleCount -> ratio (1000 = 100%)
+	ByLvDiff    map[int]int      // signed (playerLv - mobLv) -> ratio (1000 = 100%)
+	LvDiffTable [301]int         // step-filled [-150..+150] (Zone.exe lh4ed_Load @ 0x00481A80)
+	HasLvDiff   bool             // true si PartyBonusByLvDiff.shn cargó filas
+	MaxLvLim    map[uint8]uint64 // level -> max bonus exp cap
+	MaxMemK     int
+	MaxDiffK    int
+}
+
+// LookupLvDiffHandicap replica LevelHandicap4ExpDrop::lh4ed_Handicap (re/XelZone.exe @ 0x00481810):
+// devuelve el multiplicador en permille (1000 = 100%) para diff = playerLv - mobLv.
+func (t *PartyBonusTables) LookupLvDiffHandicap(diff int) (int, bool) {
+	if t == nil || !t.HasLvDiff {
+		return 0, false
+	}
+	if diff < -150 {
+		diff = -150
+	} else if diff > 150 {
+		diff = 150
+	}
+	return t.LvDiffTable[diff+150], true
 }
 
 var (
@@ -197,18 +214,33 @@ func getPartyBonusTables(ds *DataStore) *PartyBonusTables {
 			}
 		}
 	}
-	if f := ds.GetSHN("PartyBonusByLvDiff"); f != nil {
+	if f := ds.GetSHN("PartyBonusByLvDiff"); f != nil && len(f.Rows) > 0 {
+		type lvPoint struct {
+			diff  int
+			ratio int
+		}
+		points := make([]lvPoint, 0, len(f.Rows))
 		for _, row := range f.Rows {
 			diff := int(int16(row.GetUint16("PB_LvDiff")))
-			if diff < 0 {
-				diff = -diff
-			}
 			ratio := int(row.GetUint16("PB_BonusRatio"))
 			t.ByLvDiff[diff] = ratio
+			points = append(points, lvPoint{diff: diff, ratio: ratio})
 			if diff > t.MaxDiffK {
 				t.MaxDiffK = diff
 			}
 		}
+		sort.Slice(points, func(i, j int) bool { return points[i].diff < points[j].diff })
+		// lh4ed_Load (re/XelZone.exe @ 0x00481A80): step-fill desde cada PB_LvDiff hasta +150
+		for _, pt := range points {
+			start := pt.diff
+			if start < -150 {
+				start = -150
+			}
+			for d := start; d <= 150; d++ {
+				t.LvDiffTable[d+150] = pt.ratio
+			}
+		}
+		t.HasLvDiff = true
 	}
 	if f := ds.GetSHN("PartyBonusLimit"); f != nil {
 		for _, row := range f.Rows {
@@ -316,34 +348,46 @@ func (h *Handler) HandleMonsterDeath(zMap *ZoneMap, mob *ZoneMonster, killer *Zo
 
 	// 2. Generación de Drops (Cen, Items, Cartas) + AutoPick + GameLog Tipo 6
 	// Zone.exe HitMeList::EnemyList::el_FindLooter @ 0x004822F0: el dueño/party del loot
-	// se determina por el mayor daño total acumulado (individual o suma de party), no por el último golpe.
-	looterOwnerCharID, looterPlayer := h.resolveTopDamageLooter(zMap, dmgSnap, killer)
-	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
-
-	// 2b. MobAbStateDropSetting.shn + GroupAbState.shn (Zone.exe BossFieldContent::MobAbstateCheckAtDead::macad_AbstateCheck @ 0x005D3880)
+	// se determina por el mayor daño total acumulado (individual o suma de party/raid), no por el último golpe.
+	// Zone.exe dilfs_ItemDrop @ 0x0048F12E + macad_AbstateCheck @ 0x005D3880: abStateCnt selecciona la tabla
+	// de drop para evaluar UNA sola vez (NO multiplica la tabla de loot).
+	abStateCnt := 0
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
-		if bonusDrops := mob.EvalAbStateDropBonusWithSkillCatalog(h.dataStore.MobCatalog, h.dataStore.SkillCatalog); bonusDrops > 0 {
-			for i := 0; i < bonusDrops; i++ {
-				h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, looterOwnerCharID, looterPlayer, killer)
-			}
-		}
+		abStateCnt = mob.EvalAbStateDropBonusWithSkillCatalog(h.dataStore.MobCatalog, h.dataStore.SkillCatalog)
 	}
+	looterOwnerCharID, looterPlayer := h.resolveTopDamageLooter(zMap, dmgSnap, killer)
+	h.generateMonsterDrops(zMap, mobID, mobInx, mobHandle, mobX, mobY, mobLevel, expRange, allCanLoot, abStateCnt, looterOwnerCharID, looterPlayer, killer)
 
 	// 2c. StateMob.shn: al morir un ConditionMobInx, limpiar AbStates vinculados en TargetMobInx vivos
 	h.EvaluateStateMobOnDeath(zMap, mob)
 
-	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 / 0x2458), MobKillLog.shn y BroadAtDead (0x244C)
+	// 3. Anuncio oficial MobKillAnnounce.shn (0x2459 S2C global + 0x2458 S2S), MobKillLog.shn y BroadAtDead (0x244C S2S)
 	if h.dataStore != nil && h.dataStore.MobCatalog != nil {
 		if textIdx, hasAnn := h.dataStore.MobCatalog.KillAnnounce[mobID]; hasAnn {
 			h.broadcastMobKillAnnounce(zMap, textIdx)
 		}
 		if h.dataStore.MobCatalog.KillLog[mobID] && h.gameLogDispatcher != nil {
-			h.gameLogDispatcher.EnqueueType8(7, looterOwnerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
+			// AxialListMobKillLog::ali_Work (re/XelZone.exe @ 0x00429590): registrar cada jugador participante
+			loggedAny := false
+			for cid, dmg := range dmgSnap {
+				if cid > 0 && dmg > 0 {
+					h.gameLogDispatcher.EnqueueType8(7, cid, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
+					loggedAny = true
+				}
+			}
+			if !loggedAny && looterOwnerCharID > 0 {
+				h.gameLogDispatcher.EnqueueType8(7, looterOwnerCharID, zMap.MapID, int(mobX), int(mobY), 0, int(mobID))
+			}
 		}
 	}
 	if mob.BroadAtDead {
+		// ShineMob::so_KilledBy (re/XelZone.exe @ 0x00432A6C): 0x244C PROTO_NC_BAT_MOBSLAYER_CMD es S2S -> WorldManager
 		if pkt := buildMobSlayerPacket(mob); pkt != nil {
-			zMap.Broadcast(pkt, 0)
+			h.DispatchWMS("wms_NC_BAT_MOBSLAYER_CMD", map[string]interface{}{
+				"mob_id":  mobID,
+				"map":     zMap.MapID,
+				"payload": pkt.Data(),
+			})
 		}
 	}
 
@@ -407,15 +451,59 @@ func (h *Handler) resolvePartyMembersInRange(zMap *ZoneMap, partyNo int, mobX, m
 // distributeMonsterExp replica HitMeList::EnemyList::el_ExpDistribute (0x004828B0 -> 0x00483360),
 // GroupExpDistribute::NearFriendInformationSummary (0x00482500 - 0x004826B0) y la curva
 // ExpRecalculation.json byLevelDiff (0x00481810).
+// resolveRaidMembersInRange replica rt_GetNearRaidPlayer (re/XelZone.exe @ 0x005CE6D0):
+// devuelve los miembros vivos de la raid raidID en zMap dentro de expRange del mob.
+func (h *Handler) resolveRaidMembersInRange(zMap *ZoneMap, raidID int, mobX, mobY int32, expRange int) []*ZonePlayer {
+	if zMap == nil || raidID <= 0 {
+		return nil
+	}
+	var inRange []*ZonePlayer
+	for _, p := range zMap.GetPlayers() {
+		if p == nil || p.Char == nil || p.State == 3 || p.Char.CurHP <= 0 || p.RaidID != raidID {
+			continue
+		}
+		px, py := p.GetPosition()
+		if math.Hypot(float64(px-int(mobX)), float64(py-int(mobY))) <= float64(expRange) {
+			inRange = append(inRange, p)
+		}
+	}
+	return inRange
+}
+
 func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, mobX, mobY int32, mobLevel uint8, monEXP uint32, expRange int, dmgSnap map[int]uint64, killer *ZonePlayer) {
 	if monEXP == 0 {
 		return
 	}
 
-	// 1. Agrupar contribuciones de daño por entidad (solo o party) dentro de expRange
+	// 1. Agrupar contribuciones de daño por entidad (Raid, Party o Solo) dentro de expRange
+	// Paridad Zone.exe el_ExpDistribute (0x004828B0) + ed_FindReidInfo (0x00483190).
+	const raidKeyBase = 1_000_000_000
 	groupsByKey := make(map[int]*expAttackerGroup)
 	var orderedGroups []*expAttackerGroup
 	var totalDmg uint64
+
+	resolveGroupForPlayer := func(p *ZonePlayer) (key int, partyNo int, members []*ZonePlayer) {
+		if p.RaidID > 0 {
+			members = h.resolveRaidMembersInRange(zMap, p.RaidID, mobX, mobY, expRange)
+			if len(members) == 0 {
+				members = []*ZonePlayer{p}
+			}
+			return raidKeyBase + p.RaidID, 0, members
+		}
+		if h.charRepo != nil {
+			if pno, _, _, err := h.charRepo.GetPartyByChar(p.Char.ID); err == nil && pno > 0 {
+				partyNo = pno
+			}
+		}
+		if partyNo > 0 {
+			members = h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
+			if len(members) == 0 {
+				members = []*ZonePlayer{p}
+			}
+			return partyNo, partyNo, members
+		}
+		return -p.Char.ID, 0, []*ZonePlayer{p}
+	}
 
 	addContributor := func(p *ZonePlayer, dmg uint64) {
 		if p == nil || p.Char == nil || p.State == 3 || dmg == 0 {
@@ -425,25 +513,9 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 		if math.Hypot(float64(px-int(mobX)), float64(py-int(mobY))) > float64(expRange) {
 			return
 		}
-		partyNo := 0
-		if h.charRepo != nil {
-			if pno, _, _, err := h.charRepo.GetPartyByChar(p.Char.ID); err == nil && pno > 0 {
-				partyNo = pno
-			}
-		}
-		key := -p.Char.ID
-		if partyNo > 0 {
-			key = partyNo
-		}
+		key, partyNo, members := resolveGroupForPlayer(p)
 		grp, exists := groupsByKey[key]
 		if !exists {
-			var members []*ZonePlayer
-			if partyNo > 0 {
-				members = h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
-			}
-			if len(members) == 0 {
-				members = []*ZonePlayer{p}
-			}
 			grp = &expAttackerGroup{
 				partyNo: partyNo,
 				members: members,
@@ -462,19 +534,7 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 	}
 	// Fallback cuando el mob muere sin daño registrado en DamageContrib (ej. kill directo/test)
 	if len(orderedGroups) == 0 && killer != nil && killer.Char != nil && killer.State != 3 {
-		partyNo := 0
-		if h.charRepo != nil {
-			if pno, _, _, err := h.charRepo.GetPartyByChar(killer.Char.ID); err == nil && pno > 0 {
-				partyNo = pno
-			}
-		}
-		var members []*ZonePlayer
-		if partyNo > 0 {
-			members = h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
-		}
-		if len(members) == 0 {
-			members = []*ZonePlayer{killer}
-		}
+		_, partyNo, members := resolveGroupForPlayer(killer)
 		orderedGroups = append(orderedGroups, &expAttackerGroup{
 			partyNo: partyNo,
 			dmg:     1,
@@ -503,7 +563,7 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 			continue
 		}
 
-		// Party / Raid: NearFriendInformationSummary (Zone.exe 0x00482500 - 0x004826B0)
+		// Party / Raid: NearFriendInformationSummary (Zone.exe 0x00482500 - 0x004826B0 + lid_Call 0x004834F0)
 		// 1. nfis_TopLevelFind
 		var topLv uint8
 		for _, p := range grp.members {
@@ -512,29 +572,38 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 			}
 		}
 
-		// 2. nfis_BonusCheck (0x00482500): sumBase = Σ(lv+5)^2, sumBonus = Σ(lv^2) para (topLv - lv) <= 20
+		// 2. nfis_BonusCheck (0x00482500):
+		//    - sumBase = Σ(lv+5)^2
+		//    - sumBonus = Σ(lv^2) para (topLv - lv) <= 20
+		//    - eligibleBonusMembers = cantidad de miembros con (topLv - lv) <= 20 (lid_Call @ 0x00483538)
 		var sumBase, sumBonus uint64
-		for _, p := range grp.members {
+		eligibleBonusMembers := 0
+		eligibleFlags := make([]bool, nMembers)
+		for i, p := range grp.members {
 			lv := uint64(p.Char.Level)
 			sumBase += (lv + 5) * (lv + 5)
 			if int(topLv)-int(p.Char.Level) <= 20 {
 				sumBonus += lv * lv
+				eligibleBonusMembers++
+				eligibleFlags[i] = true
 			}
 		}
 		if sumBase == 0 {
 			continue
 		}
 
-		// 3. Ratio de bonus por cantidad de miembros (acotado a MaxMemK, sin extrapolación lineal)
+		// 3. Ratio de bonus por cantidad de miembros ELEGIBLES (lid_Call @ 0x00483538..0x00483557)
 		memberRatio := 1000
-		if partyTables != nil {
-			if r, ok := partyTables.ByMember[nMembers]; ok {
-				memberRatio = r
-			} else if nMembers > partyTables.MaxMemK && partyTables.MaxMemK > 0 {
-				memberRatio = partyTables.ByMember[partyTables.MaxMemK]
+		if eligibleBonusMembers > 0 {
+			if partyTables != nil {
+				if r, ok := partyTables.ByMember[eligibleBonusMembers]; ok {
+					memberRatio = r
+				} else if eligibleBonusMembers > partyTables.MaxMemK && partyTables.MaxMemK > 0 {
+					memberRatio = partyTables.ByMember[partyTables.MaxMemK]
+				}
+			} else if h.dataStore != nil && h.dataStore.CombatStore != nil {
+				memberRatio = h.dataStore.CombatStore.GetPartyExpBonus(eligibleBonusMembers)
 			}
-		} else if h.dataStore != nil && h.dataStore.CombatStore != nil {
-			memberRatio = h.dataStore.CombatStore.GetPartyExpBonus(nMembers)
 		}
 
 		var bonusPool uint64
@@ -542,22 +611,53 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 			bonusPool = (groupExp * uint64(memberRatio-1000)) / 1000
 		}
 
-		for _, p := range grp.members {
+		// 4. nfis_ExpBase (0x004825A0) + nfis_ExpBonus (0x00482620)
+		shares := make([]uint64, nMembers)
+		for i, p := range grp.members {
 			lv := uint64(p.Char.Level)
-			// nfis_ExpBase (0x004825A0): floor(groupExp * (lv+5)^2 / sumBase)
 			share := (groupExp * (lv + 5) * (lv + 5)) / sumBase
-			// nfis_ExpBonus (0x00482620): floor(bonusPool * lv^2 / sumBonus) si topLv - lv <= 20
-			if int(topLv)-int(p.Char.Level) <= 20 && sumBonus > 0 && bonusPool > 0 {
+			if eligibleFlags[i] && sumBonus > 0 && bonusPool > 0 {
 				share += (bonusPool * lv * lv) / sumBonus
 			}
-			// nfis_ExpLimitCut (0x00482560): PartyBonusLimit.shn
-			if partyTables != nil {
-				if lim, ok := partyTables.MaxLvLim[p.Char.Level]; ok && lim > 0 && share > lim {
-					share = lim
+			shares[i] = share
+		}
+
+		// 5. nfis_ExpLimitCut (0x00482560) + redistribución de excedente (lid_Call @ 0x00483596..0x0048359F)
+		if partyTables != nil && len(partyTables.MaxLvLim) > 0 {
+			var overflow uint64
+			capped := make([]bool, nMembers)
+			for i, p := range grp.members {
+				if lim, ok := partyTables.MaxLvLim[p.Char.Level]; ok && lim > 0 && shares[i] > lim {
+					overflow += shares[i] - lim
+					shares[i] = lim
+					capped[i] = true
 				}
 			}
+			if overflow > 0 {
+				var uncappedWeight uint64
+				for i, p := range grp.members {
+					if !capped[i] && eligibleFlags[i] {
+						lv := uint64(p.Char.Level)
+						uncappedWeight += lv * lv
+					}
+				}
+				if uncappedWeight > 0 {
+					for i, p := range grp.members {
+						if !capped[i] && eligibleFlags[i] {
+							lv := uint64(p.Char.Level)
+							shares[i] += (overflow * lv * lv) / uncappedWeight
+							if lim, ok := partyTables.MaxLvLim[p.Char.Level]; ok && lim > 0 && shares[i] > lim {
+								shares[i] = lim
+							}
+						}
+					}
+				}
+			}
+		}
 
-			share = h.applyLevelDiffAndPlayerExpBonuses(p, share, mobLevel)
+		// 6. nfis_ExpDistribute (0x004826B0)
+		for i, p := range grp.members {
+			share := h.applyLevelDiffAndPlayerExpBonuses(p, shares[i], mobLevel)
 			if share > 0 {
 				h.AddPlayerExpAndCheckLevelUp(p, share, mobID, mobHandle, mobX, mobY, zMap.MapID)
 			}
@@ -565,8 +665,9 @@ func (h *Handler) distributeMonsterExp(zMap *ZoneMap, mobID, mobHandle uint16, m
 	}
 }
 
-// applyLevelDiffAndPlayerExpBonuses aplica la curva oficial ExpRecalculation.json byLevelDiff (0x00481810)
-// y los multiplicadores de EXP del jugador (AbState SAA_EXPRATE + RestExp) acotados a Common.MaxExpBonus.
+// applyLevelDiffAndPlayerExpBonuses aplica PartyBonusByLvDiff.shn (lh4ed_Handicap @ 0x00481810,
+// con fallback a ExpRecalculation.json byLevelDiff) y los multiplicadores de EXP del jugador
+// (AbState SAA_EXPRATE + ChargedBuff + RestExp) acotados a Common.MaxExpBonus.
 func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint64, mobLevel uint8) uint64 {
 	if p == nil || p.Char == nil || baseExp == 0 {
 		return 0
@@ -576,12 +677,20 @@ func (h *Handler) applyLevelDiffAndPlayerExpBonuses(p *ZonePlayer, baseExp uint6
 		return 0
 	}
 
-	// 1. Curva por diferencia de nivel (playerLevel - mobLevel)
+	// 1. Curva oficial por diferencia de nivel (playerLevel - mobLevel)
 	exp := baseExp
-	if h.dataStore != nil && h.dataStore.CombatStore != nil {
-		diff := int(p.Char.Level) - int(mobLevel)
-		lvRate := h.dataStore.CombatStore.GetLevelDiffExpRate(diff)
-		if lvRate <= 0 {
+	diff := int(p.Char.Level) - int(mobLevel)
+	lvRate := -1
+	if pt := getPartyBonusTables(h.dataStore); pt != nil {
+		if r, ok := pt.LookupLvDiffHandicap(diff); ok {
+			lvRate = r
+		}
+	}
+	if lvRate < 0 && h.dataStore != nil && h.dataStore.CombatStore != nil {
+		lvRate = h.dataStore.CombatStore.GetLevelDiffExpRate(diff)
+	}
+	if lvRate >= 0 {
+		if lvRate == 0 {
 			return 0
 		}
 		exp = (exp * uint64(lvRate)) / 1000
@@ -645,18 +754,6 @@ func (h *Handler) getRestExpAddRate(p *ZonePlayer) int {
 		return 0
 	}
 	return common.RestExpRate - 1000
-}
-
-func (h *Handler) applyRestExpBonus(p *ZonePlayer, baseExp uint64) uint64 {
-	add := h.getRestExpAddRate(p)
-	if add <= 0 {
-		return baseExp
-	}
-	boosted := (baseExp * uint64(1000+add)) / 1000
-	if boosted <= baseExp {
-		return baseExp
-	}
-	return boosted
 }
 
 // AddPlayerExpAndCheckLevelUp añade EXP al jugador, gestiona múltiples subidas de nivel y emite paquetes + GameLog.
@@ -824,19 +921,19 @@ func (h *Handler) resolveTopDamageLooter(zMap *ZoneMap, dmgSnap map[int]uint64, 
 	entities := make(map[int]*dmgEntity)
 	var best *dmgEntity
 
+	const raidKeyBase = 1_000_000_000
 	for cid, d := range dmgSnap {
 		if cid <= 0 || d == 0 {
 			continue
 		}
-		partyNo := 0
-		if h.charRepo != nil {
-			if pno, _, _, err := h.charRepo.GetPartyByChar(cid); err == nil && pno > 0 {
-				partyNo = pno
-			}
-		}
+		pObj := h.findPlayerInMapByCharID(zMap, cid)
 		key := -cid
-		if partyNo > 0 {
-			key = partyNo
+		if pObj != nil && pObj.RaidID > 0 {
+			key = raidKeyBase + pObj.RaidID
+		} else if h.charRepo != nil {
+			if pno, _, _, err := h.charRepo.GetPartyByChar(cid); err == nil && pno > 0 {
+				key = pno
+			}
 		}
 		ent := entities[key]
 		if ent == nil {
@@ -847,7 +944,7 @@ func (h *Handler) resolveTopDamageLooter(zMap *ZoneMap, dmgSnap map[int]uint64, 
 		if d > ent.topCharDmg || (d == ent.topCharDmg && (ent.topCharID == 0 || cid < ent.topCharID)) {
 			ent.topCharDmg = d
 			ent.topCharID = cid
-			ent.topPlayer = h.findPlayerInMapByCharID(zMap, cid)
+			ent.topPlayer = pObj
 		}
 	}
 
@@ -909,13 +1006,62 @@ func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange in
 	}
 }
 
-func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx string, mobHandle uint16, mobX, mobY int32, mobLevel uint8, expRange int, allCanLoot bool, ownerCharID int, looterPlayer *ZonePlayer, killer *ZonePlayer) {
+// computeDropStages replica el doble roll oficial de dilfs_ItemDrop (0x0048EF80) + dilfs_DropByRate (0x0048E9A8):
+//   - Stage 1 (permille /1000): lvHandicap + paramDropRateBonus (AbDropRate + ChargedBuff)
+//   - Stage 2 (permille /1000): 1000 + paramDropRateBonus + FieldDropRateBonus
+func computeDropStages(zMap *ZoneMap, killer *ZonePlayer, mobLevel uint8) (stage1Permille int, stage2Mult int) {
+	lvHandicap := 1000
+	paramBonus := 0
+	if killer != nil && killer.Char != nil {
+		diff := int(killer.Char.Level) - int(mobLevel)
+		if diff >= 0 {
+			lvHandicap = (10 - diff) * 100
+			if lvHandicap < 0 {
+				lvHandicap = 0
+			}
+		}
+		if killer.AbDropRate != 0 {
+			paramBonus += killer.AbDropRate
+		}
+		if killer.ChargedBonuses.DropRatePermille > 0 {
+			paramBonus += killer.ChargedBonuses.DropRatePermille
+		}
+	}
+	stage1Permille = lvHandicap + paramBonus
+	if stage1Permille < 0 {
+		stage1Permille = 0
+	}
+	stage2Mult = 1000 + paramBonus
+	if zMap != nil && zMap.FieldDropRateBonus != 0 {
+		stage2Mult += zMap.FieldDropRateBonus
+	}
+	if stage2Mult < 0 {
+		stage2Mult = 0
+	}
+	return stage1Permille, stage2Mult
+}
+
+// rollDropTwoStage ejecuta el doble roll oficial de re/XelZone.exe (dilfs_DropByRate @ 0x0048E9A8..0x0048E9F0):
+//   1) rand(1000) < stage1Permille
+//   2) rand(1_000_000) < baseRate * stage2Mult / 1000
+func rollDropTwoStage(baseRate, stage1Permille, stage2Mult int) bool {
+	if baseRate <= 0 || stage1Permille <= 0 || stage2Mult <= 0 {
+		return false
+	}
+	if stage1Permille < 1000 && rand.Intn(1000) >= stage1Permille {
+		return false
+	}
+	effRate := effectiveDropRate(baseRate, stage2Mult)
+	return effRate > 0 && rand.Intn(1_000_000) < effRate
+}
+
+func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx string, mobHandle uint16, mobX, mobY int32, mobLevel uint8, expRange int, allCanLoot bool, abStateCnt int, ownerCharID int, looterPlayer *ZonePlayer, killer *ZonePlayer) {
 	if h.dataStore == nil || h.itemStore == nil {
 		return
 	}
 
-	dropMult := computeDropRateMultiplier(zMap, killer, mobLevel)
-	if dropMult <= 0 {
+	stage1Permille, stage2Mult := computeDropStages(zMap, killer, mobLevel)
+	if stage1Permille <= 0 || stage2Mult <= 0 {
 		return
 	}
 
@@ -935,56 +1081,59 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 	// A. Drops de tabla oficial (ItemDropTable.json + ItemDropGroup.json)
 	if h.dataStore.DropStore != nil {
 		if tbl, ok := h.dataStore.DropStore.GetMobDrop(mobInx); ok && tbl != nil {
-			excluded := make(map[string]bool, len(tbl.ExcludedItems))
-			for _, ex := range tbl.ExcludedItems {
-				excluded[strings.ToLower(strings.TrimSpace(ex))] = true
-			}
+			// dilfs_Drop (0x0048EC64): validar MapArea ("-" = cualquier mapa)
+			mapArea := strings.TrimSpace(tbl.MapArea)
+			areaOK := mapArea == "" || mapArea == "-" || strings.EqualFold(mapArea, zMap.EffectiveBaseMapID()) || strings.EqualFold(mapArea, zMap.MapID)
+			// dilfs_ItemDrop (0x0048F12E): validar abStateCnt mínimo requerido por la tabla
+			abOK := tbl.AbStateCnt <= 0 || abStateCnt >= tbl.AbStateCnt
 
-			// 1. Money / Cen
-			if tbl.Money.Rate > 0 && tbl.Money.Max >= tbl.Money.Min && tbl.Money.Max > 0 {
-				effRate := effectiveDropRate(tbl.Money.Rate, dropMult)
-				if effRate > 0 && rand.Intn(1_000_000) < effRate {
-					cenAmt := tbl.Money.Min
-					if tbl.Money.Max > tbl.Money.Min {
-						cenAmt += rand.Intn(tbl.Money.Max - tbl.Money.Min + 1)
-					}
-					if cenAmt > 0 {
-						dx, dy := offsetPos()
-						moneyItemID := h.resolveMoneyItemID()
-						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
-						_ = zMap.SpawnMonsterDrop(moneyItemID, uint32(cenAmt), cenAmt, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, true, nil)
-						if h.gameLogDispatcher != nil {
-							h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
+			if areaOK && abOK {
+				excluded := make(map[string]bool, len(tbl.ExcludedItems))
+				for _, ex := range tbl.ExcludedItems {
+					excluded[strings.ToLower(strings.TrimSpace(ex))] = true
+				}
+
+				// 1. Money / Cen
+				if tbl.Money.Rate > 0 && tbl.Money.Max >= tbl.Money.Min && tbl.Money.Max > 0 {
+					if rollDropTwoStage(tbl.Money.Rate, stage1Permille, stage2Mult) {
+						cenAmt := tbl.Money.Min
+						if tbl.Money.Max > tbl.Money.Min {
+							cenAmt += rand.Intn(tbl.Money.Max - tbl.Money.Min + 1)
+						}
+						if cenAmt > 0 {
+							dx, dy := offsetPos()
+							moneyItemID := h.resolveMoneyItemID()
+							dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
+							_ = zMap.SpawnMonsterDrop(moneyItemID, uint32(cenAmt), cenAmt, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, true, nil)
+							if h.gameLogDispatcher != nil {
+								h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
+							}
 						}
 					}
 				}
-			}
 
-			// 2. TradeBoxes
-			for _, tb := range tbl.TradeBoxes {
-				effRate := effectiveDropRate(tb.Rate, dropMult)
-				if effRate <= 0 {
-					continue
-				}
-				if rand.Intn(1_000_000) < effRate {
-					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
-					h.rollAndSpawnDropEntry(zMap, tb.Box, 1, 0, 0, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
-				}
-			}
-
-			// 3. Drops regulares o grupos
-			for _, de := range tbl.Drops {
-				effRate := effectiveDropRate(de.Rate, dropMult)
-				if effRate <= 0 {
-					continue
-				}
-				if rand.Intn(1_000_000) < effRate {
-					qty := de.Num
-					if qty <= 0 {
-						qty = 1
+				// 2. TradeBoxes
+				for _, tb := range tbl.TradeBoxes {
+					if rollDropTwoStage(tb.Rate, stage1Permille, stage2Mult) {
+						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
+						h.rollAndSpawnDropEntry(zMap, tb.Box, 1, 0, 0, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
 					}
-					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
-					h.rollAndSpawnDropEntry(zMap, de.Item, qty, de.MinUpgrade, de.MaxUpgrade, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
+				}
+
+				// 3. Drops regulares o grupos
+				for _, de := range tbl.Drops {
+					// dilfs_Drop (0x0048ECF6): solo entradas con rule == 'r' (saltea rule == '-')
+					if r := strings.TrimSpace(de.Rule); r != "" && !strings.EqualFold(r, "r") {
+						continue
+					}
+					// dilfs_DropByRate (0x0048EA15): Num == 0 es entrada deshabilitada/agotada (NO cantidad de ítems; -1/0xFFFF = ilimitado)
+					if de.Num == 0 {
+						continue
+					}
+					if rollDropTwoStage(de.Rate, stage1Permille, stage2Mult) {
+						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
+						h.rollAndSpawnDropEntry(zMap, de.Item, 1, de.MinUpgrade, de.MaxUpgrade, excluded, offsetPos, mobHandle, dropOwner, dropFFA, killer)
+					}
 				}
 			}
 		}
@@ -994,12 +1143,7 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 	if h.dataStore.CollectCatalog != nil && mobInx != "" {
 		cards := h.dataStore.CollectCatalog.CardsForMob(mobInx)
 		for _, c := range cards {
-			effRate := effectiveDropRate(int(c.DropRate), dropMult)
-			if effRate <= 0 {
-				continue
-			}
-			// CC_CardGetRate en Fiesta está en escala por 1,000,000
-			if rand.Intn(1_000_000) < effRate {
+			if rollDropTwoStage(int(c.DropRate), stage1Permille, stage2Mult) {
 				if info, ok := h.itemStore.GetItemInfoByName(c.ItemInx); ok && info != nil {
 					dx, dy := offsetPos()
 					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
@@ -1027,13 +1171,16 @@ func (h *Handler) rollAndSpawnDropEntry(
 	killer *ZonePlayer,
 ) {
 	itemInx := targetInx
+	var groupUpgradeRates []int
 	if entries, isGrp := h.dataStore.DropStore.GetGroup(targetInx); isGrp && len(entries) > 0 {
 		chosen := entries[rand.Intn(len(entries))]
 		itemInx = chosen.ItemID
+		groupUpgradeRates = chosen.UpgradeRates
+		// ItemAttrCls_DwrdLot::iac_DropItemMake (0x0063F990): MinQuantity + ((MaxQuantity - MinQuantity + 1) * rand(1000)) / 1000
 		if chosen.MaxQuantity >= chosen.MinQuantity && chosen.MaxQuantity > 0 {
 			qty = chosen.MinQuantity
 			if chosen.MaxQuantity > chosen.MinQuantity {
-				qty += rand.Intn(chosen.MaxQuantity - chosen.MinQuantity + 1)
+				qty += ((chosen.MaxQuantity - chosen.MinQuantity + 1) * rand.Intn(1000)) / 1000
 			}
 		}
 	}
@@ -1067,6 +1214,11 @@ func (h *Handler) rollAndSpawnDropEntry(
 	}
 
 	flags := qty
+	// dilig_Drop (re/XelZone.exe @ 0x0048E4A8): topear upgrade por ItemInfo.UpLimit ([edx+0xF0])
+	maxAllowedUp := int(info.UpLimit)
+	if maxAllowedUp <= 0 {
+		maxAllowedUp = 15
+	}
 	var upgradeLv byte
 	if maxUp > 0 || minUp > 0 {
 		if minUp < 0 {
@@ -1079,10 +1231,31 @@ func (h *Handler) rollAndSpawnDropEntry(
 		if maxUp > minUp {
 			upg += rand.Intn(maxUp - minUp + 1)
 		}
-		if upg > 15 {
-			upg = 15
+		if upg > maxAllowedUp {
+			upg = maxAllowedUp
 		}
 		upgradeLv = byte(upg)
+	} else if len(groupUpgradeRates) > 0 {
+		// ItemAttrCls_Weapon::iac_DropItemMake (0x0063F9DF): umbrales acumulados UpgradeRates[0..15] sobre rand(1000)
+		hasRates := false
+		for _, r := range groupUpgradeRates {
+			if r > 0 {
+				hasRates = true
+				break
+			}
+		}
+		if hasRates {
+			roll := rand.Intn(1000)
+			for lvl, threshold := range groupUpgradeRates {
+				if threshold > roll {
+					if lvl > maxAllowedUp {
+						lvl = maxAllowedUp
+					}
+					upgradeLv = byte(lvl)
+					break
+				}
+			}
+		}
 	}
 
 	opts := h.RollItemRandomOptions(info.InxName)
@@ -1410,24 +1583,38 @@ func buildMobSlayerPacket(mob *ZoneMonster) *protocol.PacketWriter {
 	return pw
 }
 
+// broadcastMobKillAnnounce replica ShineMob::so_KilledBy (re/XelZone.exe @ 0x004329F6..0x00432A5E):
+//   - S2C: difunde PROTO_NC_BAT_CLIENT_MOB_KILL_ANNOUNCE_CMD (0x2459, 4B nTextIndex) a TODOS los clientes conectados del Zone.
+//   - S2S: despacha PROTO_NC_BAT_WORLD_MOB_KILL_ANNOUNCE_CMD (0x2458, 4B) exclusivamente por el bus S2S hacia WorldManager (nunca a clientes TCP).
 func (h *Handler) broadcastMobKillAnnounce(zMap *ZoneMap, textIndex uint32) {
 	cliCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_CLIENT_MOB_KILL_ANNOUNCE_CMD)
 	cliCmd.WriteUint32(textIndex)
-	if zMap != nil {
-		zMap.Broadcast(cliCmd, 0)
-	}
 
-	wldCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_WORLD_MOB_KILL_ANNOUNCE_CMD)
-	wldCmd.WriteUint32(textIndex)
+	sentClients := make(map[*network.Client]bool)
 	h.mu.RLock()
 	clients := make([]*network.Client, 0, len(h.players))
 	for c := range h.players {
 		clients = append(clients, c)
+		sentClients[c] = true
 	}
 	h.mu.RUnlock()
 	for _, c := range clients {
-		_ = c.SendPacket(wldCmd)
+		_ = c.SendPacket(cliCmd)
 	}
+	if zMap != nil {
+		for _, p := range zMap.GetPlayers() {
+			if p != nil && p.Client != nil && !sentClients[p.Client] {
+				_ = p.Client.SendPacket(cliCmd)
+			}
+		}
+	}
+
+	wldCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_WORLD_MOB_KILL_ANNOUNCE_CMD)
+	wldCmd.WriteUint32(textIndex)
+	h.DispatchWMS("wms_NC_BAT_WORLD_MOB_KILL_ANNOUNCE_CMD", map[string]interface{}{
+		"text_index": textIndex,
+		"payload":    wldCmd.Data(),
+	})
 }
 
 // handleAutoPickReq implementa PROTO_NC_CHAR_CLIENT_AUTO_PICK_REQ (0x10BC -> CALL usp_Char_SetAutoPick).

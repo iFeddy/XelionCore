@@ -368,9 +368,14 @@ func (h *Handler) evaluateItemAction(player *ZonePlayer, actionID uint32) bool {
 			return false
 		}
 	}
-	// Evaluar probabilidad de condición en ItemActionCondition.shn
+	// Evaluar probabilidad y ActionRangeFactor.shn (RangeCondition::_check @ 0x005CEEF0) en ItemActionCondition.shn
 	if act.ConditionID > 0 {
 		if cond, hasCond := h.lookupItemActionCondition(act.ConditionID); hasCond {
+			if cond.ConditionActivity == 0 && h.dataStore != nil && h.dataStore.ActionRangeCatalog != nil && player.Char != nil {
+				if !h.dataStore.ActionRangeCatalog.CheckRange(cond.ConditionValue, player.Char.CurHP, player.MaxHP, player.Char.CurSP, player.MaxSP, uint8(player.Char.Level)) {
+					return false
+				}
+			}
 			if cond.ActivityRate > 0 && cond.ActivityRate < 1000 && rand.Intn(1000) >= int(cond.ActivityRate) {
 				return false
 			}

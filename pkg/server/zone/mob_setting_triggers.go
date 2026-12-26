@@ -294,7 +294,81 @@ func (m *ZoneMap) executeNPCAction(mob *ZoneMonster, actor *ZonePlayer, act npc.
 		return true
 
 	case "notice":
-		m.BroadcastMobChat(mob, act.Type)
+		// NPCAction.json Notice (act.Type = "Totem01".."Totem04","Boar"): resolver texto en Script o emitir aviso en AOI
+		msg := act.Type
+		if ds != nil && ds.Script != nil {
+			if s, ok := ds.Script.Get("Notice", act.Type); ok && s != "" {
+				msg = s
+			} else if s, ok := ds.Script.Get("MobChat", act.Type); ok && s != "" {
+				msg = s
+			}
+		}
+		if msg != "" && m.grid != nil {
+			mx, my := mob.GetPosition()
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONECHAT_CMD)
+			pw.WriteByte(0)
+			pw.WriteUint16(mob.Handle)
+			if len(msg) > 250 {
+				msg = msg[:250]
+			}
+			pw.WriteByte(byte(len(msg)))
+			pw.WriteByte(0x02)
+			pw.WriteByte(0)
+			pw.WriteByte(0)
+			pw.WriteString(msg, len(msg))
+			m.grid.BroadcastAOI(pw, mx, my, 0)
+		}
+		return true
+
+	case "link":
+		if actor != nil && m.handler != nil && act.Type != "" && act.Type != "-" {
+			m.handler.triggerGateWarp(actor, act.Type)
+			return true
+		}
+		return false
+
+	case "skill":
+		if act.Type == "" || act.Type == "-" {
+			return false
+		}
+		m.EvaluateMobSettingTriggers(mob, actor, MobSettingEvent{
+			Type:      MobSettingEventSkill,
+			SkillName: act.Type,
+			Now:       ev.Now,
+		})
+		if actor != nil && m.handler != nil && ds != nil && ds.MobCatalog != nil {
+			if sdef := ds.MobCatalog.SkillsByInx[strings.ToLower(act.Type)]; sdef != nil && sdef.StaName != "" && sdef.StaName != "-" {
+				if abID, dur, def, sub, ok := m.handler.resolveAbStateInfo(sdef.StaName, sdef.StaStrength); ok {
+					m.handler.applyOneAbStateToPlayer(actor, abID, sdef.StaName, sdef.StaStrength, dur, def != nil && def.DispelIndex != 2, sub)
+				}
+			}
+		}
+		return true
+
+	case "gtieffect":
+		if m.grid != nil {
+			mx, my := mob.GetPosition()
+			effID := uint32(act.X)
+			if effID == 0 {
+				effID = uint32(act.ID)
+			}
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_OBJECT_EFFECT_CMD)
+			pw.WriteUint16(mob.Handle)
+			pw.WriteUint32(effID)
+			m.grid.BroadcastAOI(pw, mx, my, 0)
+			return true
+		}
+		return false
+
+	case "dmgabsorb":
+		mob.mu.Lock()
+		if act.X > 0 {
+			mob.CurHP += int(act.X)
+			if mob.CurHP > mob.MaxHP {
+				mob.CurHP = mob.MaxHP
+			}
+		}
+		mob.mu.Unlock()
 		return true
 
 	case "calllua":

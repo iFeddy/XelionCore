@@ -126,6 +126,10 @@ type MobTemplate struct {
 	FamilyArea        int
 	FamilyRescueArea  int
 	FamilyRescueCnt   int
+	BloodingResi      uint16
+	StunResi          uint16
+	MoveSpeedResi     uint16
+	FearResi          uint16
 	ResIndex          string
 	KQKillPoint       uint16
 	ReturnToRegen     bool
@@ -171,6 +175,7 @@ type MobTemplate struct {
 type MobSkillDef struct {
 	ID          uint16
 	InxName     string
+	DemandSP    uint16
 	MinWC       uint32
 	MaxWC       uint32
 	MinMA       uint32
@@ -353,6 +358,10 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 			t.FamilyArea = row.GetInt("FamilyArea")
 			t.FamilyRescueArea = row.GetInt("FamilyRescArea")
 			t.FamilyRescueCnt = int(row.GetByte("FamilyRescCount"))
+			t.BloodingResi = row.GetUint16("BloodingResi")
+			t.StunResi = row.GetUint16("StunResi")
+			t.MoveSpeedResi = row.GetUint16("MoveSpeedResi")
+			t.FearResi = row.GetUint16("FearResi")
 			t.ResIndex = strings.TrimSpace(row.GetString("ResIndex"))
 			t.KQKillPoint = row.GetUint16("KQKillPoint")
 			t.ReturnToRegen = row.GetByte("Return2Regen") != 0
@@ -630,6 +639,7 @@ func BuildMobCatalog(ds *DataStore) *MobCatalog {
 			sk := &MobSkillDef{
 				ID:          id,
 				InxName:     inx,
+				DemandSP:    row.GetUint16("DemandSP"),
 				MinWC:       uint32(row.GetInt("MinWC")),
 				MaxWC:       uint32(row.GetInt("MaxWC")),
 				MinMA:       uint32(row.GetInt("MinMA")),
@@ -988,6 +998,9 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 	mob.Men = tmpl.Men
 	mob.KQKillPoint = tmpl.KQKillPoint
 	mob.BroadAtDead = tmpl.BroadAtDead
+	mob.TurnSpeed = tmpl.TurnSpeed
+	mob.WalkChase = tmpl.WalkChase
+	mob.RoamingNumber = tmpl.RoamingNumber
 	mob.AtkHPRcvDly = tmpl.AtkHPRcvDly
 	mob.AtkHPRcv = tmpl.AtkHPRcv
 	mob.DmgByHealMin = tmpl.DmgByHealMin
@@ -1001,6 +1014,10 @@ func (m *ZoneMap) SpawnMobFromTemplate(tmpl *MobTemplate, x, y int32, dir int16,
 		mob.RegenAniComplete = false
 	} else {
 		mob.RegenAniComplete = true
+	}
+	// MobRegenAni.shn GroupAbStateIDX (Zone.exe mdb_SkillStore @ 0x00642AF0)
+	if tmpl.RegenAni != nil && tmpl.RegenAni.GroupAbStateIDX != "" && ds != nil && ds.SkillCatalog != nil {
+		applyRegenAniAbState(mob, tmpl.RegenAni, ds.SkillCatalog, time.Now())
 	}
 	mob.Rank = tmpl.Rank
 	mob.GradeType = tmpl.GradeType
@@ -1096,9 +1113,56 @@ func (m *ZoneMap) SpawnMonsterByInx(inxName string, x, y int32, broadcast bool) 
 	return mob, nil
 }
 
+// applyRegenAniAbState aplica MobRegenAni.GroupAbStateIDX al mob durante su animación de respawn
+// (paridad Zone.exe MobDataBox::mdb_SkillStore @ 0x00642B89..0x00642BFC).
+func applyRegenAniAbState(mob *ZoneMonster, ra *MobRegenAniEntry, skillCat *SkillCatalog, now time.Time) {
+	if mob == nil || ra == nil || ra.GroupAbStateIDX == "" || skillCat == nil {
+		return
+	}
+	def := skillCat.LookupAbState(ra.GroupAbStateIDX)
+	if def == nil {
+		for _, grp := range skillCat.GetGroupAbStates(ra.GroupAbStateIDX) {
+			if d := skillCat.LookupAbState(grp.AbStateIDX); d != nil {
+				def = d
+				break
+			}
+		}
+	}
+	if def == nil {
+		return
+	}
+	dur := time.Duration(ra.RegenTimeMs) * time.Millisecond
+	if dur <= 0 {
+		dur = 3 * time.Second
+	}
+	if mob.ActiveStates == nil {
+		mob.ActiveStates = make(map[uint16]*ActiveAbState)
+	}
+	mob.ActiveStates[def.ID] = &ActiveAbState{
+		ID:        def.ID,
+		Name:      def.InxName,
+		Level:     1,
+		Duration:  dur,
+		ExpiresAt: now.Add(dur),
+		IsBuff:    def.DispelIndex != 2,
+		IsDebuff:  def.DispelIndex == 2,
+	}
+}
+
+func isMobInvisible(mob *ZoneMonster) bool {
+	if mob == nil {
+		return true
+	}
+	mob.mu.RLock()
+	invis := !mob.Visible && (mob.Template != nil || mob.IsKillableByUser || mob.IsKillableByCheat)
+	mob.mu.RUnlock()
+	return invis
+}
+
 // BroadcastMobSpawn difunde PROTO_NC_BRIEFINFO_REGENMOB_CMD (0x1C08, 149B) al área AOI.
+// Respeta MobInfoServer.Visible (mobs con Visible == false no se difunden a clientes).
 func (m *ZoneMap) BroadcastMobSpawn(mob *ZoneMonster, regenAni bool) {
-	if m == nil || mob == nil {
+	if m == nil || mob == nil || isMobInvisible(mob) {
 		return
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENMOB_CMD)
@@ -1111,17 +1175,26 @@ func (m *ZoneMap) BroadcastMobSpawn(mob *ZoneMonster, regenAni bool) {
 	m.grid.BroadcastAOI(pw, mx, my, 0)
 }
 
-// SendMobs envía un lote de monstruos al cliente mediante PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 (0x1C) por paquete.
+// SendMobs envía un lote de monstruos visibles al cliente mediante PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 (0x1C) por paquete.
 func (m *ZoneMap) SendMobs(p *ZonePlayer, mobs []*ZoneMonster) {
 	if p == nil || p.Client == nil || len(mobs) == 0 {
 		return
 	}
-	for i := 0; i < len(mobs); i += BriefInfoMaxBatch {
-		end := i + BriefInfoMaxBatch
-		if end > len(mobs) {
-			end = len(mobs)
+	visibleMobs := make([]*ZoneMonster, 0, len(mobs))
+	for _, mob := range mobs {
+		if !isMobInvisible(mob) {
+			visibleMobs = append(visibleMobs, mob)
 		}
-		chunk := mobs[i:end]
+	}
+	if len(visibleMobs) == 0 {
+		return
+	}
+	for i := 0; i < len(visibleMobs); i += BriefInfoMaxBatch {
+		end := i + BriefInfoMaxBatch
+		if end > len(visibleMobs) {
+			end = len(visibleMobs)
+		}
+		chunk := visibleMobs[i:end]
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MOB_CMD)
 		pw.WriteByte(byte(len(chunk)))
 		for _, mob := range chunk {

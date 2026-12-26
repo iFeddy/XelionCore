@@ -31,7 +31,19 @@ type MobAI struct {
 
 // Database almacena en memoria la base de datos completa de secuencias de combate de todos los mobs.
 type Database struct {
-	Mobs map[string]MobAI
+	Mobs      map[string]MobAI
+	mobsLower map[string]MobAI
+}
+
+func newDatabase(mobs map[string]MobAI) *Database {
+	lower := make(map[string]MobAI, len(mobs))
+	for k, v := range mobs {
+		lower[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return &Database{
+		Mobs:      mobs,
+		mobsLower: lower,
+	}
 }
 
 // LoadFromDir carga y deserializa todas las secuencias de combate desde archivos JSON individuales en data/MobAttackSequence.
@@ -66,9 +78,7 @@ func LoadFromDir(dirPath string) (*Database, error) {
 		mobs[mobName] = ai
 	}
 
-	return &Database{
-		Mobs: mobs,
-	}, nil
+	return newDatabase(mobs), nil
 }
 
 // LoadFromFile carga y deserializa el catálogo de secuencias de ataque desde un archivo o directorio.
@@ -88,9 +98,7 @@ func LoadFromFile(path string) (*Database, error) {
 
 	var single MobAI
 	if err := json.Unmarshal(data, &single); err == nil && single.Mob != "" {
-		return &Database{
-			Mobs: map[string]MobAI{single.Mob: single},
-		}, nil
+		return newDatabase(map[string]MobAI{single.Mob: single}), nil
 	}
 
 	mobs := make(map[string]MobAI)
@@ -98,16 +106,28 @@ func LoadFromFile(path string) (*Database, error) {
 		return nil, fmt.Errorf("error parseando JSON mob_attack_sequence (%s): %w", path, err)
 	}
 
-	return &Database{
-		Mobs: mobs,
-	}, nil
+	return newDatabase(mobs), nil
 }
 
-// GetMobAI busca la secuencia y reglas de combate de un monstruo por su nombre técnico oficial.
+// GetMobAI busca la secuencia y reglas de combate de un monstruo por su nombre técnico oficial (case-insensitive).
 func (db *Database) GetMobAI(name string) (*MobAI, bool) {
-	ai, ok := db.Mobs[name]
-	if !ok {
+	if db == nil {
 		return nil, false
 	}
-	return &ai, true
+	if ai, ok := db.Mobs[name]; ok {
+		return &ai, true
+	}
+	low := strings.ToLower(strings.TrimSpace(name))
+	if db.mobsLower != nil {
+		if ai, ok := db.mobsLower[low]; ok {
+			return &ai, true
+		}
+	}
+	for k, v := range db.Mobs {
+		if strings.EqualFold(k, name) {
+			cp := v
+			return &cp, true
+		}
+	}
+	return nil, false
 }

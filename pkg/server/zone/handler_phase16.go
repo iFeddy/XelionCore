@@ -581,7 +581,15 @@ func (h *Handler) handleFriendUseFriendPointReq(client *network.Client, pkt *pro
 // handleGuildStorageOpenReq implementa sp_NC_GUILD_STORAGEOPEN_REQ (0x7491).
 func (h *Handler) handleGuildStorageOpenReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
+	if !ok || player == nil {
+		return
+	}
+	h.openGuildStorageForPlayer(player)
+}
+
+// openGuildStorageForPlayer abre el baúl de gremio (compartido por 0x7491 y NPCRole_Merchant::nrm_GuildShopMenuOpen @ 0x004C2990).
+func (h *Handler) openGuildStorageForPlayer(player *ZonePlayer) {
+	if player == nil || player.Client == nil || player.Char == nil || h.charRepo == nil {
 		return
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_STORAGEOPEN_ACK)
@@ -591,7 +599,7 @@ func (h *Handler) handleGuildStorageOpenReq(client *network.Client, pkt *protoco
 		ack.WriteUint64(0)
 		ack.WriteUint64(0)
 		ack.WriteByte(0)
-		_ = client.SendPacket(ack)
+		_ = player.Client.SendPacket(ack)
 		return
 	}
 	token, _ := h.charRepo.GetGuildToken(g.ID)
@@ -609,7 +617,7 @@ func (h *Handler) handleGuildStorageOpenReq(client *network.Client, pkt *protoco
 	for _, it := range items {
 		ack.WriteBytes(h.buildItemPacketInformWithLoc(4, it.Storage, it))
 	}
-	_ = client.SendPacket(ack)
+	_ = player.Client.SendPacket(ack)
 }
 
 // handleItemDBCloseGuildStorageCmd implementa sp_NC_ITEMDB_CLOSE_GUILD_STORAGE_CMD (0x74A0).

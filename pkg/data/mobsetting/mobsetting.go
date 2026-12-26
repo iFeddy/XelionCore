@@ -22,7 +22,19 @@ type EntitySetting struct {
 
 // Database mantiene en memoria el mapeo de triggers de interacción indexados por Mob o NPC.
 type Database struct {
-	Actions map[string][]ActionTrigger
+	Actions      map[string][]ActionTrigger
+	actionsLower map[string][]ActionTrigger
+}
+
+func newDatabase(actions map[string][]ActionTrigger) *Database {
+	lower := make(map[string][]ActionTrigger, len(actions))
+	for k, v := range actions {
+		lower[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return &Database{
+		Actions:      actions,
+		actionsLower: lower,
+	}
 }
 
 // LoadFromDir carga todos los archivos .json individuales desde el directorio especificado.
@@ -53,9 +65,7 @@ func LoadFromDir(dirPath string) (*Database, error) {
 		actions[setting.Entity] = setting.Triggers
 	}
 
-	return &Database{
-		Actions: actions,
-	}, nil
+	return newDatabase(actions), nil
 }
 
 // LoadFromFile carga la base de datos ya sea desde un directorio o un archivo individual.
@@ -75,31 +85,45 @@ func LoadFromFile(path string) (*Database, error) {
 
 	var setting EntitySetting
 	if err := json.Unmarshal(data, &setting); err == nil && setting.Entity != "" {
-		return &Database{
-			Actions: map[string][]ActionTrigger{
-				setting.Entity: setting.Triggers,
-			},
-		}, nil
+		return newDatabase(map[string][]ActionTrigger{
+			setting.Entity: setting.Triggers,
+		}), nil
 	}
 
 	// Fallback para mapa directo si fuera unificado
 	var direct map[string][]ActionTrigger
 	if err := json.Unmarshal(data, &direct); err == nil {
-		return &Database{Actions: direct}, nil
+		return newDatabase(direct), nil
 	}
 
 	return nil, fmt.Errorf("formato no reconocido en (%s)", path)
 }
 
-// GetTriggers devuelve la lista de triggers de interacción asociados al mob o NPC indicado.
+// GetTriggers devuelve la lista de triggers de interacción asociados al mob o NPC indicado (case-insensitive).
 func (db *Database) GetTriggers(name string) []ActionTrigger {
-	return db.Actions[name]
+	if db == nil {
+		return nil
+	}
+	if triggers, ok := db.Actions[name]; ok {
+		return triggers
+	}
+	low := strings.ToLower(strings.TrimSpace(name))
+	if db.actionsLower != nil {
+		if triggers, ok := db.actionsLower[low]; ok {
+			return triggers
+		}
+	}
+	for k, v := range db.Actions {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return nil
 }
 
-// HasTriggers indica si el mob o NPC posee al menos un trigger de acción registrado.
+// HasTriggers indica si el mob o NPC posee al menos un trigger de acción registrado (case-insensitive).
 func (db *Database) HasTriggers(name string) bool {
-	triggers, ok := db.Actions[name]
-	return ok && len(triggers) > 0
+	return len(db.GetTriggers(name)) > 0
 }
 
 // TotalEntities devuelve la cantidad total de mobs y NPCs con triggers configurados.

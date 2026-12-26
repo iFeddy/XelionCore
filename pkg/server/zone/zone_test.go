@@ -629,8 +629,8 @@ func TestZoneServer_Phase1_NPCSpawnsAndGateWarps(t *testing.T) {
 			foundSmithHandle = n.Handle
 			foundSmithMobID = n.MobID
 		}
-		if n.IsGate && n.GateToWhere == "GateRou1" {
-			foundGateWhere = n.GateToWhere
+		if n.IsGate && n.GateLinkArg() == "GateRou1" {
+			foundGateWhere = n.GateLinkArg()
 		}
 	}
 
@@ -657,8 +657,9 @@ func TestZoneServer_Phase1_NPCSpawnsAndGateWarps(t *testing.T) {
 	}
 
 	// Debe responder con PROTO_NC_ACT_NPCMENUOPEN_REQ (0x201C) con MobID=28
+	// (pueden quedar paquetes post-login pendientes en el buffer TCP antes de la respuesta)
 	var openReqPkt *protocol.Packet
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 30; i++ {
 		p, err := readServerPacket(conn)
 		if err != nil {
 			t.Fatalf("failed to read NPC click response: %v", err)

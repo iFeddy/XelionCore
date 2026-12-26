@@ -174,8 +174,6 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleActNPCClickCmd(client, pkt)
 	case protocol.PROTO_NC_ACT_NPCMENUOPEN_ACK:
 		h.handleActNPCMenuOpenAck(client, pkt)
-	case protocol.PROTO_NC_ACT_NPC_ACTION_CMD:
-		h.handleNPCActionCmd(client, pkt)
 	case protocol.PROTO_NC_ACT_NPC_MENU_CMD:
 		h.handleActNPCMenuCmd(client, pkt)
 	case protocol.PROTO_NC_ACT_AUTO_WAY_FINDING_USE_GATE_REQ:
@@ -1731,12 +1729,23 @@ func (h *Handler) handleBriefInfoInform(client *network.Client, pkt *protocol.Pa
 	}
 
 	zMap := player.CurrentMap
+	now := time.Now()
 	zMap.mu.RLock()
 	otherPlayer, isPlayer := zMap.players[targetHnd]
 	mobObj, isMob := zMap.mobs[targetHnd]
 	npcObj, isNPC := zMap.npcs[targetHnd]
 	itemObj, isItem := zMap.droppedItems[targetHnd]
 	tentID, isTent := zMap.tents[targetHnd]
+	petObj, isPet := zMap.pets[targetHnd]
+	doorObj, isDoor := zMap.doorsByHandle[targetHnd]
+	moverObj, isMover := zMap.activeMovers[targetHnd]
+	var mfObj *ActiveMagicField
+	for _, mf := range zMap.magicFields {
+		if mf != nil && mf.Handle == targetHnd && mf.Caster != nil && mf.SkillDef != nil && !now.After(mf.ExpiresAt) {
+			mfObj = mf
+			break
+		}
+	}
 	zMap.mu.RUnlock()
 
 	if isPlayer && otherPlayer != nil {
@@ -1746,7 +1755,7 @@ func (h *Handler) handleBriefInfoInform(client *network.Client, pkt *protocol.Pa
 			otherPlayer.WriteCharacterDisplay(pw)
 			_ = client.SendPacket(pw)
 		}
-	} else if isMob && mobObj != nil && !mobObj.IsDead {
+	} else if isMob && mobObj != nil && !mobObj.IsDead && !isMobInvisible(mobObj) {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENMOB_CMD)
 		mobObj.WriteRegenMob(pw, 0)
 		_ = client.SendPacket(pw)
@@ -1757,7 +1766,31 @@ func (h *Handler) handleBriefInfoInform(client *network.Client, pkt *protocol.Pa
 		_ = client.SendPacket(pw)
 	} else if isItem && itemObj != nil {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_DROPEDITEM_CMD)
-		itemObj.WriteDropEntry(pw)
+		itemObj.WriteDropEntryForViewer(pw, player, now)
+		_ = client.SendPacket(pw)
+	} else if isPet && petObj != nil {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENPET_CMD)
+		WriteRegenPet(pw, petObj)
+		_ = client.SendPacket(pw)
+	} else if isDoor && doorObj != nil {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BUILDDOOR_CMD)
+		doorObj.WriteBuildDoor(pw)
+		_ = client.SendPacket(pw)
+	} else if isMover && moverObj != nil {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_REGENMOVER_CMD)
+		moverObj.WriteRegenMover(pw)
+		_ = client.SendPacket(pw)
+	} else if mfObj != nil {
+		brief := ZoneMagicFieldBrief{
+			Handle:  mfObj.Handle,
+			Caster:  mfObj.Caster.MapObjectID,
+			SkillID: mfObj.SkillDef.ID,
+			X:       mfObj.X,
+			Y:       mfObj.Y,
+			Radius:  mfObj.Radius,
+		}
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_MAGICFIELDSPREAD_CMD)
+		brief.WriteMagicFieldSpread(pw)
 		_ = client.SendPacket(pw)
 	} else if isTent {
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEPITCHTENT_CMD)
@@ -1827,6 +1860,9 @@ func (h *Handler) handleToNormalCoord(client *network.Client, pkt *protocol.Pack
 	}
 }
 
+// handleGatherStart implementa sp_NC_ACT_GATHERSTART_REQ (re/XelZone.exe @ 0x0046CCB0)
+// validando estado (bitmask 0x06), Gather.shn (sp_GatherCheck @ 0x0046AD70) y MobType recolectable
+// (ShineMob::so_mob_CanGathered @ 0x0046AF50).
 func (h *Handler) handleGatherStart(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.CurrentMap == nil {
@@ -1838,34 +1874,79 @@ func (h *Handler) handleGatherStart(client *network.Client, pkt *protocol.Packet
 			objHandle = hnd
 		}
 	}
-
-	mob := player.CurrentMap.GetMonster(objHandle)
-	if mob == nil || mob.IsDead {
+	sendGatherStartAck := func(picker, obj, errCode uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
-		ack.WriteUint16(0)
-		ack.WriteUint16(objHandle)
-		ack.WriteUint16(0x0B02) // Invalid Object (Zone.exe @ 0x46cddd)
+		ack.WriteUint16(picker)
+		ack.WriteUint16(obj)
+		ack.WriteUint16(errCode)
 		_ = client.SendPacket(ack)
+	}
+
+	// sp_NC_ACT_GATHERSTART_REQ: validar estado del jugador (bitmask 0x06 = State 1 o 2) -> 0x0B04
+	if player.State != 1 && player.State != 2 {
+		sendGatherStartAck(0xFFFF, objHandle, ErrGatherInvalidState)
+		return
+	}
+	// Validar que no esté ya recolectando ([esi+0x2a308] == 0xFFFF) -> 0x0B05
+	if player.GatheringObj != 0 {
+		sendGatherStartAck(0xFFFF, objHandle, ErrGatherAlreadyGathering)
 		return
 	}
 
-	// Resolver GatherID desde Gather.shn según MobType (9=Herbing 29000, 10=WoodCutting 29002, 11=Mining 29001)
-	pickerID := uint16(29000)
-	switch mob.MobType {
-	case 10:
-		pickerID = 29002
-	case 11:
-		pickerID = 29001
+	mob := player.CurrentMap.GetMonster(objHandle)
+	if mob == nil || mob.IsDead {
+		sendGatherStartAck(0xFFFF, objHandle, ErrGatherInvalidObject)
+		return
+	}
+
+	// Construir verificador de herramientas en inventario/equipo del jugador (ItemBoxIterator en 0x0046AE38)
+	var ownedItems map[uint16]bool
+	hasItemFn := func(itemID uint16) bool {
+		if h.charRepo == nil || player.Char == nil {
+			return false
+		}
+		if ownedItems == nil {
+			ownedItems = make(map[uint16]bool)
+			if items, err := h.charRepo.GetCharacterItems(player.Char.ID); err == nil {
+				for _, it := range items {
+					if it != nil && (it.StorageType == 9 || it.StorageType == 8) && it.ItemID > 0 && it.ItemID != 0xFFFF {
+						ownedItems[it.ItemID] = true
+					}
+				}
+			}
+		}
+		return ownedItems[itemID]
+	}
+
+	var pickerID uint16 = 0xFFFF
+	var errCode uint16 = ErrGatherInvalidObject
+	if h.dataStore != nil && h.dataStore.GatherCatalog != nil && len(h.dataStore.GatherCatalog.Entries) > 0 {
+		pickerID, errCode = h.dataStore.GatherCatalog.CanGather(mob.MobType, hasItemFn)
+	} else {
+		// Fallback mínimo si Gather.shn no está cargado en un test unitario aislado
+		if gType, okType := GatherTypeForMobType(mob.MobType); okType {
+			if gType == GatherTypeMining {
+				errCode = ErrGatherNoTool
+			} else {
+				errCode = ErrGatherSuccess
+			}
+		}
+	}
+
+	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16)
+	sendGatherStartAck(pickerID, objHandle, errCode)
+	if errCode != ErrGatherSuccess {
+		return
 	}
 
 	player.GatheringObj = objHandle
-
-	// PROTO_NC_ACT_GATHERSTART_ACK (6 bytes: picker uint16, object uint16, err uint16 = 0x0B01 en Zone.exe @ 0x46ce6a)
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERSTART_ACK)
-	ack.WriteUint16(pickerID)
-	ack.WriteUint16(objHandle)
-	ack.WriteUint16(0x0B01) // success
-	_ = client.SendPacket(ack)
+	maxSec := uint16(15)
+	if h.dataStore != nil {
+		if v, okSD := h.dataStore.GetSingleData("Gather_MaxTime_Gatherable"); okSD && v > 0 {
+			maxSec = v
+		}
+	}
+	player.GatheringExpireAt = time.Now().Add(time.Duration(maxSec) * time.Second)
 
 	// PROTO_NC_ACT_SOMEONEGATHERSTART_CMD (6 bytes: player uint16, object uint16, picker uint16)
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEGATHERSTART_CMD)
@@ -1880,8 +1961,20 @@ func (h *Handler) handleGatherCancel(client *network.Client, pkt *protocol.Packe
 	if !ok || player == nil || player.CurrentMap == nil {
 		return
 	}
+	h.cancelPlayerGather(player)
+}
+
+// cancelPlayerGather cancela una recolección en curso y difunde PROTO_NC_ACT_SOMEONEGATHERCANCEL_CMD (0x2031).
+func (h *Handler) cancelPlayerGather(player *ZonePlayer) {
+	if player == nil || player.CurrentMap == nil {
+		return
+	}
 	objHandle := player.GatheringObj
 	player.GatheringObj = 0
+	player.GatheringExpireAt = time.Time{}
+	if objHandle == 0 {
+		return
+	}
 
 	// PROTO_NC_ACT_SOMEONEGATHERCANCEL_CMD (4 bytes: player uint16, object uint16)
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEGATHERCANCEL_CMD)
@@ -1890,19 +1983,44 @@ func (h *Handler) handleGatherCancel(client *network.Client, pkt *protocol.Packe
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, 0)
 }
 
+// handleGatherComplete implementa sp_NC_ACT_GATHERCOMPLETE_REQ / sp_GatherComplete (re/XelZone.exe @ 0x0046B2F0).
 func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.CurrentMap == nil {
 		return
 	}
+	sendGatherCompleteAck := func(errCode, obj uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERCOMPLETE_ACK)
+		ack.WriteUint16(errCode)
+		ack.WriteUint16(obj)
+		_ = client.SendPacket(ack)
+	}
+
+	// sp_GatherComplete: validar estado bitmask 0x06 -> 0x0B04
+	if player.State != 1 && player.State != 2 {
+		sendGatherCompleteAck(ErrGatherInvalidState, player.GatheringObj)
+		return
+	}
 	objHandle := player.GatheringObj
+	if objHandle == 0 {
+		sendGatherCompleteAck(ErrGatherNotGathering, 0)
+		return
+	}
 	player.GatheringObj = 0
+	player.GatheringExpireAt = time.Time{}
+
+	mob := player.CurrentMap.GetMonster(objHandle)
+	if mob == nil || mob.IsDead {
+		sendGatherCompleteAck(ErrGatherInvalidObject, objHandle)
+		return
+	}
+	if _, gatherable := GatherTypeForMobType(mob.MobType); !gatherable {
+		sendGatherCompleteAck(ErrGatherInvalidObject, objHandle)
+		return
+	}
 
 	// PROTO_NC_ACT_GATHERCOMPLETE_ACK (4 bytes: err uint16 = 0x0B01, object uint16)
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_GATHERCOMPLETE_ACK)
-	ack.WriteUint16(0x0B01) // success
-	ack.WriteUint16(objHandle)
-	_ = client.SendPacket(ack)
+	sendGatherCompleteAck(ErrGatherSuccess, objHandle)
 
 	// PROTO_NC_ACT_SOMEONEGATHERCOMPLETE_CMD (4 bytes: player uint16, object uint16)
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEGATHERCOMPLETE_CMD)
@@ -1910,14 +2028,17 @@ func (h *Handler) handleGatherComplete(client *network.Client, pkt *protocol.Pac
 	pw.WriteUint16(objHandle)
 	player.CurrentMap.grid.BroadcastAOI(pw, player.Char.XPos, player.Char.YPos, player.MapObjectID)
 
-	if mob := player.CurrentMap.GetMonster(objHandle); mob != nil && !mob.IsDead {
-		mob.mu.Lock()
-		mob.CurHP = 0
-		mob.IsDead = true
-		mob.mu.Unlock()
+	mob.mu.Lock()
+	mob.CurHP = 0
+	mob.IsDead = true
+	mob.mu.Unlock()
 
-		// NotifyMonsterDeath agenda el 0x1C0E (BRIEFINFODELETE) tras 3s para respetar la animación de gather/muerte
-		player.CurrentMap.NotifyMonsterDeath(mob, player)
+	// NotifyMonsterDeath agenda el 0x1C0E (BRIEFINFODELETE) tras 3s para respetar la animación de gather/muerte
+	player.CurrentMap.NotifyMonsterDeath(mob, player)
+
+	// sp_PetSystem_ChangeTendency(5) en re/XelZone.exe @ 0x0046B5D5
+	if player.ActivePet != nil {
+		h.FeedActivePet(player, 1, 0)
 	}
 }
 
@@ -2444,92 +2565,6 @@ func (h *Handler) SetDataStore(ds *DataStore) {
 	}
 }
 
-// handleNPCClick procesa 0x200A (PROTO_NC_ACT_NPCCLICK_CMD -> sp_NC_ACT_NPCCLICK_CMD en Zone.pdb).
-func (h *Handler) handleNPCClick(client *network.Client, pkt *protocol.Packet) {
-	player, ok := h.getPlayer(client)
-	if !ok || player == nil || player.CurrentMap == nil {
-		return
-	}
-
-	npcHandle, err := pkt.Reader.ReadUint16()
-	if err != nil {
-		return
-	}
-
-	npc, found := player.CurrentMap.GetNPC(npcHandle)
-	if !found || npc == nil {
-		log.Printf("[Zone][%s] Clicked unknown NPC handle: %d", client.RemoteAddr(), npcHandle)
-		return
-	}
-
-	log.Printf("[Zone][%s] Player '%s' clicked NPC '%s' (Handle: %d, MobID: %d, Role: %s, RoleArg: %s)",
-		client.RemoteAddr(), player.Char.Name, npc.Name, npc.Handle, npc.MobID, npc.Role, npc.RoleArg)
-
-	player.OpenNPCMobID = npc.MobID
-
-	// Despachar roles oficiales de portales: IDGate (0x004C33F0), ModeIDGate (0x004C35D0 -> 0xA40C) y RandomGate (0x004C3850)
-	if strings.EqualFold(npc.Role, "IDGate") {
-		h.handleIDGateClick(player, npc)
-		return
-	}
-	if strings.EqualFold(npc.Role, "ModeIDGate") {
-		h.handleModeIDGateClick(player, npc)
-		return
-	}
-	if strings.EqualFold(npc.Role, "RandomGate") {
-		if gateArg := npc.GateLinkArg(); gateArg != "" {
-			h.triggerRandomGateWarp(player, gateArg)
-			return
-		}
-	}
-
-	// Si es un Gate / Portal, ejecutar la transición usando RoleArg (clave de LinkTable.json) con fallback a GateToWhere
-	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
-		h.triggerGateWarp(player, gateArg)
-		return
-	}
-
-	// PROTO_NC_ACT_NPCMENUOPEN_REQ (0x201C, wire len = 4, payload = 2)
-	// struct PROTO_NC_ACT_NPCMENUOPEN_REQ { unsigned short mobid; };
-	openReq := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPCMENUOPEN_REQ)
-	openReq.WriteUint16(npc.MobID)
-	_ = client.SendPacket(openReq)
-}
-
-// handleNPCMenuOpenAck procesa 0x201D (PROTO_NC_ACT_NPCMENUOPEN_ACK -> sp_NC_ACT_NPCMENUOPEN_ACK en Zone.pdb).
-func (h *Handler) handleNPCMenuOpenAck(client *network.Client, pkt *protocol.Packet) {
-	player, ok := h.getPlayer(client)
-	if !ok || player == nil {
-		return
-	}
-	ack, _ := pkt.Reader.ReadByte()
-	log.Printf("[Zone][%s] Player '%s' opened NPC menu (Ack: %d)",
-		client.RemoteAddr(), player.Char.Name, ack)
-}
-
-// handleNPCActionCmd procesa 0x2072 (PROTO_NC_ACT_NPC_ACTION_CMD -> sp_NC_ACT_NPC_ACTION_CMD en Zone.pdb).
-func (h *Handler) handleNPCActionCmd(client *network.Client, pkt *protocol.Packet) {
-	player, ok := h.getPlayer(client)
-	if !ok || player == nil {
-		return
-	}
-	nType, _ := pkt.Reader.ReadByte()
-	nNPCHandle, _ := pkt.Reader.ReadUint16()
-	nECode, _ := pkt.Reader.ReadUint32()
-	log.Printf("[Zone][%s] NPC action command received: Type=%d, NPCHandle=%d, ECode=%d",
-		client.RemoteAddr(), nType, nNPCHandle, nECode)
-}
-
-// handleNPCMenuCmd procesa 0x2073 (PROTO_NC_ACT_NPC_MENU_CMD -> sp_NC_ACT_NPC_MENU_CMD en Zone.pdb).
-func (h *Handler) handleNPCMenuCmd(client *network.Client, pkt *protocol.Packet) {
-	player, ok := h.getPlayer(client)
-	if !ok || player == nil {
-		return
-	}
-	ack, _ := pkt.Reader.ReadByte()
-	log.Printf("[Zone][%s] NPC menu response received: Ack=%d", client.RemoteAddr(), ack)
-}
-
 // handleUseGate procesa 0x2070 (PROTO_NC_ACT_AUTO_WAY_FINDING_USE_GATE_REQ -> sp_NC_ACT_AUTO_WAY_FINDING_USE_GATE_REQ en Zone.pdb).
 func (h *Handler) handleUseGate(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
@@ -2569,6 +2604,13 @@ func (h *Handler) triggerGateWarp(player *ZonePlayer, gateArg string) {
 	if !found {
 		log.Printf("[Zone][%s] Gate '%s' not found in LinkTable", player.Client.RemoteAddr(), gateArg)
 		return
+	}
+	// LinkTable.json: party == 0 prohíbe entrada en party (ej. AdlFHGate00)
+	if link.Party == 0 && !isZoneGM(player) && h.charRepo != nil && player.Char != nil {
+		if partyNo, _, _, err := h.charRepo.GetPartyByChar(player.Char.ID); err == nil && partyNo > 0 {
+			log.Printf("[Zone][%s] Gate '%s' rejected: party entry disallowed (party=%d)", player.Client.RemoteAddr(), gateArg, partyNo)
+			return
+		}
 	}
 
 	log.Printf("[Zone][%s] Gate '%s' activated -> Warping to %s (%d, %d, Dir: %d)",

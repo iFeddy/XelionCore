@@ -64,22 +64,26 @@ type NPCActionData struct {
 
 // Store holds the parsed NPC data with fast indexed lookups.
 type Store struct {
-	mu         sync.RWMutex
-	npcsByMap  map[string][]ShineNPC
-	links      []LinkTableEntry
-	linksByArg map[string]LinkTableEntry
-	actions    NPCActionData
-	condByID   map[int]NPCCondition
-	actByID    map[int]NPCAction
+	mu              sync.RWMutex
+	npcsByMap       map[string][]ShineNPC
+	npcsByMapLower  map[string][]ShineNPC
+	links           []LinkTableEntry
+	linksByArg      map[string]LinkTableEntry
+	linksByArgLower map[string]LinkTableEntry
+	actions         NPCActionData
+	condByID        map[int]NPCCondition
+	actByID         map[int]NPCAction
 }
 
 // Load reads all map JSON files, LinkTable.json, and NPCAction.json from npcDir.
 func Load(npcDir string) (*Store, error) {
 	store := &Store{
-		npcsByMap:  make(map[string][]ShineNPC),
-		linksByArg: make(map[string]LinkTableEntry),
-		condByID:   make(map[int]NPCCondition),
-		actByID:    make(map[int]NPCAction),
+		npcsByMap:       make(map[string][]ShineNPC),
+		npcsByMapLower:  make(map[string][]ShineNPC),
+		linksByArg:      make(map[string]LinkTableEntry),
+		linksByArgLower: make(map[string]LinkTableEntry),
+		condByID:        make(map[int]NPCCondition),
+		actByID:         make(map[int]NPCAction),
 	}
 
 	// 1. Load Maps/
@@ -107,9 +111,12 @@ func Load(npcDir string) (*Store, error) {
 		}
 
 		store.npcsByMap[mapName] = npcs
+		store.npcsByMapLower[strings.ToLower(strings.TrimSpace(mapName))] = npcs
 	}
 
 	// 2. Load LinkTable.json
+	// Priorizar entradas habilitadas (enabled: true) y no sobrescribir una entrada habilitada
+	// con otra deshabilitada o duplicada (ej. RandomGate GBHouse01..05 con 4 destinos).
 	linkPath := filepath.Join(npcDir, "LinkTable.json")
 	if linkData, err := os.ReadFile(linkPath); err == nil {
 		var links []LinkTableEntry
@@ -118,7 +125,16 @@ func Load(npcDir string) (*Store, error) {
 		}
 		store.links = links
 		for _, l := range links {
-			store.linksByArg[l.Argument] = l
+			if !l.Enabled {
+				continue
+			}
+			low := strings.ToLower(strings.TrimSpace(l.Argument))
+			if _, exists := store.linksByArg[l.Argument]; !exists {
+				store.linksByArg[l.Argument] = l
+			}
+			if _, exists := store.linksByArgLower[low]; !exists {
+				store.linksByArgLower[low] = l
+			}
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("failed to read LinkTable.json: %w", err)
@@ -145,12 +161,15 @@ func Load(npcDir string) (*Store, error) {
 	return store, nil
 }
 
-// GetNPCs returns the NPCs for a given map. If onlyEnabled is true, only active NPCs are returned.
+// GetNPCs returns the NPCs for a given map (case-insensitive). If onlyEnabled is true, only active NPCs are returned.
 func (s *Store) GetNPCs(mapName string, onlyEnabled bool) []ShineNPC {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	list, ok := s.npcsByMap[mapName]
+	if !ok {
+		list, ok = s.npcsByMapLower[strings.ToLower(strings.TrimSpace(mapName))]
+	}
 	if !ok {
 		return nil
 	}
@@ -213,17 +232,15 @@ func (s *Store) GetLinks(onlyEnabled bool) []LinkTableEntry {
 	return res
 }
 
-// GetLinkByArg returns a link entry by its argument name.
+// GetLinkByArg returns an enabled link entry by its argument name (case-insensitive).
 func (s *Store) GetLinkByArg(arg string) (LinkTableEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if l, ok := s.linksByArg[arg]; ok {
 		return l, true
 	}
-	for _, l := range s.links {
-		if strings.EqualFold(l.Argument, arg) {
-			return l, true
-		}
+	if l, ok := s.linksByArgLower[strings.ToLower(strings.TrimSpace(arg))]; ok {
+		return l, true
 	}
 	return LinkTableEntry{}, false
 }

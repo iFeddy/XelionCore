@@ -155,10 +155,12 @@ func TestDropsParity_Block1_ExpPartyAndBonuses(t *testing.T) {
 			},
 		}
 
+		// Paridad Zone.exe lid_Call (0x00483538..0x00483557): PartyBonusByMember se indexa por cantidad
+		// de miembros ELEGIBLES (topLv - lv <= 20), que en este caso es 1 (solo pHigh) -> ratio = 1000 (bonusPool = 0).
 		pt := getPartyBonusTables(ds)
 		memberRatio := 1000
 		if pt != nil {
-			if r, ok := pt.ByMember[2]; ok {
+			if r, ok := pt.ByMember[1]; ok {
 				memberRatio = r
 			}
 		}

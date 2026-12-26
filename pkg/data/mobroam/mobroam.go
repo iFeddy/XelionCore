@@ -25,7 +25,19 @@ type Route struct {
 
 // Database mantiene en memoria todas las rutas de patrullaje indexadas para ZoneService.
 type Database struct {
-	Routes map[string]Route
+	Routes      map[string]Route
+	routesLower map[string]Route
+}
+
+func newDatabase(routes map[string]Route) *Database {
+	lower := make(map[string]Route, len(routes))
+	for k, v := range routes {
+		lower[strings.ToLower(strings.TrimSpace(k))] = v
+	}
+	return &Database{
+		Routes:      routes,
+		routesLower: lower,
+	}
 }
 
 // LoadFromDir carga y deserializa todas las rutas desde archivos JSON individuales en data/MobRoam.
@@ -60,9 +72,7 @@ func LoadFromDir(dirPath string) (*Database, error) {
 		routes[routeName] = r
 	}
 
-	return &Database{
-		Routes: routes,
-	}, nil
+	return newDatabase(routes), nil
 }
 
 // LoadFromFile carga y deserializa la base de datos de rutas desde un directorio o archivo.
@@ -82,9 +92,7 @@ func LoadFromFile(path string) (*Database, error) {
 
 	var single Route
 	if err := json.Unmarshal(data, &single); err == nil && single.Route != "" {
-		return &Database{
-			Routes: map[string]Route{single.Route: single},
-		}, nil
+		return newDatabase(map[string]Route{single.Route: single}), nil
 	}
 
 	// Fallback por si fuera un mapa unificado
@@ -93,16 +101,28 @@ func LoadFromFile(path string) (*Database, error) {
 		return nil, fmt.Errorf("error parseando JSON mob_roam (%s): %w", path, err)
 	}
 
-	return &Database{
-		Routes: routes,
-	}, nil
+	return newDatabase(routes), nil
 }
 
-// GetRoute busca una ruta de patrullaje por su nombre técnico (ej: "AdlThornR01", "GB_Waitress01").
+// GetRoute busca una ruta de patrullaje por su nombre técnico (case-insensitive, ej: "AdlThornR01", "GB_Waitress01").
 func (db *Database) GetRoute(name string) (*Route, bool) {
-	r, ok := db.Routes[name]
-	if !ok {
+	if db == nil {
 		return nil, false
 	}
-	return &r, true
+	if r, ok := db.Routes[name]; ok {
+		return &r, true
+	}
+	low := strings.ToLower(strings.TrimSpace(name))
+	if db.routesLower != nil {
+		if r, ok := db.routesLower[low]; ok {
+			return &r, true
+		}
+	}
+	for k, v := range db.Routes {
+		if strings.EqualFold(k, name) {
+			cp := v
+			return &cp, true
+		}
+	}
+	return nil, false
 }

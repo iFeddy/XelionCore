@@ -80,13 +80,27 @@ func LoadMapRegen(baseDir, mapName string) (*MapRegen, error) {
 }
 
 // LoadAll carga y parsea todas las configuraciones de respawn en baseDir y sus subdirectorios.
+// Los archivos del directorio raíz tienen precedencia sobre subdirectorios (Instant/, KingdomQuest/)
+// para evitar colisiones silenciosas como KDHBat1.json (raíz vs KingdomQuest/).
 func LoadAll(baseDir string) (map[string]*MapRegen, error) {
 	result := make(map[string]*MapRegen)
-	err := filepath.Walk(baseDir, func(path string, info os.FileInfo, err error) error {
+	depthByMap := make(map[string]int)
+	cleanBase := filepath.Clean(baseDir)
+
+	err := filepath.Walk(cleanBase, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
 		if info.IsDir() || !strings.HasSuffix(info.Name(), ".json") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(cleanBase, path)
+		depth := 0
+		if relErr == nil {
+			depth = strings.Count(filepath.ToSlash(rel), "/")
+		}
+		mapName := strings.TrimSuffix(info.Name(), ".json")
+		if prevDepth, exists := depthByMap[mapName]; exists && depth >= prevDepth {
 			return nil
 		}
 		data, err := os.ReadFile(path)
@@ -97,11 +111,11 @@ func LoadAll(baseDir string) (map[string]*MapRegen, error) {
 		if err := json.Unmarshal(data, &groups); err != nil {
 			return err
 		}
-		mapName := strings.TrimSuffix(info.Name(), ".json")
 		result[mapName] = &MapRegen{
 			MapName: mapName,
 			Groups:  groups,
 		}
+		depthByMap[mapName] = depth
 		return nil
 	})
 	if err != nil {

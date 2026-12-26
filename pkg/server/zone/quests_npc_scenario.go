@@ -1075,18 +1075,42 @@ func (h *Handler) sendGateConfirmMenu(player *ZonePlayer, npc *ZoneNPC) {
 }
 
 func (h *Handler) openNPCRole(player *ZonePlayer, npc *ZoneNPC) {
-	if player == nil || npc == nil {
+	if player == nil || player.Client == nil || npc == nil {
 		return
 	}
-	switch npc.Role {
-	case "Merchant":
-		if strings.EqualFold(npc.RoleArg, "SoulStone") {
+	switch {
+	case strings.EqualFold(npc.Role, "Merchant"):
+		switch strings.ToLower(strings.TrimSpace(npc.RoleArg)) {
+		case "soulstone":
 			h.sendShopOpenSoulStone(player)
-			return
+		case "guild":
+			// NPCRole_Merchant::nrm_GuildShopMenuOpen (re/XelZone.exe @ 0x004C2990)
+			h.openGuildStorageForPlayer(player)
+		default:
+			h.sendShopOpenTable(player, npc)
 		}
-		h.sendShopOpenTable(player, npc)
-	case "StoreManager":
-		h.sendStoragePage(player, 10, 0, 1)
+	case strings.EqualFold(npc.Role, "StoreManager"):
+		// NPCRole_StoreManager::nrb_Role (re/XelZone.exe @ 0x004C4050): envía las 4 páginas (0..3) de Box 6
+		player.AccountStorageOpen = true
+		for p := uint8(0); p < 4; p++ {
+			h.sendStoragePage(player, 6, p, 1)
+		}
+	case strings.EqualFold(npc.Role, "NPCMenu"):
+		// NPCRole_MenuOpen::nrb_Role (re/XelZone.exe @ 0x004C4140..0x004C436D)
+		switch strings.ToLower(strings.TrimSpace(npc.RoleArg)) {
+		case "guild":
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_GUILDMENUOPEN_CMD)
+			_ = player.Client.SendPacket(pw)
+		case "exchangecoin":
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_EXCHANGEMACHINE_UI_OPEN_CMD)
+			_ = player.Client.SendPacket(pw)
+		case "randomoption":
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_RANDOMOPTION_CMD)
+			_ = player.Client.SendPacket(pw)
+		case "ranking":
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_MENU_INDUNRANK_CMD)
+			_ = player.Client.SendPacket(pw)
+		}
 	}
 }
 
@@ -1108,6 +1132,13 @@ func (h *Handler) handleActNPCClickCmd(client *network.Client, pkt *protocol.Pac
 		h.resetPlayerNPCState(player)
 		return
 	}
+	// InteractWithNPC (re/XelZone.exe @ 0x004C474B): rechazar jugador polimorfado en MobType 0x11
+	if player.AbPolymorphID != 0 && h.dataStore != nil && h.dataStore.MobCatalog != nil {
+		if polyTmpl := h.dataStore.MobCatalog.ByID[player.AbPolymorphID]; polyTmpl != nil && polyTmpl.MobType == 0x11 {
+			h.resetPlayerNPCState(player)
+			return
+		}
+	}
 	// Zone.exe 0x004C4660 / cm_MenuAction: distancia cuadrada <= 0xF4240 (1000^2)
 	if !h.withinNPCRange(player, npc.X, npc.Y) {
 		h.resetPlayerNPCState(player)
@@ -1120,6 +1151,22 @@ func (h *Handler) handleActNPCClickCmd(client *network.Client, pkt *protocol.Pac
 	player.OpenNPCY = npc.Y
 	player.OpenMultyLinkNPC = 0
 	player.OpenMultyLinkOptions = nil
+
+	// Roles oficiales de portales: IDGate (0x004C33F0), ModeIDGate (0x004C35D0 -> 0xA40C) y RandomGate (0x004C3850)
+	if strings.EqualFold(npc.Role, "IDGate") {
+		h.handleIDGateClick(player, npc)
+		return
+	}
+	if strings.EqualFold(npc.Role, "ModeIDGate") {
+		h.handleModeIDGateClick(player, npc)
+		return
+	}
+	if strings.EqualFold(npc.Role, "RandomGate") {
+		if gateArg := npc.GateLinkArg(); gateArg != "" {
+			h.triggerRandomGateWarp(player, gateArg)
+			return
+		}
+	}
 
 	if gateArg := npc.GateLinkArg(); npc.IsGate && gateArg != "" {
 		if strings.Contains(gateArg, ",") {
@@ -1157,12 +1204,13 @@ func (h *Handler) handleActNPCClickCmd(client *network.Client, pkt *protocol.Pac
 	if cbName != "" && eng != nil {
 		_, _ = eng.CallFunction(cbName, glua.LNumber(npcHandle), glua.LNumber(player.MapObjectID))
 	}
-	if h.npcStore != nil {
-		if act, okAct := h.npcStore.GetActionByID(int(npc.MobID)); okAct {
+	// ReactionType.shn (Zone.exe so_ply_NpcReaction @ 0x00523B10): emitir 0x2072 solo si existe fila para (RAType=1, npc.Name)
+	if h.dataStore != nil && h.dataStore.ReactionTypeCatalog != nil {
+		if ecode, hasReaction := h.dataStore.ReactionTypeCatalog.Lookup(1, npc.Name); hasReaction {
 			actPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPC_ACTION_CMD)
 			actPkt.WriteByte(1)
 			actPkt.WriteUint16(npcHandle)
-			actPkt.WriteUint32(uint32(act.ID))
+			actPkt.WriteUint32(ecode)
 			_ = client.SendPacket(actPkt)
 		}
 	}
@@ -1196,7 +1244,7 @@ func (h *Handler) handleActNPCMenuOpenAck(client *network.Client, pkt *protocol.
 	}
 }
 
-// handleActNPCMenuCmd maneja PROTO_NC_ACT_NPC_MENU_CMD (0x2073).
+// handleActNPCMenuCmd maneja PROTO_NC_ACT_NPC_MENU_CMD (0x2073 -> sp_NC_ACT_NPC_MENU_CMD @ 0x004C2460).
 func (h *Handler) handleActNPCMenuCmd(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || pkt.Reader.Remaining() < 1 {
@@ -1204,7 +1252,18 @@ func (h *Handler) handleActNPCMenuCmd(client *network.Client, pkt *protocol.Pack
 	}
 	menuAck, _ := pkt.Reader.ReadByte()
 	if menuAck == 0 {
-		player.OpenNPCMobID = 0
+		h.resetPlayerNPCState(player)
+		return
+	}
+	// sp_NC_ACT_NPC_MENU_CMD @ 0x004C2460: invocar callback Lua registrado en el NPC abierto (LuaArgumentNPCMenu)
+	if player.OpenNPCHandle != 0 && player.CurrentMap != nil {
+		player.CurrentMap.mu.RLock()
+		cbName := player.CurrentMap.NPCInteractCB[uint32(player.OpenNPCHandle)]
+		eng := player.CurrentMap.luaEngine
+		player.CurrentMap.mu.RUnlock()
+		if cbName != "" && eng != nil {
+			_, _ = eng.CallFunction(cbName, glua.LNumber(player.OpenNPCHandle), glua.LNumber(player.MapObjectID), glua.LNumber(menuAck))
+		}
 	}
 }
 

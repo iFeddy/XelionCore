@@ -47,8 +47,8 @@ func TestMapsFase30E_SharedPartyInstanceIDGateAndModeIDGate(t *testing.T) {
 
 	clickReq := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPCCLICK_CMD)
 	clickReq.WriteUint16(idGateNPC.Handle)
-	h.handleNPCClick(p1.Client, protocol.NewPacket(clickReq.Data()))
-	h.handleNPCClick(p2.Client, protocol.NewPacket(clickReq.Data()))
+	h.handleActNPCClickCmd(p1.Client, protocol.NewPacket(clickReq.Data()))
+	h.handleActNPCClickCmd(p2.Client, protocol.NewPacket(clickReq.Data()))
 
 	if !p1.CurrentMap.IsInstance || !p2.CurrentMap.IsInstance {
 		t.Fatalf("expected both party members inside an instance map, got p1=%s(%v) p2=%s(%v)",
@@ -117,7 +117,7 @@ func TestMapsFase30E_SharedPartyInstanceIDGateAndModeIDGate(t *testing.T) {
 
 	clickMode := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NPCCLICK_CMD)
 	clickMode.WriteUint16(modeGateNPC.Handle)
-	h.handleNPCClick(p3.Client, protocol.NewPacket(clickMode.Data()))
+	h.handleActNPCClickCmd(p3.Client, protocol.NewPacket(clickMode.Data()))
 
 	pktsMode := drainCaptured30(t, conn3)
 	sawMenuReq := false
