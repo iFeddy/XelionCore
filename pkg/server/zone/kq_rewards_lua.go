@@ -818,6 +818,11 @@ func (h *Handler) so_SaveLocation(player *ZonePlayer) (loginMap string, loginX, 
 	// 4. Persistir en CharacterRepository vía p_Char_SaveLocation (Character.exe @ 0x00459E90)
 	if h.charRepo != nil {
 		_ = h.charRepo.SaveCharLocationWithKQ(player.Char.ID, loginMap, loginX, loginY, kqHandle, kqMap, kqX, kqY)
+		// Preservar coordenadas vivas en memoria del jugador en el mapa actual (el repo en memoria comparte *database.Character).
+		player.Char.XPos = curX
+		player.Char.YPos = curY
+		player.Char.TCharacterState.XPos = curX
+		player.Char.TCharacterState.YPos = curY
 	}
 	player.Char.KQHandle = kqHandle
 	player.Char.KQMapName = kqMap

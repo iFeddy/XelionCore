@@ -2841,11 +2841,22 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 				h.SavePreKQReturnPos(player, oldMap.MapID, prevX, prevY)
 			}
 			_, _, _, _, _, _, _, _ = h.so_SaveLocation(player) // exe: 0x004542F0
+			// Preservar coordenadas vivas en el mapa KQ (el repo en memoria comparte *database.Character).
+			player.Char.XPos = x
+			player.Char.YPos = y
+			player.Char.TCharacterState.XPos = x
+			player.Char.TCharacterState.YPos = y
+			player.Char.TCharacterState.Rotation = rotation
 		} else if IsEphemeralMap(newMap) {
 			retMap, retX, retY := SafeReturnPosForInstance(h, player, newMap)
 			if retMap != "" {
 				player.Char.TownName = retMap
 				_ = h.charRepo.SaveCharLocation(player.Char.ID, retMap, retX, retY, rotation)
+				player.Char.XPos = x
+				player.Char.YPos = y
+				player.Char.TCharacterState.XPos = x
+				player.Char.TCharacterState.YPos = y
+				player.Char.TCharacterState.Rotation = rotation
 			}
 		} else {
 			_ = h.charRepo.SaveCharLocation(player.Char.ID, newMap.MapID, x, y, rotation)

@@ -235,13 +235,53 @@ func TestFase15_LuaInstancesIDKQGTWeddingAndHolyPromise(t *testing.T) {
 	bride, connBride := newTestClientAndPlayer(t, repo, ds, zMap, h, 9512, "BrideMage", 50, 1020, 1000)
 	groom.Char.TCharacterState.Money = 500000
 
-	// 1. Dept 41: Instance Dungeon (Level Select Menu Ack & Rank List Req)
-	idBuf := make([]byte, 6)
-	binary.LittleEndian.PutUint16(idBuf[0:2], 1)
-	binary.LittleEndian.PutUint32(idBuf[2:6], 1)
-	h.HandlePacket(groom.Client, buildTestPacket(protocol.PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_ACK, idBuf))
-	if len(connGroom.findByOpcode(protocol.PROTO_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD)) == 0 {
-		t.Fatalf("expected PROTO_NC_INSTANCE_DUNGEON_MAP_REGIST_CMD")
+	// 1. Dept 41: Instance Dungeon (ModeIDGate 0xA40C -> 0xA40D -> LINKSAME & Rank List Req 0xA417 -> 0xA418)
+	if ds.FieldStore != nil {
+		var modeMapID, modeArg string
+		var modeLv int
+		for _, idDef := range ds.FieldStore.GetAllInstanceDungeons() {
+			if idDef.MapID != "" && idDef.Argument != "" && idDef.ModeIDLv > 0 && idDef.NeedQuest == 0 && (idDef.NeedItem == "" || idDef.NeedItem == "-") {
+				modeMapID = idDef.MapID
+				modeArg = idDef.Argument
+				modeLv = idDef.ModeIDLv
+				break
+			}
+		}
+		if modeMapID != "" {
+			origLevel := groom.Char.Level
+			origAdmin := groom.Char.AdminLevel
+			if lvFrom, _, okLv := LookupFieldLvCondition(ds, modeMapID, uint32(modeLv)); okLv && groom.Char.Level < lvFrom {
+				groom.Char.Level = lvFrom
+			}
+			groom.Char.AdminLevel = 100 // bypass MinMember para test de 1 jugador
+			gateNPC := &ZoneNPC{
+				Handle:  9951,
+				Name:    "TestModeGate",
+				X:       int32(groom.Char.XPos),
+				Y:       int32(groom.Char.YPos),
+				Role:    "ModeIDGate",
+				RoleArg: modeArg,
+			}
+			zMap.mu.Lock()
+			zMap.npcs[gateNPC.Handle] = gateNPC
+			zMap.mu.Unlock()
+			h.handleModeIDGateClick(groom, gateNPC)
+			if len(connGroom.findByOpcode(protocol.PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_REQ)) == 0 {
+				t.Fatalf("expected PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_REQ (0xA40C)")
+			}
+			idBuf := make([]byte, 6)
+			binary.LittleEndian.PutUint16(idBuf[0:2], gateNPC.Handle)
+			binary.LittleEndian.PutUint32(idBuf[2:6], uint32(modeLv))
+			h.HandlePacket(groom.Client, buildTestPacket(protocol.PROTO_NC_INSTANCE_DUNGEON_LEVEL_SELECT_MENU_ACK, idBuf))
+			if len(connGroom.findByOpcode(protocol.PROTO_NC_MAP_LINKSAME_CMD)) == 0 {
+				t.Fatalf("expected PROTO_NC_MAP_LINKSAME_CMD on valid ModeID 0xA40D")
+			}
+			// Restaurar al jugador en zMap y nivel/admin original para los siguientes sub-tests
+			groom.Char.Level = origLevel
+			groom.Char.AdminLevel = origAdmin
+			h.WarpPlayerForce(groom, zMap.MapID, 1000, 1000, 0)
+			connGroom.clear()
+		}
 	}
 	h.HandlePacket(groom.Client, buildTestPacket(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_REQ, nil))
 	if len(connGroom.findByOpcode(protocol.PROTO_NC_INSTANCE_DUNGEON_RANK_LIST_ACK)) == 0 {
