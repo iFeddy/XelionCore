@@ -1608,11 +1608,20 @@ func (h *Handler) isPlayerOnKQMap(player *ZonePlayer) bool {
 	if player == nil || player.CurrentMap == nil {
 		return false
 	}
-	if player.CurrentMap.FieldEntry != nil && player.CurrentMap.FieldEntry.IsKQ {
-		return true
+	if fe := player.CurrentMap.FieldEntry; fe != nil {
+		if fe.IsKingdomQuest() {
+			return true
+		}
+		// Solo si es un FieldEntry sintético de test sin FieldMapType explícito (FieldMapType == 0 && IsKQ == true)
+		if fe.FieldMapType == 0 && fe.IsKQ {
+			return true
+		}
+		if fe.FieldMapType != 0 {
+			return false
+		}
 	}
 	if h.dataStore != nil {
-		if mi, ok := h.dataStore.GetKQMapInfo(player.CurrentMap.MapID); ok && mi != nil && mi.KingdomMap == 1 {
+		if mi, ok := h.dataStore.GetKQMapInfo(player.CurrentMap.EffectiveBaseMapID()); ok && mi != nil && mi.KingdomMap == 1 {
 			return true
 		}
 	}

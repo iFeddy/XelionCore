@@ -400,6 +400,11 @@ type ZoneMap struct {
 	aiTimersSec        map[int]int64
 	FieldDropRateBonus int // FieldMap::fm_GetFieldBonus (escala /1000, ej. +200 = +20%)
 
+	// Estado PvP / ReviveItem / Dificultad de instancia (Zone.exe FieldMap+0x54 / sp_NC_MAP_LOGINCOMPLETE_CMD)
+	FreePKActive     bool          // FieldMap+0x54 fm_PKField (FieldAttr.Combat.IsFreePk o cSetFreeBattle / &SetPVP)
+	CanUseReviveItem bool          // cSetCanUseReviveItem -> 0x182B (default true)
+	IndunLevel       ID_LEVEL_TYPE // ILT_EASY(0)/ILT_NORMAL(1)/ILT_HARD(2)/ILT_MAX(3=no instancia)
+
 	// Campos de subsistemas de la Fase 15 (Instancias Lua, KQ, Guild Tournament y Bodas)
 	IsInstance         bool
 	InstanceKind       string // "ID", "KQ", "GT", "Wedding"
@@ -447,13 +452,107 @@ func NewZoneMap(id uint16, mapID, name string) *ZoneMap {
 		doorsByHandle:  make(map[uint16]*ZoneDoorBrief),
 		doorsByBlock:   make(map[string]*ZoneDoorBrief),
 		grid:           NewSpatialGrid(DefaultMinSight),
-		KQHandle:       kqInvalidHandle,
-		KQID:           kqInvalidID,
+		KQHandle:         kqInvalidHandle,
+		KQID:             kqInvalidID,
+		CanUseReviveItem: true,
+		IndunLevel:       ILT_MAX,
 	}
 	zm.worldBridge = &ZoneWorldBridge{zMap: zm}
 	zm.gameLoop = NewMapGameLoop(zm)
 	zm.gameLoop.Start()
 	return zm
+}
+
+// GetFieldMapType devuelve el FIELD_MAP_TYPE oficial (0..4) para PROTO_NC_MAP_FIELD_ATTRIBUTE_CMD (0x1827).
+func (m *ZoneMap) GetFieldMapType() FIELD_MAP_TYPE {
+	if m == nil {
+		return FMT_NORMAL
+	}
+	if m.FieldEntry != nil {
+		return FIELD_MAP_TYPE(m.FieldEntry.FieldMapType)
+	}
+	if m.IsInstance {
+		switch strings.ToUpper(m.InstanceKind) {
+		case "KQ":
+			return FMT_KINGDOMQUEST
+		case "TUTORIAL":
+			return FMT_TUTORIAL
+		default:
+			return FMT_INSTANCEDUNGEON
+		}
+	}
+	return FMT_NORMAL
+}
+
+// IsFreePKActive indica si el mapa tiene activo FreePKZone (FieldAttr.Combat.IsFreePk o cSetFreeBattle/&SetPVP).
+func (m *ZoneMap) IsFreePKActive() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	active := m.FreePKActive
+	fe := m.FieldEntry
+	m.mu.RUnlock()
+	if active {
+		return true
+	}
+	return fe != nil && fe.Combat.IsFreePk
+}
+
+// SetFreePKActive activa o desactiva dinámicamente FreePKZone (cSetFreeBattle @ 0x005EBFE0 / &SetPVP @ 0x00420230)
+// y difunde PROTO_NC_MAP_FREEPKZONE_ON_CMD (0x1812) o OFF_CMD (0x1813) a todos los jugadores del mapa.
+func (m *ZoneMap) SetFreePKActive(enabled bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.FreePKActive = enabled
+	m.mu.Unlock()
+	op := protocol.PROTO_NC_MAP_FREEPKZONE_OFF_CMD
+	if enabled {
+		op = protocol.PROTO_NC_MAP_FREEPKZONE_ON_CMD
+	}
+	m.Broadcast(protocol.NewPacketWriter(op), 0)
+}
+
+// IsPartyBattleZone indica si el mapa es una Free Battle Zone (Fbattle01..04) o un mapa Abyss PvP (11 mapas).
+func (m *ZoneMap) IsPartyBattleZone() bool {
+	if m == nil || m.FieldEntry == nil {
+		return false
+	}
+	return m.FieldEntry.Combat.IsPartyBattle
+}
+
+// IsTeamPVPKQActive indica si el mapa tiene activo combate PvP por equipos KQ (0x1828).
+func (m *ZoneMap) IsTeamPVPKQActive() bool {
+	if m == nil {
+		return false
+	}
+	if m.MapInfo != nil && m.MapInfo.KingdomMap == 4 {
+		return true
+	}
+	if m.FieldEntry != nil && m.FieldEntry.Combat.IsPkKq {
+		return true
+	}
+	return false
+}
+
+// SetCanUseReviveItem configura si se permiten ítems de resurrección en el mapa (cSetCanUseReviveItem)
+// y difunde PROTO_NC_MAP_CAN_USE_REVIVEITEM_CMD (0x182B, 1B) a todo el mapa.
+func (m *ZoneMap) SetCanUseReviveItem(enabled bool) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.CanUseReviveItem = enabled
+	m.mu.Unlock()
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_MAP_CAN_USE_REVIVEITEM_CMD)
+	if enabled {
+		pw.WriteByte(1)
+	} else {
+		pw.WriteByte(0)
+	}
+	m.Broadcast(pw, 0)
 }
 
 // EffectiveBaseMapID retorna la clave oficial de mapa base (BaseMapID si está definida, fallback MapID).
@@ -1185,6 +1284,7 @@ func (mm *MapManager) GetOrCreateMap(mapID string) *ZoneMap {
 	if mm.fieldStore != nil {
 		if entry, ok := mm.fieldStore.GetField(normID); ok {
 			zMap.FieldEntry = entry
+			zMap.FreePKActive = entry.Combat.IsFreePk
 		}
 	}
 	mm.applyMapInfoLocked(zMap)
@@ -1278,11 +1378,11 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 1. Enviar jugadores en AOI visibles al jugador entrante (omitir jugadores enemigos en Hide)
+	// 1. Enviar jugadores en AOI visibles al jugador entrante (SubLayer + StealthMatrix + Hide)
 	if p.Client != nil {
 		visibleOthers := make([]*ZonePlayer, 0, len(otherPlayers))
 		for _, other := range otherPlayers {
-			if CanSeeHiddenPlayer(p, other) {
+			if SubLayerCanSee(p, other, m) {
 				visibleOthers = append(visibleOthers, other)
 			}
 		}
@@ -1301,11 +1401,11 @@ func (m *ZoneMap) AddPlayer(p *ZonePlayer) {
 		}
 	}
 
-	// 2. Enviar jugador entrante a los otros jugadores en AOI (omitir si está en Hide para enemigos)
+	// 2. Enviar jugador entrante a los otros jugadores en AOI (SubLayer + StealthMatrix + Hide)
 	spawnSelf := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 	p.WriteCharacterDisplay(spawnSelf)
 	for _, other := range otherPlayers {
-		if other.Client != nil && !other.HideExceptMe && CanSeeHiddenPlayer(other, p) {
+		if other.Client != nil && !other.HideExceptMe && SubLayerCanSee(other, p, m) {
 			_ = other.Client.SendPacket(spawnSelf)
 		}
 	}
@@ -1843,13 +1943,13 @@ func (m *ZoneMap) syncMoveAOI(p *ZonePlayer, toX, toY int, movePw *protocol.Pack
 				continue
 			}
 			if other, ok := e.(*ZonePlayer); ok && p.Client != nil {
-				if CanSeeHiddenPlayer(p, other) {
+				if SubLayerCanSee(p, other, m) {
 					spawnOther := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 					other.WriteCharacterDisplay(spawnOther)
 					_ = p.Client.SendPacket(spawnOther)
 				}
 
-				if other.Client != nil && !other.HideExceptMe && CanSeeHiddenPlayer(other, p) {
+				if other.Client != nil && !other.HideExceptMe && SubLayerCanSee(other, p, m) {
 					spawnSelf := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_LOGINCHARACTER_CMD)
 					p.WriteCharacterDisplay(spawnSelf)
 					_ = other.Client.SendPacket(spawnSelf)

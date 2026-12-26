@@ -1258,6 +1258,10 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	log.Printf("[Zone][%s] ClientReady received from '%s'. Spawning into '%s' (MapID: %s, Serial: %d)...",
 		client.RemoteAddr(), player.Char.Name, player.CurrentMap.Name, player.CurrentMap.MapID, player.CurrentMap.ID)
 
+	// Zone.exe sp_NC_MAP_LOGINCOMPLETE_CMD @ 0x004435CE..0x00444824:
+	// SubLayer, ImmortalSec (0x123), 0x1827, 0x1828/0x1812/0x1818, 0x182B, 0x182C
+	SendMapModePacketsOnLoginComplete(h, player)
+
 	// Add player to map and broadcast spawn
 	player.CurrentMap.AddPlayer(player)
 

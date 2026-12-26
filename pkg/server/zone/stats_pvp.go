@@ -604,6 +604,10 @@ func (h *Handler) handleItemReviveItemUseCmd(client *network.Client, pkt *protoc
 		sendReviveFail(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD, 0x0701)
 		return
 	}
+	if player.CurrentMap != nil && !player.CurrentMap.CanUseReviveItem {
+		sendReviveFail(protocol.PROTO_NC_ITEM_REVIVEITEMUSEFAIL_CMD, 0x0701)
+		return
+	}
 
 	if h.itemStore != nil && h.charRepo != nil {
 		// 0x00417619..0x00417669: buscar ítem especial LifeDust (o fallback si no está en SHN) -> 0x482B con 0x071F / 0x071E

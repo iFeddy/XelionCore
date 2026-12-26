@@ -404,6 +404,14 @@ type ZonePlayer struct {
 	// Identificadores sociales usados por auras GldAca / WedCpl (AbnormalStateElement*)
 	GuildAcademyID      int64
 	CouplePartnerCharID int64
+	// PvP / Party / Guild / SubLayer (Zone.exe so_mobile_IsEnemy @ 0x00430570 y SubLayerInteract.txt)
+	SubLayer             byte
+	LayerMain            uint32
+	PartyID              int
+	GuildID              int
+	GuildWarEnemyGuildID int
+	DuelOpponentHandle   uint16
+	IsPKer               bool
 	// Áreas .aid activas en el mapa actual (FieldMap::fm_AreaEntry / fm_AreaLeave)
 	ActiveAreas map[string]struct{}
 	// Bonificadores de habilidades pasivas recalculados por cpl_RecalcParam (re/XelZone.exe @ 0x00445940)
@@ -1635,8 +1643,15 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	}
 	abBit := p.GetAbStateBit()
 
+	displayName := p.Char.Name
+	var guildID uint32 = uint32(p.GuildID)
+	if p.CurrentMap != nil && p.CurrentMap.FieldEntry != nil && p.CurrentMap.FieldEntry.Combat.NameHide {
+		displayName = ""
+		guildID = 0
+	}
+
 	pw.WriteUint16(p.MapObjectID)     // 0x000 (0): unsigned short handle (2)
-	pw.WriteString(p.Char.Name, 20)   // 0x002 (2): Name5 charid (20)
+	pw.WriteString(displayName, 20)   // 0x002 (2): Name5 charid (20)
 	pw.WriteInt32(int32(p.Char.XPos)) // 0x016 (22): coord.x (4)
 	pw.WriteInt32(int32(p.Char.YPos)) // coord.y (4)
 	pw.WriteByte(p.Rotation)          // coord.dir (1)
@@ -1661,7 +1676,7 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	pw.WriteByte(p.CurrentTitleElement) // 0x058 (88): CHARTITLE_BRIEFINFO.ElementNo (1)
 	pw.WriteUint16(p.CurrentTitleMobID) // 0x059 (89): CHARTITLE_BRIEFINFO.MobID (2)
 	pw.WriteBytes(abBit[:])             // 0x05b (91): ABNORMAL_STATE_BIT abstatebit (99)
-	pw.WriteUint32(0)                   // 0x0be (190): myguild (4)
+	pw.WriteUint32(guildID)             // 0x0be (190): myguild (4)
 	pw.WriteByte(2)                     // 0x0c2 (194): type (1) = 2 en 0BriefInformationCharacter (0x005490F5)
 	pw.WriteByte(0)                     // 0x0c3 (195): isGuildAcademyMember (1)
 	if p.IsAutoPick {                   // 0x0c4 (196): IsAutoPick (1)

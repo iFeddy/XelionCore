@@ -1155,6 +1155,20 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		}
 	}
 
+	// 8a. Validación oficial PvP (ShinePlayer::so_mobile_IsEnemy @ 0x00430570) para skills ofensivas contra jugadores
+	if tp, isPlayerTarget := targetEntity.(*ZonePlayer); isPlayerTarget {
+		isFriendlySkill := skillDef != nil && (skillDef.IsHealSkill() || skillDef.IsPureBuff() || skillDef.IsReviveSkill())
+		if !isFriendlySkill {
+			if !CanAttackPlayer(player, tp, player.CurrentMap) {
+				sendSkillBashCastFail(client, 0x0FC3)
+				return
+			}
+			CancelMapImmunityOnAttack(player)
+		}
+	} else {
+		CancelMapImmunityOnAttack(player)
+	}
+
 	// 8b. Interceptar ToggleSkill.shn (BurnPain01..06): alterna ON/OFF con 0x245C/0x245D
 	if skillDef != nil {
 		if _, isToggle := h.IsToggleSkill(skillDef); isToggle {
@@ -1470,6 +1484,12 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 			ents = append(ents, ah.Mob)
 			rateByHandle[ah.Mob.Handle] = ah.RatePermille
 		}
+		if plyAreaHits, okP := SelectAreaSkillEnemyPlayersWithRates(player, player.CurrentMap, h.dataStore, px, py, tx, ty, player.Rotation, skillDef, 0, 0); okP {
+			for _, pah := range plyAreaHits {
+				ents = append(ents, pah.Player)
+				rateByHandle[pah.Player.MapObjectID] = pah.RatePermille
+			}
+		}
 		ents = ExcludePrimaryTarget(ents, targetObj, skillDef)
 		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(ents))
 		for _, ent := range ents {
@@ -1491,9 +1511,13 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 			centerX, centerY = px, py
 		}
 		mobs := selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
-		ents := make([]GridEntity, 0, len(mobs))
+		enemyPlayers := selectAoEEnemyPlayers(player, player.CurrentMap, px, py, centerX, centerY, skillDef)
+		ents := make([]GridEntity, 0, len(mobs)+len(enemyPlayers))
 		for _, m := range mobs {
 			ents = append(ents, m)
+		}
+		for _, ep := range enemyPlayers {
+			ents = append(ents, ep)
 		}
 		ents = ExcludePrimaryTarget(ents, targetObj, skillDef)
 		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(ents))
@@ -1523,6 +1547,8 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 	for _, de := range deadEntities {
 		emitReallyKill(player.CurrentMap, de.GetHandle(), player.MapObjectID)
 		if defP, ok := de.(*ZonePlayer); ok {
+			ApplyDeathExpLoss(h, defP, true)
+			ApplyItemDropByKilled(player.CurrentMap, defP, player)
 			sendCharDeadMenu(defP) // el menú va a la víctima, no al atacante
 		}
 	}
@@ -1898,7 +1924,9 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 			}
 		}
 	} else if areaHits, usedArea := SelectAreaSkillMonstersWithRates(player.CurrentMap, h.dataStore, px, py, centerX, centerY, player.Rotation, skillDef, 0, 0); usedArea {
-		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(areaHits))
+		plyAreaHits, _ := SelectAreaSkillEnemyPlayersWithRates(player, player.CurrentMap, h.dataStore, px, py, centerX, centerY, player.Rotation, skillDef, 0, 0)
+		CancelMapImmunityOnAttack(player)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(areaHits)+len(plyAreaHits))
 		for _, ah := range areaHits {
 			effMult := (mult * ah.RatePermille) / 1000
 			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, ah.Mob, skillDef, empDmg, empKeep, effMult)
@@ -1907,14 +1935,31 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 				deadHandles = append(deadHandles, ah.Mob.Handle)
 			}
 		}
+		for _, pah := range plyAreaHits {
+			effMult := (mult * pah.RatePermille) / 1000
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, pah.Player, skillDef, empDmg, empKeep, effMult)
+			hitTargets = append(hitTargets, res)
+			if isDead {
+				deadHandles = append(deadHandles, pah.Player.MapObjectID)
+			}
+		}
 	} else {
 		mobs := selectAoEMonsters(player.CurrentMap, px, py, centerX, centerY, skillDef)
-		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(mobs))
+		enemyPlayers := selectAoEEnemyPlayers(player, player.CurrentMap, px, py, centerX, centerY, skillDef)
+		CancelMapImmunityOnAttack(player)
+		mult := CalcDmgShareMultiplier(skillDef, soulDmgRate, len(mobs)+len(enemyPlayers))
 		for _, mob := range mobs {
 			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, mob, skillDef, empDmg, empKeep, mult)
 			hitTargets = append(hitTargets, res)
 			if isDead {
 				deadHandles = append(deadHandles, mob.Handle)
+			}
+		}
+		for _, ep := range enemyPlayers {
+			res, isDead := h.resolveSkillBlastOnEntityWithMult(player, ep, skillDef, empDmg, empKeep, mult)
+			hitTargets = append(hitTargets, res)
+			if isDead {
+				deadHandles = append(deadHandles, ep.MapObjectID)
 			}
 		}
 	}
@@ -1928,6 +1973,11 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 	sendSkillCoolTime(player.Client, skillID, skillCD)
 	for _, deadH := range deadHandles {
 		emitReallyKill(player.CurrentMap, deadH, player.MapObjectID)
+		if defP := player.CurrentMap.GetPlayer(deadH); defP != nil {
+			ApplyDeathExpLoss(h, defP, true)
+			ApplyItemDropByKilled(player.CurrentMap, defP, player)
+			sendCharDeadMenu(defP)
+		}
 	}
 
 	if skillDef != nil && (skillDef.MagicFieldDurationMs() > 0 || skillDef.HasSpecial(SS_EXT_MAGICFIELD_AOE)) {
@@ -2301,6 +2351,7 @@ func (h *Handler) handleMoverSkillBashFldCastReq(client *network.Client, pkt *pr
 	player.CurrentMap.broadcastSkillAOI(someoneFld, player.MapObjectID, player.MapObjectID)
 
 	mobs := selectAoEMonsters(player.CurrentMap, px, py, int(fldX), int(fldY), skillDef)
+	enemyPlayers := selectAoEEnemyPlayers(player, player.CurrentMap, px, py, int(fldX), int(fldY), skillDef)
 	var hitTargets []skillDamageTarget
 	var deadHandles []uint16
 	for _, mob := range mobs {
@@ -2310,11 +2361,23 @@ func (h *Handler) handleMoverSkillBashFldCastReq(client *network.Client, pkt *pr
 			deadHandles = append(deadHandles, mob.Handle)
 		}
 	}
+	for _, ep := range enemyPlayers {
+		res, isDead := h.resolveSkillBlastOnEntity(player, ep, skillDef, 0, 0)
+		hitTargets = append(hitTargets, res)
+		if isDead {
+			deadHandles = append(deadHandles, ep.MapObjectID)
+		}
+	}
 
 	emitSkillBashHitDamage(player.CurrentMap, castIndex, casterHandle, hitTargets)
 	emitSkillBashHitBlast(player.CurrentMap, castIndex, casterHandle, skillID)
 	for _, deadH := range deadHandles {
 		emitReallyKill(player.CurrentMap, deadH, player.MapObjectID)
+		if defP := player.CurrentMap.GetPlayer(deadH); defP != nil {
+			ApplyDeathExpLoss(h, defP, true)
+			ApplyItemDropByKilled(player.CurrentMap, defP, player)
+			sendCharDeadMenu(defP)
+		}
 	}
 	player.CastingSkillID = 0
 }
@@ -2333,6 +2396,14 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		return
 	}
 
+	// Validar hostilidad oficial PvP (ShinePlayer::so_mobile_IsEnemy @ 0x00430570)
+	if targetPlayer, isPlayerTarget := targetEntity.(*ZonePlayer); isPlayerTarget {
+		if !CanAttackPlayer(player, targetPlayer, player.CurrentMap) {
+			player.IsAutoAttacking = false
+			return
+		}
+	}
+
 	// Validar distancia de ataque real según el arma equipada (ItemInfo.shn) + BodySize del objetivo
 	px, py := player.GetPosition()
 	tx, ty := targetEntity.GetPosition()
@@ -2347,6 +2418,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		return // Ataque bloqueado por obstáculo
 	}
 
+	CancelMapImmunityOnAttack(player)
 	player.LastAttackTime = now
 
 	// 1. Notificar inicio de animación de swing: PROTO_NC_BAT_SWING_START_CMD (0x2447, 9B payload)
@@ -2490,6 +2562,8 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 		player.IsAutoAttacking = false
 		player.TargetHandle = 0
 		if defP, ok := targetEntity.(*ZonePlayer); ok {
+			ApplyDeathExpLoss(h, defP, true)
+			ApplyItemDropByKilled(player.CurrentMap, defP, player)
 			sendCharDeadMenu(defP) // el menú va a la víctima, no al atacante
 		}
 	}

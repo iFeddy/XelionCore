@@ -274,6 +274,11 @@ func (b *ZoneWorldBridge) MobRegenXY(mobID uint32, mapName string, x, y float64,
 	}
 	mob := b.zMap.SpawnMobFromTemplate(tmpl, int32(x), int32(y), 0, "", tmpl.RegenIntervalSec, true)
 	if mob != nil {
+		if layer > 0 {
+			mob.mu.Lock()
+			mob.LayerMain = uint32(layer)
+			mob.mu.Unlock()
+		}
 		return uint32(mob.Handle)
 	}
 	return 0
@@ -1215,6 +1220,38 @@ func (b *ZoneWorldBridge) TimerStartMap(mapName string, timerID, seconds int) {
 func (b *ZoneWorldBridge) TimerEndMap(mapName string, timerID int) {
 	b.TimerEnd(timerID)
 }
+func (b *ZoneWorldBridge) SetFreeBattleMap(mapName string, enabled bool) {
+	if b.zMap == nil {
+		return
+	}
+	target := b.zMap.resolveTargetMap(mapName)
+	if target != nil {
+		target.SetFreePKActive(enabled)
+	}
+}
+func (b *ZoneWorldBridge) SetCanUseReviveItemMap(mapName string, enabled bool) {
+	if b.zMap == nil {
+		return
+	}
+	target := b.zMap.resolveTargetMap(mapName)
+	if target != nil {
+		target.SetCanUseReviveItem(enabled)
+	}
+}
+func (b *ZoneWorldBridge) MoveLayer(handle uint32, layer int) {
+	if b.zMap == nil || handle == 0 {
+		return
+	}
+	if p := b.zMap.GetPlayer(uint16(handle)); p != nil {
+		p.LayerMain = uint32(layer)
+		return
+	}
+	if mob := b.zMap.GetMonster(uint16(handle)); mob != nil {
+		mob.mu.Lock()
+		mob.LayerMain = uint32(layer)
+		mob.mu.Unlock()
+	}
+}
 
 func resolveZoneDataDir() string {
 	for _, cand := range []string{"data", filepath.Join("..", "..", "..", "data"), filepath.Join("..", "..", "data")} {
@@ -1826,6 +1863,10 @@ func (m *ZoneMap) scanAggroTarget(mob *ZoneMonster, ds *DataStore) bool {
 		}
 		// SubAbnormalStateCannotTarget: omitir objetivos no targeteables en escaneo de aggro
 		if IsEntityCannotTarget(p) {
+			continue
+		}
+		// Validar SubLayer y LayerMain (AdminHide 0x120, Observer 0x121, cMoveLayer)
+		if !SubLayerCanMobSeePlayer(mob, p, m) {
 			continue
 		}
 		// Validar sigilo (AbnormalStateHide / SAA_HIDEENEMY=65 / Type=60) mediante StealthMatrix.json
@@ -2759,11 +2800,12 @@ func (m *ZoneMap) applyMonsterDamageToPlayerROE(mob *ZoneMonster, target *ZonePl
 			mob.RemoveAggroTarget(target.MapObjectID)
 		}
 
-		sendCharDeadMenu(target)
-
 		m.mu.RLock()
 		h := m.handler
 		m.mu.RUnlock()
+		ApplyDeathExpLoss(h, target, false)
+		sendCharDeadMenu(target)
+
 		if h != nil && h.gameLogDispatcher != nil {
 			px, py := target.GetPosition()
 			h.gameLogDispatcher.EnqueueType8(8, target.Char.ID, m.MapID, px, py, 0, int(mobID))

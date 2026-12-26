@@ -301,6 +301,9 @@ type LuaFieldRuntimeBridge interface {
 	RegisterAIScriptFunc(handle uint32, eventName, funcName string) bool
 	TimerStartMap(mapName string, timerID, seconds int)
 	TimerEndMap(mapName string, timerID int)
+	SetFreeBattleMap(mapName string, enabled bool)
+	SetCanUseReviveItemMap(mapName string, enabled bool)
+	MoveLayer(handle uint32, layer int)
 }
 
 func (b *DefaultBridge) MobRegenXYByName(mapName, mobInx string, x, y float64, dir, layer int) uint32 {
@@ -346,6 +349,10 @@ func (b *DefaultBridge) RegisterAIScriptFunc(handle uint32, eventName, funcName 
 }
 func (b *DefaultBridge) TimerStartMap(mapName string, timerID, seconds int) {}
 func (b *DefaultBridge) TimerEndMap(mapName string, timerID int)            {}
+func (b *DefaultBridge) SetFreeBattleMap(mapName string, enabled bool)      {}
+func (b *DefaultBridge) SetCanUseReviveItemMap(mapName string, enabled bool) {
+}
+func (b *DefaultBridge) MoveLayer(handle uint32, layer int) {}
 
 // LuaKQRuntimeBridge provee las firmas exactas 1:1 desensambladas de Zone.exe para todos los
 // bindings c*KQ* y relacionados de Kingdom Quest (Sub-fase 27D).

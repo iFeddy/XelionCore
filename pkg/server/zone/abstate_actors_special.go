@@ -87,7 +87,13 @@ func collectAreaTargets(zMap *ZoneMap, holder GridEntity, st *ActiveAbState) []G
 	radiusSq := int64(radius) * int64(radius)
 	cx, cy := holder.GetPosition()
 	holderHandle := getEntityHandle(holder)
-	_, holderIsPlayer := holder.(*ZonePlayer)
+	holderPlayer, holderIsPlayer := holder.(*ZonePlayer)
+	casterPlayer := holderPlayer
+	if st.CasterHandle != 0 {
+		if cp, ok := zMap.GetEntity(st.CasterHandle).(*ZonePlayer); ok {
+			casterPlayer = cp
+		}
+	}
 
 	var out []GridEntity
 	maxTargets := st.TargetNumber // 0 = sin límite
@@ -100,9 +106,12 @@ func collectAreaTargets(zMap *ZoneMap, holder GridEntity, st *ActiveAbState) []G
 		if st.TargetNotMe && p.MapObjectID == holderHandle {
 			continue
 		}
-		// Filtro enemigo vs todos
+		// Filtro enemigo vs todos (paridad so_mobile_IsEnemy para jugadores en mapas PvP/FreeBattle)
 		if st.TargetEnemy && !st.TargetAll {
 			if holderIsPlayer && p.MapObjectID == holderHandle {
+				continue
+			}
+			if casterPlayer != nil && !CanAttackPlayer(casterPlayer, p, zMap) {
 				continue
 			}
 		}

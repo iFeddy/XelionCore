@@ -224,16 +224,23 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 
 	// Rama 2: ShineMagicField ofensivo (AxialListMagicFieldDamage / SS_EXT_MAGICFIELD_AOE = 75 + rotación AreaBMP)
 	var hits []AreaSkillHit
+	var plyHits []AreaSkillPlayerHit
 	if areaHits, usedArea := SelectAreaSkillMonstersWithRates(zm, zm.handler.dataStore, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.Caster.Rotation, mf.SkillDef, 0, mf.RotationAngle); usedArea {
 		hits = areaHits
+		plyHits, _ = SelectAreaSkillEnemyPlayersWithRates(mf.Caster, zm, zm.handler.dataStore, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.Caster.Rotation, mf.SkillDef, 0, mf.RotationAngle)
 	} else {
 		mobs := selectAoEMonsters(zm, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
 		hits = make([]AreaSkillHit, len(mobs))
 		for i, mob := range mobs {
 			hits[i] = AreaSkillHit{Mob: mob, RatePermille: 1000}
 		}
+		enemyPlayers := selectAoEEnemyPlayers(mf.Caster, zm, int(mf.X), int(mf.Y), int(mf.X), int(mf.Y), mf.SkillDef)
+		plyHits = make([]AreaSkillPlayerHit, len(enemyPlayers))
+		for i, ep := range enemyPlayers {
+			plyHits[i] = AreaSkillPlayerHit{Player: ep, RatePermille: 1000}
+		}
 	}
-	if len(hits) == 0 {
+	if len(hits) == 0 && len(plyHits) == 0 {
 		return
 	}
 	var hitTargets []skillDamageTarget
@@ -246,9 +253,22 @@ func (zm *ZoneMap) executeMagicFieldTick(mf *ActiveMagicField) {
 			deadHandles = append(deadHandles, mob.Handle)
 		}
 	}
+	for _, hPly := range plyHits {
+		ep := hPly.Player
+		res, isDead := zm.handler.resolveSkillBlastOnEntityWithMult(mf.Caster, ep, mf.SkillDef, mf.EmpDmg, mf.EmpKeep, hPly.RatePermille)
+		hitTargets = append(hitTargets, res)
+		if isDead {
+			deadHandles = append(deadHandles, ep.MapObjectID)
+		}
+	}
 	emitSkillBashHitDamage(zm, mf.CastIndex, mf.Caster.MapObjectID, hitTargets)
 	emitSkillBashHitBlast(zm, mf.CastIndex, mf.Caster.MapObjectID, mf.SkillDef.ID)
 	for _, dh := range deadHandles {
 		emitReallyKill(zm, dh, mf.Caster.MapObjectID)
+		if defP := zm.GetPlayer(dh); defP != nil {
+			ApplyDeathExpLoss(zm.handler, defP, true)
+			ApplyItemDropByKilled(zm, defP, mf.Caster)
+			sendCharDeadMenu(defP)
+		}
 	}
 }

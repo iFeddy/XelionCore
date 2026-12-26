@@ -111,6 +111,7 @@ func (mm *MapManager) CreateInstanceMap(baseMapID, instanceKey, kind string, def
 	if mm.fieldStore != nil {
 		if entry, ok := mm.fieldStore.GetField(baseMapID); ok {
 			zMap.FieldEntry = entry
+			zMap.FreePKActive = entry.Combat.IsFreePk
 		}
 	}
 	mm.applyMapInfoLocked(zMap)
@@ -1246,6 +1247,11 @@ func (m *ZoneMap) bridgeMobRegenXYByName(mapName, mobInx string, x, y float64, d
 	}
 	mob := target.SpawnMobFromTemplate(tmpl, int32(x), int32(y), int16(dir), "", 0, true)
 	if mob != nil {
+		if layer > 0 {
+			mob.mu.Lock()
+			mob.LayerMain = uint32(layer)
+			mob.mu.Unlock()
+		}
 		return uint32(mob.Handle)
 	}
 	return 0

@@ -38,6 +38,7 @@ type ZoneMonster struct {
 	X              int32
 	Y              int32
 	Direct         int16
+	LayerMain      uint32 // Capa de aislamiento cMobRegen_XY_Layer / cMoveLayer
 	Level          uint8
 	CurHP          int
 	MaxHP          int

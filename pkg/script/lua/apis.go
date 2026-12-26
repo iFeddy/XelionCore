@@ -885,6 +885,17 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 1
 	}))
 	L.SetGlobal("cSetFreeBattle", L.NewFunction(func(L *glua.LState) int {
+		mapName := L.OptString(1, "")
+		v := L.Get(2)
+		enabled := false
+		if n, ok := v.(glua.LNumber); ok {
+			enabled = n != 0
+		} else {
+			enabled = L.ToBool(2)
+		}
+		if ext, ok := br.(LuaFieldRuntimeBridge); ok {
+			ext.SetFreeBattleMap(mapName, enabled)
+		}
 		return 0
 	}))
 	// cSetTeamBattle porta cSetTeamBattle (Zone.exe @ 0x005E83E0):
@@ -1309,6 +1320,11 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0
 	}))
 	L.SetGlobal("cMoveLayer", L.NewFunction(func(L *glua.LState) int {
+		handle := uint32(L.OptInt(1, 0))
+		layer := L.OptInt(2, 0)
+		if ext, ok := br.(LuaFieldRuntimeBridge); ok {
+			ext.MoveLayer(handle, layer)
+		}
 		return 0
 	}))
 	L.SetGlobal("cSetSightState", L.NewFunction(func(L *glua.LState) int {
@@ -1819,6 +1835,17 @@ func (e *Engine) registerAllOfficialAPIs() {
 		return 0
 	}))
 	L.SetGlobal("cSetCanUseReviveItem", L.NewFunction(func(L *glua.LState) int {
+		mapName := L.OptString(1, "")
+		v := L.Get(2)
+		enabled := false
+		if n, ok := v.(glua.LNumber); ok {
+			enabled = n != 0
+		} else {
+			enabled = L.ToBool(2)
+		}
+		if ext, ok := br.(LuaFieldRuntimeBridge); ok {
+			ext.SetCanUseReviveItemMap(mapName, enabled)
+		}
 		return 0
 	}))
 	L.SetGlobal("cSetCanUseReviveSkill", L.NewFunction(func(L *glua.LState) int {
