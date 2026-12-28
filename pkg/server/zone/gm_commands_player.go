@@ -641,13 +641,58 @@ func init() {
 	})
 
 	registerGMCommand([]string{"hide"}, gmCommandSpec{
-		Usage: "&hide",
+		Usage:             "&hide",
+		DefaultAdminLevel: 10,
 		Exec: func(ctx *gmContext) error {
+			// Zone.exe AmpersandCommand::ac_Hide @ 0x0041A3A0:
+			// 1. No permitido dentro de MiniHouse
+			if ctx.Player.InsideMiniHouseOwner != 0 {
+				return errors.New("fail to 'hide' : not allowed to do 'hide' in the MH")
+			}
+			// 2. Desmontar si está en montura de 2 plazas (State == 6)
+			if ctx.Player.State == 6 && ctx.Player.Client != nil {
+				ctx.Handler.dismountPlayerMover(ctx.Player.Client, ctx.Player)
+			}
+			// 3. Activar bandera GMHidden + SubLayer AdminHide vía AbState 0x120 (duración 0xFA56EA00 ms)
 			ctx.Player.IsGMHidden = true
-			if ctx.Player.CurrentMap != nil {
+			ctx.Player.AddAbState(&ActiveAbState{
+				ID:        0x120,
+				Level:     1,
+				ExpiresAt: time.Now().Add(time.Duration(0xFA56EA00) * time.Millisecond),
+			})
+			// 4. Notificar al cliente del GM el AbState 0x120 (0x2429 INFORM + 0x2427 SET) para transparencia e ícono
+			if ctx.Player.Client != nil {
+				inform := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATEINFORM_CMD)
+				inform.WriteUint32(0x120)
+				inform.WriteUint32(0xFA56EA00)
+				_ = ctx.Player.Client.SendPacket(inform)
+
+				setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+				setCmd.WriteUint16(ctx.Player.MapObjectID)
+				setCmd.WriteUint32(0x120)
+				_ = ctx.Player.Client.SendPacket(setCmd)
+			}
+			// 5. Ocultar al GM de los jugadores normales (0x1C0E) y actualizar efecto 0x120 a otros GMs que sí lo ven
+			if zm := ctx.Player.CurrentMap; zm != nil {
 				del := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
 				del.WriteUint16(ctx.Player.MapObjectID)
-				ctx.Player.CurrentMap.Broadcast(del, ctx.Player.MapObjectID)
+
+				setCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+				setCmd.WriteUint16(ctx.Player.MapObjectID)
+				setCmd.WriteUint32(0x120)
+
+				zm.mu.RLock()
+				for _, other := range zm.players {
+					if other == nil || other == ctx.Player || other.Client == nil {
+						continue
+					}
+					if SubLayerCanSee(other, ctx.Player, zm) {
+						_ = other.Client.SendPacket(setCmd)
+					} else {
+						_ = other.Client.SendPacket(del)
+					}
+				}
+				zm.mu.RUnlock()
 			}
 			ctx.Reply = "[GM] Hidden mode enabled."
 			return nil
@@ -655,9 +700,42 @@ func init() {
 	})
 
 	registerGMCommand([]string{"show"}, gmCommandSpec{
-		Usage: "&show",
+		Usage:             "&show",
+		DefaultAdminLevel: 10,
 		Exec: func(ctx *gmContext) error {
+			// Zone.exe AmpersandCommand::ac_Show @ 0x0041A4D0:
+			if ctx.Player.InsideMiniHouseOwner != 0 {
+				return errors.New("fail to 'show' : not allowed to do 'show' in the MH")
+			}
+			wasHidden := ctx.Player.IsGMHidden || ctx.Player.HasAbState(0x120)
 			ctx.Player.IsGMHidden = false
+			ctx.Player.RemoveAbState(0x120)
+
+			resetCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			resetCmd.WriteUint16(ctx.Player.MapObjectID)
+			resetCmd.WriteUint32(0x120)
+			if ctx.Player.Client != nil {
+				_ = ctx.Player.Client.SendPacket(resetCmd)
+			}
+
+			if zm := ctx.Player.CurrentMap; zm != nil {
+				spawnSelf := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_CHARACTER_CMD)
+				spawnSelf.WriteByte(1)
+				ctx.Player.WriteCharacterDisplay(spawnSelf)
+
+				zm.mu.RLock()
+				for _, other := range zm.players {
+					if other == nil || other == ctx.Player || other.Client == nil || other.HideExceptMe {
+						continue
+					}
+					if wasHidden && other.Char != nil && other.Char.AdminLevel == 0 {
+						_ = other.Client.SendPacket(spawnSelf)
+					} else {
+						_ = other.Client.SendPacket(resetCmd)
+					}
+				}
+				zm.mu.RUnlock()
+			}
 			ctx.Reply = "[GM] Visible mode restored."
 			return nil
 		},
@@ -835,7 +913,28 @@ func init() {
 		},
 	})
 
-	registerGMCommand([]string{"coord", "pfind", "charinform"}, gmCommandSpec{
+	registerGMCommand([]string{"pfind"}, gmCommandSpec{
+		MinArgs:           1,
+		Usage:             "&pfind <charName>",
+		DefaultAdminLevel: 10,
+		Exec: func(ctx *gmContext) error {
+			targetName := strings.Trim(ctx.Args[0], "\"'")
+			tp, ok := ctx.Handler.GetPlayerByName(targetName)
+			if !ok || tp == nil || tp.Char == nil || tp.CurrentMap == nil {
+				return fmt.Errorf("[GM] Player '%s' not found online.", targetName)
+			}
+			ctx.TargetCharID = tp.Char.ID
+			destX := tp.Char.XPos + 40
+			destY := tp.Char.YPos
+			if !ctx.Handler.WarpPlayerForce(ctx.Player, tp.CurrentMap.MapID, destX, destY, ctx.Player.Rotation) {
+				return fmt.Errorf("[GM] Failed to warp to '%s' on %s.", tp.Char.Name, tp.CurrentMap.MapID)
+			}
+			ctx.Reply = fmt.Sprintf("[GM] Warped to '%s' on %s (%d, %d)", tp.Char.Name, tp.CurrentMap.MapID, destX, destY)
+			return nil
+		},
+	})
+
+	registerGMCommand([]string{"coord", "charinform"}, gmCommandSpec{
 		Usage: "&coord [charName]",
 		Exec: func(ctx *gmContext) error {
 			if len(ctx.Args) >= 1 {
