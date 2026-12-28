@@ -653,6 +653,15 @@ func (r *MySQLCharacterRepository) SaveCharStats(charNo int, hp, sp, hps, sps in
 	return nil
 }
 
+// SaveCharPKCount persiste los Puntos de Bajas (nPKCount) invocando p_Char_SavePKCount.
+func (r *MySQLCharacterRepository) SaveCharPKCount(charNo int, pkCount int) error {
+	_, err := r.db.Exec("CALL p_Char_SavePKCount(?, ?)", charNo, pkCount)
+	if err != nil {
+		return fmt.Errorf("error calling p_Char_SavePKCount: %w", err)
+	}
+	return nil
+}
+
 // SaveCharLevelExp persiste el nivel y la experiencia acumulada invocando p_Char_SetLevelExp.
 func (r *MySQLCharacterRepository) SaveCharLevelExp(charNo int, level int16, exp int64) error {
 	var ret int

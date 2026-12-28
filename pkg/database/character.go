@@ -599,6 +599,7 @@ type CharacterAvatarRepository interface {
 	SaveCharLocationWithKQ(charNo int, mapName string, x, y int, kqHandle uint32, kqMap string, kqX, kqY uint32) error
 	GetCharKQMap(charNo int) (*CharKQMapInfo, error)
 	SaveCharStats(charNo int, hp, sp, hps, sps int16) error
+	SaveCharPKCount(charNo int, pkCount int) error
 	SaveCharLevelExp(charNo int, level int16, exp int64) error
 	SaveCharMoney(charNo int, money int64) error
 	AddCharMoney(charNo int, amount int64) error
@@ -1451,6 +1452,16 @@ func (r *MemoryCharacterRepository) SaveCharStats(charNo int, hp, sp, hps, sps i
 		ch.TCharacterState.SP = int(sp)
 		ch.TCharacterState.HPStones = hps
 		ch.TCharacterState.SPStones = sps
+		return nil
+	}
+	return ErrCharacterNotFound
+}
+
+func (r *MemoryCharacterRepository) SaveCharPKCount(charNo int, pkCount int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if ch, ok := r.characters[charNo]; ok {
+		ch.TCharacterState.PKCount = pkCount
 		return nil
 	}
 	return ErrCharacterNotFound

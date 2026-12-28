@@ -316,6 +316,9 @@ func (h *Handler) handleUntargetReq(client *network.Client, pkt *protocol.Packet
 	player.TargetHandle = 0
 	player.SecondaryTargetHandle = 0
 	player.IsAutoAttacking = false
+	if player.CurrentMap != nil {
+		emitCeaseFire(player.CurrentMap, player.MapObjectID)
+	}
 }
 
 // handleBashStartCmd implementa PROTO_NC_BAT_BASHSTART_CMD (0x242B).
@@ -334,6 +337,9 @@ func (h *Handler) handleBashStopCmd(client *network.Client, pkt *protocol.Packet
 		return
 	}
 	player.IsAutoAttacking = false
+	if player.CurrentMap != nil {
+		emitCeaseFire(player.CurrentMap, player.MapObjectID)
+	}
 }
 
 // handleAssistReq implementa PROTO_NC_BAT_ASSIST_REQ (0x243E).
@@ -947,8 +953,22 @@ func isPlayerStateValidForSkill(state byte) bool {
 	return state == 1 || state == 2
 }
 
+// emitCeaseFire difunde PROTO_NC_BAT_CEASE_FIRE_CMD (0x243D, 2B: attackerHandle) al mapa.
+// Verificado en Zone.exe CeaseFireSender::cfs_Process @ 0x0056684E:
+//   - [esi + 4] es el handle del atacante que cesa el ataque para volver a animación idle en todos los clientes.
+func emitCeaseFire(zMap *ZoneMap, attackerHandle uint16) {
+	if zMap == nil || attackerHandle == 0 {
+		return
+	}
+	ceaseCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_CEASE_FIRE_CMD)
+	ceaseCmd.WriteUint16(attackerHandle)
+	zMap.Broadcast(ceaseCmd, 0)
+}
+
 // emitReallyKill difunde PROTO_NC_BAT_REALLYKILL_CMD (0x244A, 4B payload = 6B wire).
 // Verificado en Zone.exe so_mob_SendReallyKill (0x00553760).
+// Si ambos son jugadores distintos (y no es un duelo amistoso), contabiliza la baja PK,
+// persiste nPKCount vía p_Char_SavePKCount y difunde PROTO_NC_BAT_PKINPKFIELD_CLIENT_CMD (0x244B, 8B).
 func emitReallyKill(zMap *ZoneMap, deadHandle, attackerHandle uint16) {
 	if zMap == nil || deadHandle == 0 {
 		return
@@ -957,6 +977,54 @@ func emitReallyKill(zMap *ZoneMap, deadHandle, attackerHandle uint16) {
 	killCmd.WriteUint16(deadHandle)
 	killCmd.WriteUint16(attackerHandle)
 	zMap.Broadcast(killCmd, 0)
+
+	// Detener auto-ataque y emitir PROTO_NC_BAT_CEASE_FIRE_CMD (0x243D) con el handle del atacante
+	// (y de cualquier otro jugador que estuviera atacando a deadHandle).
+	if attackerHandle != 0 && attackerHandle != deadHandle {
+		emitCeaseFire(zMap, attackerHandle)
+	}
+	zMap.mu.RLock()
+	var otherAttackers []uint16
+	for _, p := range zMap.players {
+		if p != nil && p.IsAutoAttacking && p.TargetHandle == deadHandle {
+			p.IsAutoAttacking = false
+			p.TargetHandle = 0
+			if p.MapObjectID != attackerHandle {
+				otherAttackers = append(otherAttackers, p.MapObjectID)
+			}
+		}
+	}
+	zMap.mu.RUnlock()
+	for _, hnd := range otherAttackers {
+		emitCeaseFire(zMap, hnd)
+	}
+
+	if attackerHandle == 0 || attackerHandle == deadHandle {
+		return
+	}
+	victim := zMap.GetPlayer(deadHandle)
+	attacker := zMap.GetPlayer(attackerHandle)
+	if victim == nil || attacker == nil || attacker.Char == nil || victim.Char == nil {
+		return
+	}
+	if attacker.TargetHandle == deadHandle {
+		attacker.IsAutoAttacking = false
+		attacker.TargetHandle = 0
+	}
+	// No contabilizar bajas PK en duelos amistosos
+	if attacker.DuelOpponentHandle == victim.MapObjectID && victim.DuelOpponentHandle == attacker.MapObjectID {
+		return
+	}
+	attacker.PKCount++
+	attacker.Char.TCharacterState.PKCount = attacker.PKCount
+	if zMap.handler != nil && zMap.handler.charRepo != nil {
+		_ = zMap.handler.charRepo.SaveCharPKCount(attacker.Char.ID, attacker.PKCount)
+	}
+	pkCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_PKINPKFIELD_CLIENT_CMD)
+	pkCmd.WriteUint16(attacker.MapObjectID)
+	pkCmd.WriteUint16(victim.MapObjectID)
+	pkCmd.WriteUint32(uint32(attacker.PKCount))
+	zMap.Broadcast(pkCmd, 0)
 }
 
 // emitSwingDamage emite PROTO_NC_BAT_SWING_DAMAGE_CMD (0x2448, 16B payload) al atacante y defensor,
@@ -2451,6 +2519,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	if targetEntity == nil {
 		player.IsAutoAttacking = false
 		player.TargetHandle = 0
+		emitCeaseFire(player.CurrentMap, player.MapObjectID)
 		return
 	}
 
@@ -2458,6 +2527,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	if targetPlayer, isPlayerTarget := targetEntity.(*ZonePlayer); isPlayerTarget {
 		if !CanAttackPlayer(player, targetPlayer, player.CurrentMap) {
 			player.IsAutoAttacking = false
+			emitCeaseFire(player.CurrentMap, player.MapObjectID)
 			return
 		}
 	}

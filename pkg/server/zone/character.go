@@ -771,6 +771,7 @@ func NewZonePlayer(client *network.Client, ch *database.Character, classStore *c
 		Spr:          byte(ch.TCharacter.MentalPower),
 		LevelParam:   lp,
 		FreeBonus:    freeBonus,
+		PKCount:      ch.TCharacterState.PKCount,
 		ActiveStates: make(map[uint16]*ActiveAbState),
 	}
 }
@@ -1576,7 +1577,7 @@ func (p *ZonePlayer) WriteDetailedInfo(pw *protocol.PacketWriter) {
 	pw.WriteByte(byte(p.Char.TCharacter.RedistributePoint)) // RedistributePoint real
 
 	pw.WriteByte(0)                 // pkyellowtime
-	pw.WriteUint32(0)               // pkcount
+	pw.WriteUint32(uint32(p.PKCount)) // pkcount
 	pw.WriteUint16(0)               // prisonmin
 	pw.WriteByte(p.Char.AdminLevel) // adminlevel real
 	pw.Fill(4, 0)                   // flags (4 bytes)
