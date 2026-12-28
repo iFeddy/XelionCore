@@ -5418,8 +5418,9 @@ func (h *Handler) handleSoulStoneSPBuy(client *network.Client, pkt *protocol.Pac
 	_ = client.SendPacket(cenCmd)
 }
 
-// handleSoulStoneHPUse implementa sp_NC_SOULSTONE_HP_USE_REQ (0x5007, VA 0x588A40):
-//   - Verifica StonesHP > 0, decrementa StonesHP en 1, recupera LevelParam.SoulHP de HP
+// handleSoulStoneHPUse implementa sp_NC_SOULSTONE_HP_USE_REQ (0x5007, VA 0x589510) + sp_HPStoneUse (VA 0x589180):
+//   - Verifica estado válido (mask 0x56), HP < MaxHP, cooldown 7.0s (0x46 ticks), StonesHP > 0 y CanMapStone
+//   - Decrementa StonesHP en 1, recupera LevelParam.SoulHP de HP (topado a EffectiveMaxHP)
 //   - Transmite PROTO_NC_SOULSTONE_HP_SOMEONEUSE_CMD (0x500B, 2B) al mapa
 //   - Envía PROTO_NC_SOULSTONE_HP_USESUC_ACK (0x5008, 0B) y PROTO_NC_BAT_HPCHANGE_CMD (0x240E, 6B)
 func (h *Handler) handleSoulStoneHPUse(client *network.Client, pkt *protocol.Packet) {
@@ -5428,19 +5429,24 @@ func (h *Handler) handleSoulStoneHPUse(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesHP <= 0 || !CanMapStone(player.CurrentMap) {
+	effMaxHP := int(player.EffectiveMaxHP())
+	now := time.Now()
+	if !checkItemStateMask(player, 0x56) || player.Char.CurHP <= 0 || player.Char.CurHP >= effMaxHP ||
+		player.StonesHP <= 0 || !CanMapStone(player.CurrentMap) ||
+		(!player.LastHPStoneUseAt.IsZero() && now.Sub(player.LastHPStoneUseAt) < 7*time.Second) {
 		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_USEFAIL_ACK)
 		_ = client.SendPacket(fail)
 		return
 	}
 
+	player.LastHPStoneUseAt = now
 	player.StonesHP--
 	player.Char.TCharacterState.HPStones = player.StonesHP
 
 	recoverHP := player.LevelParam.SoulHP
 	player.Char.CurHP += recoverHP
-	if player.Char.CurHP > player.MaxHP {
-		player.Char.CurHP = player.MaxHP
+	if player.Char.CurHP > effMaxHP {
+		player.Char.CurHP = effMaxHP
 	}
 
 	_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
@@ -5460,8 +5466,9 @@ func (h *Handler) handleSoulStoneHPUse(client *network.Client, pkt *protocol.Pac
 	_ = client.SendPacket(hpCmd)
 }
 
-// handleSoulStoneSPUse implementa sp_NC_SOULSTONE_SP_USE_REQ (0x5009, VA 0x589180):
-//   - Verifica StonesSP > 0, decrementa StonesSP en 1, recupera LevelParam.SoulSP de SP
+// handleSoulStoneSPUse implementa sp_NC_SOULSTONE_SP_USE_REQ (0x5009) + sp_SPStoneUse (VA 0x588A40):
+//   - Verifica estado válido (mask 0x56), SP < MaxSP, cooldown 7.0s (0x46 ticks), StonesSP > 0 y CanMapStone
+//   - Decrementa StonesSP en 1, recupera LevelParam.SoulSP de SP (topado a EffectiveMaxSP)
 //   - Transmite PROTO_NC_SOULSTONE_SP_SOMEONEUSE_CMD (0x500C, 2B) al mapa
 //   - Envía PROTO_NC_SOULSTONE_SP_USESUC_ACK (0x500A, 0B) y PROTO_NC_BAT_SPCHANGE_CMD (0x240F, 4B)
 func (h *Handler) handleSoulStoneSPUse(client *network.Client, pkt *protocol.Packet) {
@@ -5470,19 +5477,24 @@ func (h *Handler) handleSoulStoneSPUse(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	if player.State == 3 || player.Char.CurHP <= 0 || player.StonesSP <= 0 || !CanMapStone(player.CurrentMap) {
+	effMaxSP := int(player.EffectiveMaxSP())
+	now := time.Now()
+	if !checkItemStateMask(player, 0x56) || player.Char.CurHP <= 0 || player.Char.CurSP >= effMaxSP ||
+		player.StonesSP <= 0 || !CanMapStone(player.CurrentMap) ||
+		(!player.LastSPStoneUseAt.IsZero() && now.Sub(player.LastSPStoneUseAt) < 7*time.Second) {
 		fail := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_USEFAIL_ACK)
 		_ = client.SendPacket(fail)
 		return
 	}
 
+	player.LastSPStoneUseAt = now
 	player.StonesSP--
 	player.Char.TCharacterState.SPStones = player.StonesSP
 
 	recoverSP := player.LevelParam.SoulSP
 	player.Char.CurSP += recoverSP
-	if player.Char.CurSP > player.MaxSP {
-		player.Char.CurSP = player.MaxSP
+	if player.Char.CurSP > effMaxSP {
+		player.Char.CurSP = effMaxSP
 	}
 
 	_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)

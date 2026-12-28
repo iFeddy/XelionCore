@@ -489,11 +489,11 @@ func (c *Character) SyncToCanonical() {
 	}
 	c.TCharacterState.HP = c.CurHP
 	c.TCharacterState.SP = c.CurSP
-	if c.TCharacterState.HPStones == 0 {
-		c.TCharacterState.HPStones = 15
+	if c.TCharacterState.HPStones < 0 {
+		c.TCharacterState.HPStones = 0
 	}
-	if c.TCharacterState.SPStones == 0 {
-		c.TCharacterState.SPStones = 7
+	if c.TCharacterState.SPStones < 0 {
+		c.TCharacterState.SPStones = 0
 	}
 }
 

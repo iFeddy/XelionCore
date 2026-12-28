@@ -294,10 +294,12 @@ type ZonePlayer struct {
 	WorldNo       byte
 	State         byte // 1=Normal, 2=Player, 3=Dead, 4=Resting, 5=Vendor, 6=Mount
 	Rotation      byte
-	StonesHP      int16
-	StonesSP      int16
-	MaxStonesHP   int16
-	MaxStonesSP   int16
+	StonesHP         int16
+	StonesSP         int16
+	MaxStonesHP      int16
+	MaxStonesSP      int16
+	LastHPStoneUseAt time.Time // Cooldown oficial 7.0s (Zone.exe sp_HPStoneUse @ 0x0058925F: +0x46 ticks de 100ms)
+	LastSPStoneUseAt time.Time // Cooldown oficial 7.0s (Zone.exe sp_SPStoneUse @ 0x00588B19: +0x46 ticks de 100ms)
 	HPChangeOrder uint16
 	MaxHP         int
 	MaxSP         int
@@ -724,14 +726,14 @@ func NewZonePlayer(client *network.Client, ch *database.Character, classStore *c
 	}
 
 	stonesHP := ch.TCharacterState.HPStones
-	if stonesHP <= 0 {
-		stonesHP = maxStonesHP
-		ch.TCharacterState.HPStones = stonesHP
+	if stonesHP < 0 {
+		stonesHP = 0
+		ch.TCharacterState.HPStones = 0
 	}
 	stonesSP := ch.TCharacterState.SPStones
-	if stonesSP <= 0 {
-		stonesSP = maxStonesSP
-		ch.TCharacterState.SPStones = stonesSP
+	if stonesSP < 0 {
+		stonesSP = 0
+		ch.TCharacterState.SPStones = 0
 	}
 
 	walkSpeed := uint16(33)
@@ -1241,6 +1243,12 @@ func (p *ZonePlayer) RecalculateBaseVitals(ds *DataStore) {
 			sp = 1
 		}
 		p.MaxSP = sp
+	}
+	if p.LevelParam.MAXSoulHP > 0 {
+		p.MaxStonesHP = int16(p.LevelParam.MAXSoulHP)
+	}
+	if p.LevelParam.MAXSoulSP > 0 {
+		p.MaxStonesSP = int16(p.LevelParam.MAXSoulSP)
 	}
 }
 
