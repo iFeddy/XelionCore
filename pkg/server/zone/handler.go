@@ -3312,6 +3312,28 @@ func (h *Handler) syncPlayerEquipsAndStats(player *ZonePlayer) {
 	oldSnap := snapshotPlayerParams(player)
 	h.recalcPlayerEquipStatsFromDB(player)
 	sendPlayerParamDiffs(player, oldSnap)
+
+	// Clampear CurHP / CurSP si bajó EffectiveMaxHP / EffectiveMaxSP (ej. al desequipar ítems +HP/+SP o vencer buffs)
+	effMaxHP := int(player.EffectiveMaxHP())
+	effMaxSP := int(player.EffectiveMaxSP())
+	hpClamped := false
+	spClamped := false
+	if effMaxHP > 0 && player.Char.CurHP > effMaxHP {
+		player.Char.CurHP = effMaxHP
+		player.Char.TCharacterState.HP = effMaxHP
+		hpClamped = true
+	}
+	if effMaxSP > 0 && player.Char.CurSP > effMaxSP {
+		player.Char.CurSP = effMaxSP
+		player.Char.TCharacterState.SP = effMaxSP
+		spClamped = true
+	}
+	if hpClamped {
+		h.sendPlayerHPUpdate(player)
+	}
+	if spClamped {
+		h.sendPlayerSPUpdate(player)
+	}
 }
 
 // broadcastEquipAppearance transmite el cambio visual de equipamiento al mapa según Zone.exe iac_equipbriefinfo:

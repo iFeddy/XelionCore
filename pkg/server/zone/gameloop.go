@@ -177,18 +177,20 @@ func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
 
 	hpChanged := false
 	spChanged := false
+	effMaxHP := int(p.EffectiveMaxHP())
+	effMaxSP := int(p.EffectiveMaxSP())
 
 	p.HouseHPTickMs += dtMs
 	if p.HouseHPTickMs >= hpTick {
 		p.HouseHPTickMs %= hpTick
-		if p.Char.CurHP < p.MaxHP && p.MaxHP > 0 {
-			hpGain := (p.MaxHP * hpPermille) / 1000
+		if p.Char.CurHP < effMaxHP && effMaxHP > 0 {
+			hpGain := (effMaxHP * hpPermille) / 1000
 			if hpGain < 1 {
 				hpGain = 1
 			}
 			p.Char.CurHP += hpGain
-			if p.Char.CurHP > p.MaxHP {
-				p.Char.CurHP = p.MaxHP
+			if p.Char.CurHP > effMaxHP {
+				p.Char.CurHP = effMaxHP
 			}
 			hpChanged = true
 		}
@@ -197,8 +199,8 @@ func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
 	p.HouseSPTickMs += dtMs
 	if p.HouseSPTickMs >= spTick {
 		p.HouseSPTickMs %= spTick
-		if p.Char.CurSP < p.MaxSP && p.MaxSP > 0 {
-			spGain := (p.MaxSP * spPermille) / 1000
+		if p.Char.CurSP < effMaxSP && effMaxSP > 0 {
+			spGain := (effMaxSP * spPermille) / 1000
 			if spGain < 1 {
 				spGain = 1
 			}
@@ -206,8 +208,8 @@ func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
 				spGain += p.PassiveStats.SPRecover
 			}
 			p.Char.CurSP += spGain
-			if p.Char.CurSP > p.MaxSP {
-				p.Char.CurSP = p.MaxSP
+			if p.Char.CurSP > effMaxSP {
+				p.Char.CurSP = effMaxSP
 			}
 			spChanged = true
 		}
@@ -396,28 +398,30 @@ func (gl *MapGameLoop) tick1s() {
 				p.RestTickCount++
 				if p.RestTickCount >= 3 {
 					p.RestTickCount = 0
-					regenHP := (p.MaxHP * 3) / 100
+					effMaxHP := int(p.EffectiveMaxHP())
+					effMaxSP := int(p.EffectiveMaxSP())
+					regenHP := (effMaxHP * 3) / 100
 					if regenHP < 5 {
 						regenHP = 5
 					}
-					regenSP := (p.MaxSP * 5) / 100
+					regenSP := (effMaxSP * 5) / 100
 					if regenSP < 5 {
 						regenSP = 5
 					}
 					if p.PassiveStats.SPRecover > 0 {
 						regenSP += p.PassiveStats.SPRecover
 					}
-					if p.Char.CurHP > 0 && p.Char.CurHP < p.MaxHP {
+					if p.Char.CurHP > 0 && p.Char.CurHP < effMaxHP {
 						p.Char.CurHP += regenHP
-						if p.Char.CurHP > p.MaxHP {
-							p.Char.CurHP = p.MaxHP
+						if p.Char.CurHP > effMaxHP {
+							p.Char.CurHP = effMaxHP
 						}
 						hpChanged = true
 					}
-					if p.Char.CurSP < p.MaxSP {
+					if p.Char.CurSP < effMaxSP {
 						p.Char.CurSP += regenSP
-						if p.Char.CurSP > p.MaxSP {
-							p.Char.CurSP = p.MaxSP
+						if p.Char.CurSP > effMaxSP {
+							p.Char.CurSP = effMaxSP
 						}
 						spChanged = true
 					}
@@ -428,13 +432,14 @@ func (gl *MapGameLoop) tick1s() {
 			p.HouseHPTickMs = 0
 			p.HouseSPTickMs = 0
 			// Regeneración natural pasiva de SP en estado normal (1/2) cada 3s usando PassiveStats.SPRecover
-			if p.PassiveStats.SPRecover > 0 && p.Char.CurSP < p.MaxSP {
+			effMaxSP := int(p.EffectiveMaxSP())
+			if p.PassiveStats.SPRecover > 0 && p.Char.CurSP < effMaxSP {
 				p.RestTickCount++
 				if p.RestTickCount >= 3 {
 					p.RestTickCount = 0
 					p.Char.CurSP += p.PassiveStats.SPRecover
-					if p.Char.CurSP > p.MaxSP {
-						p.Char.CurSP = p.MaxSP
+					if p.Char.CurSP > effMaxSP {
+						p.Char.CurSP = effMaxSP
 					}
 					spChanged = true
 				}
