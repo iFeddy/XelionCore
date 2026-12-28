@@ -1234,7 +1234,45 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 	sendItemBox(8, itemsByBox[8], false)
 	// 12. 0x1047 (Box 9: Inven) - Solo si len > 0
 	sendItemBox(9, itemsByBox[9], false)
-	// 13. 0x1047 (Box 12: House) - Solo si len > 0
+	// 13. 0x1047 (Box 12: House) - Garantizar que todo personaje tenga Casa Hongo default (House_MushRoom, ItemID=31000)
+	//     en Box 12 (slot 0 si está vacío, o primer slot libre >= 11 si ya tiene otro diseño equipado en slot 0)
+	//     para que siempre pueda volver al hongo default desde el menú de diseños.
+	if h.charRepo != nil && p.Char != nil {
+		const defaultMushroomItemID = 31000 // House_MushRoom en ItemInfo.shn (Class 18)
+		hasMushroom := false
+		usedBox12 := make(map[int16]bool, len(itemsByBox[12]))
+		for _, it := range itemsByBox[12] {
+			usedBox12[it.Storage] = true
+			if it.ItemID == defaultMushroomItemID {
+				hasMushroom = true
+			}
+		}
+		if !hasMushroom {
+			targetSlot := int16(0)
+			if usedBox12[0] {
+				targetSlot = -1
+				for s := int16(11); s < 35; s++ {
+					if !usedBox12[s] {
+						targetSlot = s
+						break
+					}
+				}
+			}
+			if targetSlot >= 0 {
+				mushItem := &database.Item{
+					ItemKey:     time.Now().UnixNano(),
+					Owner:       p.Char.ID,
+					ItemID:      defaultMushroomItemID,
+					StorageType: 12,
+					Storage:     targetSlot,
+					Flags:       1,
+				}
+				if err := h.charRepo.CreateItem(mushItem); err == nil {
+					itemsByBox[12] = append(itemsByBox[12], mushItem)
+				}
+			}
+		}
+	}
 	sendItemBox(12, itemsByBox[12], false)
 	// 14. 0x1047 (Box 15: ActionItem) - Siempre (incluso vacío)
 	sendItemBox(15, itemsByBox[15], true)
@@ -1293,16 +1331,8 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// para inicializar dat_a80918 (struct tm del servidor, usado por tooltips de ítems temporales).
 	h.sendServerTimeNotify(client, time.Now())
 
-	// Si tiene AddShopSlot activo al entrar al mapa, re-notificar tamaño de Booth (0x9010, máx 20)
-	if player.ChargedBonuses.ExtraBoothSlots > 0 {
-		boothSize := byte(5 + player.ChargedBonuses.ExtraBoothSlots)
-		if boothSize > 20 {
-			boothSize = 20
-		}
-		pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD)
-		pw.WriteByte(boothSize)
-		_ = client.SendPacket(pw)
-	}
+	// Sincronizar tamaño de slots de Booth al entrar al mapa (Zone.exe so_ply_StreetBoothSlot = MiniHouse.Slot + AddShopSlot, máx 20)
+	h.sendBoothSlotSize(player)
 
 	// Fiesta.bin.asm 0x0049cbb0 / 0x0049cc30 / 0x0049cc90: enviar 0x10E4/0x10E7/0x10EA
 	// una vez que el cliente inicializó CardCollectUI ([EBX + 0x1314] != NULL tras 0x1802).
@@ -1579,7 +1609,44 @@ func (h *Handler) handleBeginRest(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
-	var tentID uint16 = 1
+	// Validar distancia mínima a NPCs / otras tiendas (Zone.exe sp_NC_ACT_PITCHTENT_REQ @ 0x00457877 -> 0x0A83 "You cannot rest near NPCs")
+	if player.Char != nil {
+		px, py := player.GetPosition()
+		tooClose := false
+		player.CurrentMap.mu.RLock()
+		for _, npc := range player.CurrentMap.npcs {
+			dx := int64(px) - int64(npc.X)
+			dy := int64(py) - int64(npc.Y)
+			if dx*dx+dy*dy < 150*150 {
+				tooClose = true
+				break
+			}
+		}
+		if !tooClose {
+			for _, other := range player.CurrentMap.players {
+				if other != nil && other != player && (other.State == 4 || other.State == 5) {
+					ox, oy := other.GetPosition()
+					dx := int64(px - ox)
+					dy := int64(py - oy)
+					if dx*dx+dy*dy < 120*120 {
+						tooClose = true
+						break
+					}
+				}
+			}
+		}
+		player.CurrentMap.mu.RUnlock()
+		if tooClose {
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PITCHTENT_ACK)
+			pw.WriteUint16(0x0A83) // Zone.exe: "You cannot rest near NPCs" / too close
+			_ = client.SendPacket(pw)
+			return
+		}
+	}
+
+	// Resolver el Handle oficial de MiniHouse.shn del diseño activo en Box 12 slot 0
+	// (Zone.exe sp_MakeTentBriefInfo @ 0x0056E78C lee MiniHouse->Handle: 0=House_MushRoom, 44=GoldCat, 494=WhiteCat01_P).
+	tentID := h.resolveActiveMiniHouseHandle(player)
 	if pkt.Reader.Remaining() >= 2 {
 		if id, err := pkt.Reader.ReadUint16(); err == nil {
 			tentID = id

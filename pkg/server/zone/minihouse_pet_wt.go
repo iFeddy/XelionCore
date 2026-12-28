@@ -175,7 +175,80 @@ func readFixedStr(pr *protocol.PacketReader, size int) string {
 // Dept 35: NC_MINIHOUSE (23+ C2S Handlers + Box 12 + tMinihouseGate + GameLog F)
 // ============================================================================
 
+// resolveActiveMiniHouseDef obtiene la definición oficial de MiniHouse.shn del diseño activo en Box 12 slot 0.
+func (h *Handler) resolveActiveMiniHouseDef(player *ZonePlayer) *MiniHouseDef {
+	if player == nil || player.Char == nil || h.dataStore == nil || h.dataStore.MiniHouseCatalog == nil {
+		return nil
+	}
+	if h.charRepo != nil {
+		if box12, err := h.charRepo.GetItemsByStorage(player.Char.ID, 12); err == nil {
+			for _, it := range box12 {
+				if it.Storage == 0 && it.ItemID > 0 {
+					if def := h.dataStore.MiniHouseCatalog.ByItemID[uint16(it.ItemID)]; def != nil {
+						return def
+					}
+				}
+			}
+		}
+	}
+	if st := h.currentMiniHouseOf(player); st != nil && st.Active {
+		if def := h.dataStore.MiniHouseCatalog.ByHandle[st.HouseID]; def != nil {
+			return def
+		}
+	}
+	return nil
+}
+
+// resolveActiveMiniHouseHandle obtiene el Handle oficial de MiniHouse.shn del diseño activo en Box 12 slot 0.
+// Verificado 1:1 en Zone.exe:
+//   - sp_MiniHouseActivCheck (0x00535169) guarda CIDEB_Element<MiniHouse>* en [esi + 0x292d8]
+//   - sp_MakeTentBriefInfo   (0x0056E785) carga [eax + 4] (MiniHouse*) y lee word ptr [eax] = MiniHouse.Handle
+//   (0=House_MushRoom, 1=Pyramid, 42=PinkCat, 43=WhiteCat, 44=GoldCat, 493=PinkCat01_P, 494=WhiteCat01_P).
+func (h *Handler) resolveActiveMiniHouseHandle(player *ZonePlayer) uint16 {
+	if def := h.resolveActiveMiniHouseDef(player); def != nil {
+		return def.Handle
+	}
+	if st := h.currentMiniHouseOf(player); st != nil && st.Active {
+		return st.HouseID
+	}
+	return 0
+}
+
+// resolveBoothSlotSize calcula el total oficial de slots de tienda personal (Zone.exe so_ply_StreetBoothSlot @ 0x0055A2D0):
+// min(MiniHouse.Slot + ChargedBonuses.ExtraBoothSlots, 20).
+func (h *Handler) resolveBoothSlotSize(player *ZonePlayer) byte {
+	baseSlots := 5
+	if def := h.resolveActiveMiniHouseDef(player); def != nil && def.Slots > 0 {
+		baseSlots = int(def.Slots)
+	}
+	total := baseSlots
+	if player != nil {
+		total += player.ChargedBonuses.ExtraBoothSlots
+	}
+	if total > 20 {
+		total = 20
+	}
+	if total < 1 {
+		total = 5
+	}
+	return byte(total)
+}
+
+// sendBoothSlotSize envía PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD (0x9010) con el tamaño real de tienda (MiniHouse + AddShopSlot, máx 20).
+func (h *Handler) sendBoothSlotSize(player *ZonePlayer) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD)
+	pw.WriteByte(h.resolveBoothSlotSize(player))
+	_ = player.Client.SendPacket(pw)
+}
+
 // handleMiniHouseActivReq maneja PROTO_NC_MINIHOUSE_ACTIV_REQ (0x8C01).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_ACTIV_REQ (0x00536310..0x005365E7):
+//   - El diseño seleccionado vive en Box 12 (INVEN_MINIHOUSE), slot >= 11 (0x0B).
+//   - Mueve/intercambia el ítem con Box 12 slot 0 (0x3000, slot activo equipado de MiniHouse) vía irm_Move / irm_Exchange.
+//   - Responde PROTO_NC_MINIHOUSE_ACTIV_ACK (0x8C02) con 0x1001 (OK).
 func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
@@ -183,12 +256,46 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 	}
 	slot, _ := pkt.Reader.ReadByte()
 	var mhDef *MiniHouseDef
+	var selectedItem *database.Item
+	var activeSlotItem *database.Item
+
 	if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil && h.charRepo != nil {
-		if items, err := h.charRepo.GetItemsByStorage(player.Char.ID, 9); err == nil {
-			for _, it := range items {
+		// 1. Buscar en Box 12 (INVEN_MINIHOUSE, oficial en Zone.exe @ 0x00536433)
+		if box12, err := h.charRepo.GetItemsByStorage(player.Char.ID, 12); err == nil {
+			for _, it := range box12 {
 				if it.Storage == int16(slot) {
+					selectedItem = it
 					mhDef = h.dataStore.MiniHouseCatalog.ByItemID[uint16(it.ItemID)]
-					break
+				}
+				if it.Storage == 0 {
+					activeSlotItem = it
+				}
+			}
+		}
+		// Mover/intercambiar el diseño seleccionado (slot >= 11) con el slot activo 0 de Box 12 (0x3000)
+		if selectedItem != nil && selectedItem.Storage >= 11 {
+			oldSlot := selectedItem.Storage
+			if activeSlotItem != nil {
+				_ = h.charRepo.ExchangeItemStorage(selectedItem.ItemKey, 12, 0, activeSlotItem.ItemKey, 12, oldSlot)
+				selectedItem.Storage = 0
+				activeSlotItem.Storage = oldSlot
+				h.sendCellChangeFull(client, 12, 0, selectedItem, (12<<10)|uint16(oldSlot))
+				h.sendCellChangeFull(client, 12, oldSlot, activeSlotItem, (12<<10)|0)
+			} else {
+				_ = h.charRepo.SetItemStorage(selectedItem.ItemKey, 12, 0)
+				selectedItem.Storage = 0
+				h.sendCellChange(client, 12, oldSlot, nil, 0xFFFF)
+				h.sendCellChangeFull(client, 12, 0, selectedItem, 0xFFFF)
+			}
+		}
+		// Fallback para tests legacy que ponen el ítem en Box 9
+		if mhDef == nil {
+			if items, err := h.charRepo.GetItemsByStorage(player.Char.ID, 9); err == nil {
+				for _, it := range items {
+					if it.Storage == int16(slot) {
+						mhDef = h.dataStore.MiniHouseCatalog.ByItemID[uint16(it.ItemID)]
+						break
+					}
 				}
 			}
 		}
@@ -196,6 +303,7 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 	st := h.getOrCreateMiniHouse(player)
 	if mhDef != nil {
 		st.HouseID = mhDef.Handle
+		player.TentID = mhDef.Handle
 		if mhDef.Slots > 0 {
 			st.MaxGuests = uint8(mhDef.Slots)
 		}
@@ -207,8 +315,11 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_ACTIV_ACK)
-	ack.WriteUint16(0)
+	ack.WriteUint16(0x1001) // Zone.exe @ 0x005365DC (MINIHOUSE_ACTIV_OK)
 	_ = client.SendPacket(ack)
+
+	// Zone.exe @ 0x005365E9 (vtable[0x3e0]): notificar nuevo tamaño de slots de tienda (MiniHouse.Slot + AddShopSlot)
+	h.sendBoothSlotSize(player)
 
 	if h.gameLogDispatcher != nil {
 		mapID := ""

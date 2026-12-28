@@ -124,12 +124,105 @@ func (gl *MapGameLoop) tick100ms() {
 			gl.zMap.handler.TickPetCombat(p, now)
 			gl.zMap.handler.TickActivePetWithDT(p, 0.1)
 		}
+		if p.State == 4 {
+			gl.tickPlayerHouseRegen(p, 100)
+		}
 		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() && gl.zMap.handler != nil {
 			atkInterval := time.Duration(PlayerAutoAttackSpeedMs(p, gl.zMap.handler.dataStore)) * time.Millisecond
 			if now.Sub(p.LastAttackTime) >= atkInterval {
 				gl.zMap.handler.ExecuteAutoAttack(p, now)
 			}
 		}
+	}
+}
+
+// tickPlayerHouseRegen porta 1:1 ShinePlayer::sp_RecoverPoint_House (Zone.exe @ 0x0056B3B0):
+//   - HPTick / SPTick en milisegundos exactos desde MiniHouse.shn (ej. 1500ms para Lucky Cat, 3000ms para House_MushRoom).
+//   - HPRecovery / SPRecovery en permille de MaxHP / MaxSP (50 = 5% de MaxHP/MaxSP por tick: (MaxHP * HPRecovery) / 1000).
+func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
+	if p == nil || p.Char == nil || p.State != 4 {
+		return
+	}
+	var mhDef *MiniHouseDef
+	if gl.zMap.handler != nil && gl.zMap.handler.dataStore != nil && gl.zMap.handler.dataStore.MiniHouseCatalog != nil {
+		cat := gl.zMap.handler.dataStore.MiniHouseCatalog
+		// p.TentID guarda el Handle oficial de MiniHouse.shn (0=House_MushRoom, 44=GoldCat, 494=WhiteCat01_P).
+		mhDef = cat.ByHandle[p.TentID]
+		if mhDef == nil && p.TentID > 0 {
+			mhDef = cat.ByItemID[p.TentID]
+		}
+		if mhDef == nil {
+			mhDef = cat.ByHandle[0] // House_MushRoom (default oficial)
+		}
+	}
+
+	hpTick := uint32(3000)
+	spTick := uint32(3000)
+	hpPermille := 50
+	spPermille := 50
+	if mhDef != nil {
+		if mhDef.HPTick > 0 {
+			hpTick = mhDef.HPTick
+		}
+		if mhDef.SPTick > 0 {
+			spTick = mhDef.SPTick
+		}
+		if mhDef.HPRecovery > 0 {
+			hpPermille = int(mhDef.HPRecovery)
+		}
+		if mhDef.SPRecovery > 0 {
+			spPermille = int(mhDef.SPRecovery)
+		}
+	}
+
+	hpChanged := false
+	spChanged := false
+
+	p.HouseHPTickMs += dtMs
+	if p.HouseHPTickMs >= hpTick {
+		p.HouseHPTickMs %= hpTick
+		if p.Char.CurHP < p.MaxHP && p.MaxHP > 0 {
+			hpGain := (p.MaxHP * hpPermille) / 1000
+			if hpGain < 1 {
+				hpGain = 1
+			}
+			p.Char.CurHP += hpGain
+			if p.Char.CurHP > p.MaxHP {
+				p.Char.CurHP = p.MaxHP
+			}
+			hpChanged = true
+		}
+	}
+
+	p.HouseSPTickMs += dtMs
+	if p.HouseSPTickMs >= spTick {
+		p.HouseSPTickMs %= spTick
+		if p.Char.CurSP < p.MaxSP && p.MaxSP > 0 {
+			spGain := (p.MaxSP * spPermille) / 1000
+			if spGain < 1 {
+				spGain = 1
+			}
+			if p.PassiveStats.SPRecover > 0 {
+				spGain += p.PassiveStats.SPRecover
+			}
+			p.Char.CurSP += spGain
+			if p.Char.CurSP > p.MaxSP {
+				p.Char.CurSP = p.MaxSP
+			}
+			spChanged = true
+		}
+	}
+
+	if hpChanged && p.Client != nil {
+		hpPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)
+		hpPkt.WriteUint32(uint32(p.Char.CurHP))
+		hpPkt.WriteUint16(p.NextHPChangeOrder())
+		_ = p.Client.SendPacket(hpPkt)
+	}
+	if spChanged && p.Client != nil {
+		spPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SPCHANGE_CMD)
+		spPkt.WriteUint32(uint32(p.Char.CurSP))
+		_ = p.Client.SendPacket(spPkt)
 	}
 }
 
@@ -293,86 +386,9 @@ func (gl *MapGameLoop) tick1s() {
 		// Regeneración oficial por estado (Zone.exe sp_RecoverPoint_House / sp_RecoverPoint_Rest):
 		// Estado 4 = Tent (10%/s); Estado 6 = Rest/Sit (cada 3s); Estado 1 = Normal pasivo (cada 3s).
 		switch p.State {
-		case 4: // MiniHouse / Tent (tasas oficiales desde MiniHouse.shn)
-			var mhDef *MiniHouseDef
-			if gl.zMap.handler != nil && gl.zMap.handler.dataStore != nil && gl.zMap.handler.dataStore.MiniHouseCatalog != nil {
-				cat := gl.zMap.handler.dataStore.MiniHouseCatalog
-				var houseKey uint16
-				if st := gl.zMap.handler.currentMiniHouseOf(p); st != nil && st.HouseID > 0 {
-					houseKey = st.HouseID
-				} else if p.TentID > 0 {
-					houseKey = p.TentID
-				}
-				if houseKey > 0 {
-					mhDef = cat.ByHandle[houseKey]
-					if mhDef == nil {
-						mhDef = cat.ByItemID[houseKey]
-					}
-				}
-			}
-
-			if mhDef != nil {
-				hpTick := mhDef.HPTick
-				if hpTick == 0 {
-					hpTick = 3000
-				}
-				spTick := mhDef.SPTick
-				if spTick == 0 {
-					spTick = 3000
-				}
-
-				p.HouseHPTickMs += 1000
-				if p.HouseHPTickMs >= hpTick {
-					p.HouseHPTickMs %= hpTick
-					if mhDef.HPRecovery > 0 && p.Char.CurHP < p.MaxHP {
-						p.Char.CurHP += int(mhDef.HPRecovery)
-						if p.Char.CurHP > p.MaxHP {
-							p.Char.CurHP = p.MaxHP
-						}
-						hpChanged = true
-					}
-				}
-
-				p.HouseSPTickMs += 1000
-				if p.HouseSPTickMs >= spTick {
-					p.HouseSPTickMs %= spTick
-					spRecov := int(mhDef.SPRecovery) + p.PassiveStats.SPRecover
-					if spRecov > 0 && p.Char.CurSP < p.MaxSP {
-						p.Char.CurSP += spRecov
-						if p.Char.CurSP > p.MaxSP {
-							p.Char.CurSP = p.MaxSP
-						}
-						spChanged = true
-					}
-				}
-			} else {
-				// Fallback para PitchTent sin catálogo cargado (tests / carpas genéricas)
-				regenHP := p.MaxHP / 10
-				if regenHP < 5 {
-					regenHP = 5
-				}
-				if p.Char.CurHP < p.MaxHP {
-					p.Char.CurHP += regenHP
-					if p.Char.CurHP > p.MaxHP {
-						p.Char.CurHP = p.MaxHP
-					}
-					hpChanged = true
-				}
-
-				regenSP := p.MaxSP / 10
-				if regenSP < 5 {
-					regenSP = 5
-				}
-				if p.PassiveStats.SPRecover > 0 {
-					regenSP += p.PassiveStats.SPRecover
-				}
-				if p.Char.CurSP < p.MaxSP {
-					p.Char.CurSP += regenSP
-					if p.Char.CurSP > p.MaxSP {
-						p.Char.CurSP = p.MaxSP
-					}
-					spChanged = true
-				}
+		case 4: // MiniHouse / Tent: procesado a resolución de 100ms en tickPlayerHouseRegen (Zone.exe sp_RecoverPoint_House @ 0x0056B3B0)
+			if p.HouseHPTickMs == 0 && p.HouseSPTickMs == 0 {
+				gl.tickPlayerHouseRegen(p, 1000)
 			}
 
 		case 6: // Descanso sentado (Rest/Sit: cada 3s; no aplicar si está montado)

@@ -436,23 +436,28 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 			buf[25] = 1
 		}
 	case 2, 18, 24, 26, 27, 37: // 4-byte classes: DwrdLot(2), MiniHouseSkin(18), Amount(24), CostumWeapon(26), ActionItem(27), CostumShield(37)
-		val := c.Lot
-		if c.EndureEndTime > 0 && (c.ItemClass == 26 || c.ItemClass == 37) {
-			val = c.EndureEndTime
-		} else if c.UseableDateTime > 0 && c.ItemClass == 18 {
+		var val uint32
+		switch c.ItemClass {
+		case 18: // MiniHouseSkin: 4B = UseableDateTime (0 cuando aún no se activó; nunca escribir Lot=1 que el cliente interpreta como 1970 vencido)
 			val = c.UseableDateTime
-		} else if c.ItemClass == 27 && (c.DeleteDateTime > 0 || c.UseableDateTime > 0) {
+		case 26, 37: // CostumWeapon / CostumShield: 4B = EndureEndTime (0 si sin activar)
+			val = c.EndureEndTime
+		case 27: // ActionItem: 4B = DeleteDateTime / UseableDateTime (0 si sin activar)
 			if c.DeleteDateTime > 0 {
 				val = c.DeleteDateTime
 			} else {
 				val = c.UseableDateTime
 			}
-		} else if c.ItemClass == 24 {
+		case 24: // AmountHP / AmountMP
 			if c.Amount > 0 {
 				val = c.Amount
 			} else if c.ChargedNumber > 0 {
 				val = c.ChargedNumber
+			} else {
+				val = c.Lot
 			}
+		default: // Class 2 (DwrdLot)
+			val = c.Lot
 		}
 		binary.LittleEndian.PutUint32(buf[0:4], val)
 	case 9: // Furniture (36B, Zone.exe 0x0063E3E0/0x0063E400/0x0063FD30/0x0063FF40)

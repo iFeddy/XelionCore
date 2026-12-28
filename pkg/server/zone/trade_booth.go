@@ -723,18 +723,31 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 	if err != nil {
 		return
 	}
-	// Distancia mínima a otro kiosco en el mismo mapa (Zone.exe 0x58EA9F range 0x190 = 400)
-	h.mu.RLock()
+	// Distancia mínima a NPCs y a otros kioscos/tiendas en el mismo mapa (Zone.exe 0x58EA8C..0x58EAA8 -> 0x0A53)
 	tooClose := false
-	for _, other := range h.players {
-		if other != nil && other != player && other.ActiveBooth != nil && other.CurrentMap == player.CurrentMap {
-			if h.inRangeSq(player, other, 160000) {
-				tooClose = true
-				break
-			}
+	px, py := player.GetPosition()
+	player.CurrentMap.mu.RLock()
+	for _, npc := range player.CurrentMap.npcs {
+		dx := int64(px) - int64(npc.X)
+		dy := int64(py) - int64(npc.Y)
+		if dx*dx+dy*dy < 150*150 {
+			tooClose = true
+			break
 		}
 	}
-	h.mu.RUnlock()
+	player.CurrentMap.mu.RUnlock()
+	if !tooClose {
+		h.mu.RLock()
+		for _, other := range h.players {
+			if other != nil && other != player && (other.ActiveBooth != nil || other.State == 4) && other.CurrentMap == player.CurrentMap {
+				if h.inRangeSq(player, other, 160000) {
+					tooClose = true
+					break
+				}
+			}
+		}
+		h.mu.RUnlock()
+	}
 	if tooClose {
 		sendOpenAck(0x0A53)
 		return
@@ -788,10 +801,9 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 			if curLot == 0 {
 				curLot = 1
 			}
-			if uint32(lot) > curLot {
-				sendOpenAck(0x0A43)
-				return
-			}
+			// En Zone.exe (0x0058EB6B), para tiendas de venta (isSell=true) el campo totallot del cliente
+			// no se usa (puede traer basura de stack); siempre se vende el stack completo del invSlot.
+			entry.Lot = uint16(curLot)
 			if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) {
 				sendOpenAck(0x0A44)
 				return
@@ -811,11 +823,14 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 
 	sendOpenAck(0x0A41)
 
-	var tent [12]byte
-	copy(tent[:], "Tent01")
+	tentHandle := h.resolveActiveMiniHouseHandle(player)
+	player.TentID = tentHandle
 	broad := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_SOMEONEOPEN_CMD)
 	broad.WriteUint16(player.MapObjectID)
-	broad.WriteBytes(tent[:])
+	broad.WriteUint16(tentHandle)
+	broad.WriteUint32(0xFFFFFFFF)
+	broad.WriteUint32(0xFFFFFFFF)
+	broad.WriteUint16(0xFFFF)
 	if isSell {
 		broad.WriteByte(1)
 	} else {
@@ -1010,7 +1025,7 @@ func (h *Handler) handleBoothItemTradeReq(client *network.Client, pkt *protocol.
 	}
 	totalCost := entry.UnitCost * uint64(reqNum)
 	if buyer.Char.TCharacterState.Money < 0 || uint64(buyer.Char.TCharacterState.Money) < totalCost {
-		sendAck(0x020E)
+		sendAck(0x0A59) // Zone.exe StreetBoothSell::sb_Trade @ 0x00591AC0 ("No tienes suficiente dinero")
 		return
 	}
 	if seller.Char.TCharacterState.Money < 0 || seller.Char.TCharacterState.Money > math.MaxInt64-int64(totalCost) {

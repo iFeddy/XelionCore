@@ -1675,12 +1675,24 @@ func (p *ZonePlayer) WriteCharacterDisplay(pw *protocol.PacketWriter) {
 	pw.WriteByte(p.Char.Job)          // 0x020 (32): chrclass (1)
 	p.WriteLook(pw)                   // 0x021 (33): PROTO_AVATAR_SHAPE_INFO (4)
 	// 0x025 (37): shapedata union (45 bytes: CHARBRIEFINFO_NOTCAMP / CHARBRIEFINFO_CAMP / CHARBRIEFINFO_RIDE)
-	if p.State == 4 && p.TentID > 0 {
-		pw.WriteUint16(p.TentID)   // tentID (2)
+	if p.State == 4 {
+		pw.WriteUint16(p.TentID)   // tentID (2): ItemID de ItemInfo.shn (31000=House_MushRoom, 31041=GoldCat, etc.)
 		pw.WriteUint32(0xFFFFFFFF) // default camp placeholders (sp_MakeTentBriefInfo 0x0056E78C)
 		pw.WriteUint32(0xFFFFFFFF)
 		pw.WriteUint16(0xFFFF)
 		pw.Fill(33, 0)
+	} else if p.State == 5 && p.ActiveBooth != nil {
+		pw.WriteUint16(p.TentID)   // CHARBRIEFINFO_BOOTH.camp (12B)
+		pw.WriteUint32(0xFFFFFFFF)
+		pw.WriteUint32(0xFFFFFFFF)
+		pw.WriteUint16(0xFFFF)
+		if p.ActiveBooth.IsSell {
+			pw.WriteByte(1) // issell (1B)
+		} else {
+			pw.WriteByte(0)
+		}
+		pw.WriteBytes(p.ActiveBooth.Signboard[:]) // signboard (30B)
+		pw.WriteUint16(0)                         // pad (2B -> total 45B)
 	} else {
 		p.WriteEquipment(pw) // 43 bytes
 		pw.WriteUint16(0)    // 2 bytes pad

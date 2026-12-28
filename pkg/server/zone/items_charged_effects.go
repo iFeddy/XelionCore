@@ -163,15 +163,8 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 	player.ChargedBonuses = b
 
 	if player.Client != nil && b.ExtraBoothSlots != prevBooth {
-		// Fiesta.bin.asm 0x0049b388 / 0x0056e136: dat_a65fac default = 5, máximo aceptado = 20 (0x14).
-		// Cualquier valor > 0x14 es ignorado por el cliente (JA 0x49b398).
-		boothSize := byte(5 + b.ExtraBoothSlots)
-		if boothSize > 20 {
-			boothSize = 20
-		}
-		pw := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_BOOTHSLOTSIZE_CMD)
-		pw.WriteByte(boothSize)
-		_ = player.Client.SendPacket(pw)
+		// Fiesta.bin.asm 0x0049b388 / 0x0056e136: dat_a65fac = min(MiniHouse.Slot + ExtraBoothSlots, 20).
+		h.sendBoothSlotSize(player)
 	}
 	if player.Char != nil {
 		h.syncPlayerEquipsAndStats(player)

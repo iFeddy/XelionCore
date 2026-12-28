@@ -215,10 +215,46 @@ func (h *Handler) applySpecialItemUseEffect(
 		return res
 	}
 
-	// 6. UseItemMiniHouse (Class 18): activa skin de MiniHouse sin consumir el ítem
+	// 6. UseItemMiniHouse (Class 18, Zone.exe UseItemMiniHouse::uib_DirectUse @ 0x00599450 -> sp_Move2MiniHouse @ 0x00534880):
+	//    Mueve el ítem de MiniHouse desde Box 9 (Inventario) hacia Box 12 (INVEN_MINIHOUSE, primer slot libre >= 11),
+	//    activa su duración (KeepTime_Hour de MiniHouse.shn) si es temporal y sincroniza ambos slots por CELLCHANGE_CMD.
 	if info.Class == 18 {
-		player.TentID = srcItem.ItemID
 		res.skipConsume = true
+		var mhDef *MiniHouseDef
+		if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+			mhDef = h.dataStore.MiniHouseCatalog.ByItemID[uint16(srcItem.ItemID)]
+		}
+		if h.charRepo != nil && player.Char != nil && srcItem.StorageType == 9 {
+			box12, _ := h.charRepo.GetItemsByStorage(player.Char.ID, 12)
+			used := make(map[int16]bool, len(box12))
+			for _, it := range box12 {
+				used[it.Storage] = true
+			}
+			freeSlot := int16(-1)
+			for s := int16(11); s < 35; s++ {
+				if !used[s] {
+					freeSlot = s
+					break
+				}
+			}
+			if freeSlot >= 11 {
+				oldSlot := srcItem.Storage
+				if mhDef != nil && mhDef.KeepHours > 0 {
+					sdt := EncodeShineDateTime(time.Now().Add(time.Duration(mhDef.KeepHours) * time.Hour))
+					_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotUseableDateTime, int64(sdt))
+					_ = h.charRepo.SetItemOption(srcItem.ItemKey, iotDeleteDateTime, int64(sdt))
+				}
+				_ = h.charRepo.SetItemStorage(srcItem.ItemKey, 12, freeSlot)
+				srcItem.StorageType = 12
+				srcItem.Storage = freeSlot
+				if player.Client != nil {
+					h.sendCellChange(player.Client, 9, oldSlot, nil, 0xFFFF)
+					h.sendCellChangeFull(player.Client, 12, freeSlot, srcItem, 0xFFFF)
+				}
+			}
+		} else if mhDef != nil && mhDef.ItemID > 0 {
+			player.TentID = mhDef.ItemID
+		}
 		return res
 	}
 
