@@ -374,6 +374,27 @@ func (s *SkillDef) CureDispelSpec() (isCure bool, isDispelEnemy bool, maxRemove 
 }
 
 // IsPureBuff indica si la skill aplica únicamente AbStates, Cure/Dispel, StealEnchant o HPConvertSP sin daño ni curación directa.
+// HasDirectDamage indica si la skill posee algún componente de daño directo (WC/MA plano o porcentual,
+// empoderamiento de daño o especiales de daño como ManaBurn/HPRate/Volley/PyRate/TevaMaxHP/UndeadToDmg).
+// Skills como SnearKick (Patada Burlona, solo taunt/aggro) tienen todos estos campos en 0 y no deben
+// infligir daño de arma (autoattack) vía ROE.
+func (s *SkillDef) HasDirectDamage(empDmg uint8) bool {
+	if s == nil {
+		return true
+	}
+	if s.MinWC > 0 || s.MaxWC > 0 || s.MinWCRate > 0 || s.MaxWCRate > 0 ||
+		s.MinMA > 0 || s.MaxMA > 0 || s.MinMARate > 0 || s.MaxMARate > 0 {
+		return true
+	}
+	if s.EmpowerDamageBonus(empDmg) > 0 {
+		return true
+	}
+	if s.EffectType == SE_VOLLEY || s.EffectType == SE_PYRATEDAMAGE || s.EffectType == SE_EXT_TEVA_MAXHP_DAMAGE {
+		return true
+	}
+	return s.HasSpecial(SS_MANABURN) || s.HasSpecial(SS_HPRATE) || s.HasSpecial(SS_EXT_TEVA_MAXHP_RATE) || s.HasSpecial(SS_UNDEADTODMG)
+}
+
 func (s *SkillDef) IsPureBuff() bool {
 	if s == nil || s.HealAmount() > 0 || s.IsHealSkill() {
 		return false

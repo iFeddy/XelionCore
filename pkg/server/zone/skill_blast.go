@@ -360,8 +360,8 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 		}
 	}
 
-	// 1b. Buff / Party-Buff / Cure / Dispel / Detect / StealEnchant / HPConvertSP / Debuff puro (sin daño ni heal directo)
-	if skill != nil && skill.IsPureBuff() {
+	// 1b. Buff / Party-Buff / Cure / Dispel / Detect / StealEnchant / HPConvertSP / Debuff / Taunt puro (sin daño directo ni heal)
+	if skill != nil && (skill.IsPureBuff() || !skill.HasDirectDamage(empDmg)) {
 		if skill.HasSpecial(SS_DETECT) {
 			RevealHiddenPlayersInRange(caster.CurrentMap, caster, float64(skill.Area))
 		}
