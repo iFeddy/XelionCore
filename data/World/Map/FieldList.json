@@ -9296,7 +9296,7 @@
     "fieldMapType": 0,
     "fiesta": 0,
     "immortalSec": 5000,
-    "isKq": true,
+    "isKq": false,
     "mapId": "RShip",
     "name": "Mareas del Dragón Marino",
     "permissions": {

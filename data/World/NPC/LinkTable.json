@@ -2678,5 +2678,45 @@
     "direct": 0,
     "party": 1,
     "enabled": true
+  },
+  {
+    "argument": "RShip",
+    "mapServer": "RShip",
+    "mapClient": "RShip",
+    "x": 7420,
+    "y": 4897,
+    "direct": 0,
+    "party": 1,
+    "enabled": true
+  },
+  {
+    "argument": "TevaL",
+    "mapServer": "TevaL",
+    "mapClient": "TevaL",
+    "x": 2666,
+    "y": 15997,
+    "direct": 0,
+    "party": 1,
+    "enabled": true
+  },
+  {
+    "argument": "GateRShip_Rou",
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 5809,
+    "y": 3343,
+    "direct": 0,
+    "party": 1,
+    "enabled": true
+  },
+  {
+    "argument": "GateTevaL_Rou",
+    "mapServer": "Rou",
+    "mapClient": "Rou",
+    "x": 6563,
+    "y": 3265,
+    "direct": 0,
+    "party": 1,
+    "enabled": true
   }
 ]

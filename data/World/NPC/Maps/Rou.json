@@ -51,7 +51,7 @@
     "direct": 294,
     "menu": 0,
     "role": "Gate",
-    "roleArg": "RouCos02",
+    "roleArg": "GateRou1",
     "enabled": true
   },
   {
@@ -62,7 +62,7 @@
     "direct": 216,
     "menu": 0,
     "role": "Gate",
-    "roleArg": "RouCos03",
+    "roleArg": "GateRou4",
     "enabled": true
   },
   {
@@ -95,7 +95,7 @@
     "direct": 36,
     "menu": 0,
     "role": "Gate",
-    "roleArg": "RouCos01",
+    "roleArg": "GateRou2",
     "enabled": true
   },
   {
@@ -183,7 +183,7 @@
     "direct": 338,
     "menu": 0,
     "role": "Gate",
-    "roleArg": "Fbattle01",
+    "roleArg": "Fbattle011",
     "enabled": true
   },
   {

@@ -1,0 +1,13 @@
+[
+  {
+    "mobName": "MapLinkGate",
+    "map": "TevaL",
+    "x": 2786,
+    "y": 15997,
+    "direct": 270,
+    "menu": 0,
+    "role": "Gate",
+    "roleArg": "GateTevaL_Rou",
+    "enabled": true
+  }
+]

@@ -3,6 +3,7 @@ package zone
 import (
 	"log"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1789,7 +1790,8 @@ func (m *ZoneMap) SendDroppedItems(p *ZonePlayer) {
 	}
 }
 
-// SendNPCs transmits all map NPCs and Gates to a player using official PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 por paquete.
+// SendNPCs transmits all map NPCs and Gates to a player using official PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09),
+// ordenado de forma determinista por Handle y en lotes <= 20 entradas (<= 2983B, siempre por debajo de 4096B).
 func (m *ZoneMap) SendNPCs(p *ZonePlayer) {
 	m.mu.RLock()
 	npcList := make([]*ZoneNPC, 0, len(m.npcs))
@@ -1797,17 +1799,22 @@ func (m *ZoneMap) SendNPCs(p *ZonePlayer) {
 		npcList = append(npcList, npc)
 	}
 	m.mu.RUnlock()
+	sort.Slice(npcList, func(i, j int) bool {
+		return npcList[i].Handle < npcList[j].Handle
+	})
 	m.SendNPCList(p, npcList)
 }
 
-// SendNPCList transmite una lista específica de NPCs/Gates usando PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09), máx 28 por paquete.
+// SendNPCList transmite una lista específica de NPCs/Gates usando PROTO_NC_BRIEFINFO_MOB_CMD (0x1C09),
+// en lotes de máx 20 entradas (20 * 149 + 3 = 2983B < 4096B) para evitar truncamiento en el buffer del cliente.
 func (m *ZoneMap) SendNPCList(p *ZonePlayer, npcList []*ZoneNPC) {
 	if len(npcList) == 0 || p == nil || p.Client == nil {
 		return
 	}
 
-	for i := 0; i < len(npcList); i += BriefInfoMaxBatch {
-		end := i + BriefInfoMaxBatch
+	const maxNPCBatch = 20
+	for i := 0; i < len(npcList); i += maxNPCBatch {
+		end := i + maxNPCBatch
 		if end > len(npcList) {
 			end = len(npcList)
 		}

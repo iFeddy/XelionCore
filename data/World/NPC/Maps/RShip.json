@@ -1,0 +1,13 @@
+[
+  {
+    "mobName": "MapLinkGate",
+    "map": "RShip",
+    "x": 7300,
+    "y": 4897,
+    "direct": 90,
+    "menu": 0,
+    "role": "Gate",
+    "roleArg": "GateRShip_Rou",
+    "enabled": true
+  }
+]
