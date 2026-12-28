@@ -1598,7 +1598,7 @@ func (h *Handler) finishObjSkillCast(player *ZonePlayer, skillID, targetObj uint
 
 	h.ApplySkillSpecialPostCastHooks(player, targetEntity, skillDef, empKeep, now)
 
-	if skillDef == nil || !skillDef.IsPureBuff() {
+	if skillDef == nil || (!skillDef.IsPureBuff() && (skillDef.HasDirectDamage(empDmg) || skillDef.IsHealSkill())) {
 		emitSkillBashHitDamage(player.CurrentMap, castIndex, player.MapObjectID, hitTargets)
 	}
 	emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
@@ -2024,7 +2024,7 @@ func (h *Handler) finishFldSkillCast(player *ZonePlayer, skillID uint16, fldX, f
 
 	h.ApplySkillSpecialPostCastHooks(player, nil, skillDef, empKeep, now)
 
-	if skillDef == nil || !skillDef.IsPureBuff() {
+	if skillDef == nil || (!skillDef.IsPureBuff() && (skillDef.HasDirectDamage(empDmg) || skillDef.IsHealSkill())) {
 		emitSkillBashHitDamage(player.CurrentMap, castIndex, player.MapObjectID, hitTargets)
 	}
 	emitSkillBashHitBlast(player.CurrentMap, castIndex, player.MapObjectID, skillID)
