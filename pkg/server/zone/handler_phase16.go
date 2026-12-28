@@ -355,8 +355,91 @@ func (h *Handler) handleActRoarReq(client *network.Client, pkt *protocol.Packet)
 // Dept 14, 16 & 21: Party MemberInfo, UI State (MysteryBolt) & Friend Point
 // ============================================================================
 
-// handlePartyMemberInfoReqCmd implementa sp_NC_PARTY_MEMBERINFOREQ_CMD (0x3848 -> 0x3832/0x384F).
-// Struct oficial PDB: PROTO_NC_PARTY_MEMBERINFORM_CMD (1 byte membernum + membernum * 32 bytes PROTO_PARTY_MEMBER_INFORM)
+// buildPartyMemberClassCmd construye PROTO_NC_PARTY_MEMBERCLASS_CMD (0x3833, 1B count + 35B/miembro).
+// Verificado byte-a-byte en Zone.exe sp_SendMyInform2PartyMember @ 0x0056E16F..0x0056E220:
+//   Name5(20) + Class(1) + Level(1) + MaxHP(4) + MaxSP(4) + MaxLP(4) + SameMap(1) = 35 bytes.
+func buildPartyMemberClassCmd(members []*ZonePlayer, viewerMap *ZoneMap) *protocol.PacketWriter {
+	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_MEMBERCLASS_CMD)
+	cmd.WriteByte(byte(len(members)))
+	for _, zp := range members {
+		sameMap := byte(0)
+		if viewerMap != nil && zp.CurrentMap == viewerMap {
+			sameMap = 1
+		}
+		cmd.WriteString(zp.Char.Name, 20)
+		cmd.WriteByte(zp.Char.Job)
+		cmd.WriteByte(zp.Char.Level)
+		cmd.WriteUint32(zp.EffectiveMaxHP())
+		cmd.WriteUint32(zp.EffectiveMaxSP())
+		cmd.WriteUint32(uint32(zp.EffectiveMaxLP()))
+		cmd.WriteByte(sameMap)
+	}
+	return cmd
+}
+
+// buildPartyMemberInformCmd construye PROTO_NC_PARTY_MEMBERINFORM_CMD (0x3832, 1B count + 32B/miembro).
+// Verificado byte-a-byte en Zone.exe sp_SendMyInform2PartyMember @ 0x0056E060..0x0056E0D5:
+//   Name5(20) + CurHP(4) + CurSP(4) + CurLP(4) = 32 bytes.
+func buildPartyMemberInformCmd(members []*ZonePlayer) *protocol.PacketWriter {
+	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_MEMBERINFORM_CMD)
+	cmd.WriteByte(byte(len(members)))
+	for _, zp := range members {
+		cmd.WriteString(zp.Char.Name, 20)
+		cmd.WriteUint32(uint32(zp.Char.CurHP))
+		cmd.WriteUint32(uint32(zp.Char.CurSP))
+		cmd.WriteUint32(uint32(zp.CurLP))
+	}
+	return cmd
+}
+
+// buildPartyMemberLocationCmd construye PROTO_NC_PARTY_MEMBERLOCATION_CMD (0x3849, 1B count + 28B/miembro).
+// Verificado byte-a-byte en Zone.exe sp_SendMyInform2PartyMember @ 0x0056E297..0x0056E2DF:
+//   Name5(20) + X(4) + Y(4) = 28 bytes.
+func buildPartyMemberLocationCmd(members []*ZonePlayer) *protocol.PacketWriter {
+	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_MEMBERLOCATION_CMD)
+	cmd.WriteByte(byte(len(members)))
+	for _, zp := range members {
+		px, py := zp.GetPosition()
+		cmd.WriteString(zp.Char.Name, 20)
+		cmd.WriteInt32(int32(px))
+		cmd.WriteInt32(int32(py))
+	}
+	return cmd
+}
+
+// syncPartyMemberVitalsToPeers envía 0x3833 (Class/Level/MaxHP/MaxSP/MaxLP), 0x3832 (CurHP/CurSP/CurLP)
+// y 0x3849 (X/Y) de player al resto de su party online en este nodo.
+func (h *Handler) syncPartyMemberVitalsToPeers(player *ZonePlayer) {
+	if h == nil || h.charRepo == nil || player == nil || player.Char == nil {
+		return
+	}
+	partyNo, _, _, err := h.charRepo.GetPartyByChar(player.Char.ID)
+	if err != nil || partyNo <= 0 {
+		return
+	}
+	members, err := h.charRepo.GetPartyMembers(partyNo)
+	if err != nil || len(members) <= 1 {
+		return
+	}
+	selfSlice := []*ZonePlayer{player}
+	informCmd := buildPartyMemberInformCmd(selfSlice)
+	locCmd := buildPartyMemberLocationCmd(selfSlice)
+	for _, m := range members {
+		if m == nil || m.CharNo == player.Char.ID {
+			continue
+		}
+		if peer, online := h.GetPlayerByCharID(m.CharNo); online && peer != nil && peer.Client != nil {
+			_ = peer.Client.SendPacket(buildPartyMemberClassCmd(selfSlice, peer.CurrentMap))
+			_ = peer.Client.SendPacket(informCmd)
+			if peer.CurrentMap != nil && peer.CurrentMap == player.CurrentMap {
+				_ = peer.Client.SendPacket(locCmd)
+			}
+		}
+	}
+}
+
+// handlePartyMemberInfoReqCmd implementa sp_NC_PARTY_MEMBERINFOREQ_CMD (0x3848 -> 0x3833 + 0x3832 + 0x3849).
+// Verificado en Zone.exe sp_NC_PARTY_MEMBERINFOREQ_CMD (0x004CD820) + sp_SendMyInform2PartyMember (0x0056DF80).
 func (h *Handler) handlePartyMemberInfoReqCmd(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
@@ -380,24 +463,42 @@ func (h *Handler) handlePartyMemberInfoReqCmd(client *network.Client, pkt *proto
 		"memberCount": memberCount,
 	})
 
+	var onlineMembers []*ZonePlayer
+	var sameMapMembers []*ZonePlayer
+	for _, m := range members {
+		if m == nil {
+			continue
+		}
+		if zp, online := h.GetPlayerByCharID(m.CharNo); online && zp != nil && zp.Char != nil {
+			onlineMembers = append(onlineMembers, zp)
+			if player.CurrentMap != nil && zp.CurrentMap == player.CurrentMap {
+				sameMapMembers = append(sameMapMembers, zp)
+			}
+		}
+	}
+
+	if len(onlineMembers) > 0 {
+		_ = client.SendPacket(buildPartyMemberClassCmd(onlineMembers, player.CurrentMap))
+		_ = client.SendPacket(buildPartyMemberInformCmd(onlineMembers))
+		if len(sameMapMembers) > 0 {
+			_ = client.SendPacket(buildPartyMemberLocationCmd(sameMapMembers))
+		}
+		// Notificar también los datos de player al resto de los miembros de la party
+		h.syncPartyMemberVitalsToPeers(player)
+		return
+	}
+
+	// Fallback para tests sin otros miembros online en Zone
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_MEMBERINFORM_CMD)
 	cmd.WriteByte(memberCount)
 	for _, m := range members {
 		if m == nil {
 			continue
 		}
-		hp := uint32(m.HP)
-		sp := uint32(m.SP)
-		var lp uint32
-		if zp, online := h.GetPlayerByCharID(m.CharNo); online && zp != nil && zp.Char != nil {
-			hp = uint32(zp.Char.CurHP)
-			sp = uint32(zp.Char.CurSP)
-			lp = 0
-		}
 		cmd.WriteString(m.CharID, 20)
-		cmd.WriteUint32(hp)
-		cmd.WriteUint32(sp)
-		cmd.WriteUint32(lp)
+		cmd.WriteUint32(uint32(m.HP))
+		cmd.WriteUint32(uint32(m.SP))
+		cmd.WriteUint32(0)
 	}
 	_ = client.SendPacket(cmd)
 }

@@ -66,6 +66,7 @@ func NewPartyManager(charRepo database.CharacterRepository) *PartyManager {
 }
 
 // RegisterOnline registra la sesión de un personaje en WorldManager.
+// Si ya pertenece a una party activa (ej. reconexión tras desconexión), restaura su sesión y notifica al grupo.
 func (pm *PartyManager) RegisterOnline(client *network.Client, charID int, charName string, classID, level byte) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -77,6 +78,29 @@ func (pm *PartyManager) RegisterOnline(client *network.Client, charID int, charN
 		Class:    classID,
 		Level:    level,
 		Client:   client,
+	}
+
+	if partyID, inParty := pm.charToParty[charID]; inParty {
+		if party, exists := pm.parties[partyID]; exists && party != nil {
+			for _, m := range party.Members {
+				if m.CharID == charID {
+					m.Client = client
+					m.Class = classID
+					m.Level = level
+					m.CharName = charName
+					break
+				}
+			}
+			// Notificar reconexión (PROTO_NC_PARTY_LOGININFO_CMD 0x383D, 20B) a los demás miembros online
+			loginInfo := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_LOGININFO_CMD)
+			loginInfo.WriteString(charName, 20)
+			for _, m := range party.Members {
+				if m.CharID != charID && m.Client != nil {
+					_ = m.Client.SendPacket(loginInfo)
+				}
+			}
+			pm.broadcastMemberListLocked(party)
+		}
 	}
 }
 
@@ -105,7 +129,8 @@ func (pm *PartyManager) LeavePartyByCharID(charID int) {
 	pm.UnregisterOnline(charID)
 }
 
-// UnregisterOnline remueve al personaje de la sesión y gestiona su salida del grupo si correspondía.
+// UnregisterOnline marca al personaje como desconectado (Offline) en su grupo, transfiere liderazgo si era
+// líder al siguiente miembro online, y solo disuelve el grupo si ya no queda ningún miembro conectado.
 func (pm *PartyManager) UnregisterOnline(charID int) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
@@ -113,7 +138,7 @@ func (pm *PartyManager) UnregisterOnline(charID int) {
 	var charName string
 	for k, m := range pm.onlineChars {
 		if m.CharID == charID {
-			charName = k
+			charName = m.CharName
 			delete(pm.onlineChars, k)
 			break
 		}
@@ -125,40 +150,79 @@ func (pm *PartyManager) UnregisterOnline(charID int) {
 		return
 	}
 
-	delete(pm.charToParty, charID)
 	party, exists := pm.parties[partyID]
 	if !exists {
+		delete(pm.charToParty, charID)
 		return
 	}
 
-	if pm.charRepo != nil {
-		_ = pm.charRepo.RemovePartyMember(int(partyID), charID)
-	}
-
-	// Remover miembro
-	newMembers := make([]*PartyMember, 0, len(party.Members)-1)
+	// Marcar al miembro como desconectado sin expulsarlo del grupo (paridad oficial WorldManager)
+	var disconnected *PartyMember
+	var firstOnline *PartyMember
+	onlineCount := 0
 	for _, m := range party.Members {
-		if m.CharID != charID {
-			newMembers = append(newMembers, m)
+		if m.CharID == charID {
+			m.Client = nil
+			disconnected = m
+			if charName == "" {
+				charName = m.CharName
+			}
+		} else if m.Client != nil {
+			onlineCount++
+			if firstOnline == nil {
+				firstOnline = m
+			}
 		}
 	}
-	party.Members = newMembers
 
-	// Si queda 1 o 0 miembros, disolver grupo
-	if len(party.Members) <= 1 {
+	// Si no queda ningún miembro online, disolver la party
+	if onlineCount == 0 {
 		pm.dissolvePartyLocked(party)
 		return
 	}
 
-	// Si el que salió era el líder, asignar el siguiente como líder
-	if party.MasterID == charID && len(party.Members) > 0 {
-		party.Members[0].IsMaster = true
-		party.MasterID = party.Members[0].CharID
-		party.MasterName = party.Members[0].CharName
+	// Notificar desconexión (PROTO_NC_PARTY_LOGOUTINFO_CMD 0x3847, 20B) a los miembros online
+	if charName != "" {
+		logoutInfo := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_LOGOUTINFO_CMD)
+		logoutInfo.WriteString(charName, 20)
+		for _, m := range party.Members {
+			if m.Client != nil {
+				_ = m.Client.SendPacket(logoutInfo)
+			}
+		}
+	}
+
+	// Si el desconectado era el líder, transferir liderazgo al primer miembro online y moverlo al índice 0
+	if party.MasterID == charID && firstOnline != nil {
+		if disconnected != nil {
+			disconnected.IsMaster = false
+		}
+		firstOnline.IsMaster = true
+		party.MasterID = firstOnline.CharID
+		party.MasterName = firstOnline.CharName
+		// Reordenar para que el nuevo líder quede en party.Members[0]
+		reordered := make([]*PartyMember, 0, len(party.Members))
+		reordered = append(reordered, firstOnline)
+		for _, m := range party.Members {
+			if m.CharID != firstOnline.CharID {
+				reordered = append(reordered, m)
+			}
+		}
+		party.Members = reordered
+		if pm.charRepo != nil {
+			_ = pm.charRepo.SetPartyMaster(int(partyID), firstOnline.CharID)
+		}
+		cmCmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_CHANGEMASTER_CMD)
+		cmCmd.WriteUint16(party.ID)
+		cmCmd.WriteUint32(uint32(firstOnline.CharID))
+		for _, m := range party.Members {
+			if m.Client != nil {
+				_ = m.Client.SendPacket(cmCmd)
+			}
+		}
 	}
 
 	pm.broadcastMemberListLocked(party)
-	_ = charName
 }
 
 // InviteMember procesa la solicitud de invitación a grupo (0x3802 PROTO_NC_PARTY_JOIN_REQ).
@@ -471,6 +535,15 @@ func (pm *PartyManager) ChangeMaster(master *network.Client, newMasterName strin
 	}
 	party.MasterID = newMaster.CharID
 	party.MasterName = newMaster.CharName
+	// Mover al nuevo líder al índice 0
+	reordered := make([]*PartyMember, 0, len(party.Members))
+	reordered = append(reordered, newMaster)
+	for _, m := range party.Members {
+		if m.CharID != newMaster.CharID {
+			reordered = append(reordered, m)
+		}
+	}
+	party.Members = reordered
 
 	if pm.charRepo != nil {
 		_ = pm.charRepo.SetPartyMaster(int(partyID), newMaster.CharID)
@@ -622,11 +695,46 @@ func (pm *PartyManager) ListFinderAds(client *network.Client) {
 	_ = client.SendPacket(protocol.New_PROTO_NC_PARTY_FINDER_LIST_ACK(entries))
 }
 
-func (pm *PartyManager) broadcastMemberListLocked(party *Party) {
+// SendMemberListToClient envía PROTO_NC_PARTY_MEMBER_LIST_CMD (0x3809) al jugador cuando termina de entrar
+// al mapa (0x581B), asegurando que recupere la UI de su party tras reconectarse.
+func (pm *PartyManager) SendMemberListToClient(client *network.Client) {
+	if client == nil || client.CharacterID <= 0 {
+		return
+	}
+	pm.mu.RLock()
+	defer pm.mu.RUnlock()
+
+	partyID, inParty := pm.charToParty[client.CharacterID]
+	if !inParty {
+		return
+	}
+	party, exists := pm.parties[partyID]
+	if !exists || party == nil {
+		return
+	}
+
 	memberInfos := make([]protocol.PartyMemberInfo, 0, len(party.Members))
 	for _, m := range party.Members {
 		status := byte(0)
-		if m.IsMaster {
+		if m.Client != nil {
+			status = 1
+		}
+		memberInfos = append(memberInfos, protocol.PartyMemberInfo{
+			MemberName:   m.CharName,
+			MemberStatus: status,
+			CharClass:    m.Class,
+		})
+	}
+	_ = client.SendPacket(protocol.New_PROTO_NC_PARTY_MEMBER_LIST_CMD(memberInfos))
+}
+
+func (pm *PartyManager) broadcastMemberListLocked(party *Party) {
+	memberInfos := make([]protocol.PartyMemberInfo, 0, len(party.Members))
+	for _, m := range party.Members {
+		// En PROTO_NC_PARTY_MEMBER_LIST_CMD (0x3809): memberstatus = 1 (Online), 0 (Offline).
+		// El líder de la party es siempre el índice 0 (party.Members[0]).
+		status := byte(0)
+		if m.Client != nil {
 			status = 1
 		}
 		memberInfos = append(memberInfos, protocol.PartyMemberInfo{

@@ -2089,6 +2089,9 @@ func (h *Handler) handleGotIngame(client *network.Client, pkt *protocol.Packet) 
 	h.guildMgr.HandleMyGuildInfo(client)
 	h.guildMgr.HandleMemberList(client)
 
+	// 3b. Reenviar lista de Party activa (0x3809) ahora que el cliente ya cargó la UI in-game
+	h.partyMgr.SendMemberListToClient(client)
+
 	// 4. Packet PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0845, 37 bytes: tm[36], nTimeZone[1])
 	p4 := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD)
 	now := time.Now()

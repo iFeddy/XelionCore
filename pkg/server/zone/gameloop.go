@@ -460,6 +460,11 @@ func (gl *MapGameLoop) tick1s() {
 			spUpdate.WriteUint32(uint32(p.Char.CurSP))
 			_ = p.Client.SendPacket(spUpdate)
 		}
+
+		// Zone.exe sp_SendMyInform2PartyMember @ 0x0056DF80: sincronizar HP/SP/MaxHP/MaxSP/Nivel/Pos con la party cada 1s
+		if gl.zMap.handler != nil {
+			gl.zMap.handler.syncPartyMemberVitalsToPeers(p)
+		}
 	}
 
 	// Tick de proximidad para auras Party/GldAca/WedCpl (AbnormalStateElement*)

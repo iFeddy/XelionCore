@@ -262,6 +262,31 @@ func sendTargetInfoWithSecondary(client *network.Client, zMap *ZoneMap, targetHa
 	}
 }
 
+// notifyTargetObservers actualiza el Target-of-Target (order=0 + order=1) en todos los jugadores del mapa
+// que actualmente tienen seleccionado a subjectHandle (paridad Zone.exe TargetObject::to_SendInform).
+func notifyTargetObservers(zMap *ZoneMap, subjectHandle uint16) {
+	if zMap == nil || subjectHandle == 0 {
+		return
+	}
+	var newSecondary uint16
+	if subj := zMap.GetEntity(subjectHandle); subj != nil {
+		switch e := subj.(type) {
+		case *ZonePlayer:
+			newSecondary = e.TargetHandle
+		case *ZoneMonster:
+			e.mu.RLock()
+			newSecondary = e.TargetHandle
+			e.mu.RUnlock()
+		}
+	}
+	for _, obs := range zMap.GetPlayers() {
+		if obs != nil && obs.Client != nil && obs.TargetHandle == subjectHandle {
+			obs.SecondaryTargetHandle = newSecondary
+			sendTargetInfoWithSecondary(obs.Client, zMap, subjectHandle)
+		}
+	}
+}
+
 // handleTargettingReq implementa PROTO_NC_BAT_TARGETTING_REQ (0x2401).
 // Verificado en Zone.exe sp_NC_BAT_TARGETTING_REQ (0x0042FFE0).
 func (h *Handler) handleTargettingReq(client *network.Client, pkt *protocol.Packet) {
@@ -304,6 +329,7 @@ func (h *Handler) handleTargettingReq(client *network.Client, pkt *protocol.Pack
 		player.SecondaryTargetHandle = 0
 	}
 	sendTargetInfoWithSecondary(client, player.CurrentMap, targetHandle)
+	notifyTargetObservers(player.CurrentMap, player.MapObjectID)
 }
 
 // handleUntargetReq implementa PROTO_NC_BAT_UNTARGET_REQ (0x2408).
@@ -318,6 +344,7 @@ func (h *Handler) handleUntargetReq(client *network.Client, pkt *protocol.Packet
 	player.IsAutoAttacking = false
 	if player.CurrentMap != nil {
 		emitCeaseFire(player.CurrentMap, player.MapObjectID)
+		notifyTargetObservers(player.CurrentMap, player.MapObjectID)
 	}
 }
 
@@ -1010,6 +1037,7 @@ func emitReallyKill(zMap *ZoneMap, deadHandle, attackerHandle uint16) {
 	if attacker.TargetHandle == deadHandle {
 		attacker.IsAutoAttacking = false
 		attacker.TargetHandle = 0
+		notifyTargetObservers(zMap, attacker.MapObjectID)
 	}
 	// No contabilizar bajas PK en duelos amistosos
 	if attacker.DuelOpponentHandle == victim.MapObjectID && victim.DuelOpponentHandle == attacker.MapObjectID {

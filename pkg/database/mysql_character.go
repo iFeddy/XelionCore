@@ -462,7 +462,7 @@ func (r *MySQLCharacterRepository) UpdateCharacter(ch *Character) error {
 		ch.CurHP, ch.CurSP, 0, ch.TCharacterState.HPStones, ch.TCharacterState.SPStones,
 		0, 0, ch.TCharacterState.Money, ch.TCharacterState.Fame, 0, ch.AdminLevel,
 		ch.TownName, ch.XPos, ch.YPos, ch.TCharacterState.Rotation,
-		0, 0, 0,
+		0, ch.TCharacterState.PKCount, 0,
 		ch.TCharacter.Strength, ch.TCharacter.Constitute, ch.TCharacter.Dexterity,
 		ch.TCharacter.Intelligence, ch.TCharacter.MentalPower, ch.TCharacter.RedistributePoint,
 		0, 0, time.Now(), time.Now(), 1, ch.TCharacter.IsDelete, time.Now(),
