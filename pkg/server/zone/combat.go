@@ -786,7 +786,9 @@ func (h *Handler) consumeSkillUseItems(player *ZonePlayer, skill *SkillDef) {
 	}
 }
 
-// checkUsableDegree valida el cono frontal UsableDegree (0 < UsableDegree < 360) verificado en 0x0057FEC0 -> 0x0FD4.
+// checkUsableDegree valida un cono frontal UsableDegree (0 < UsableDegree < 360) usando la convención
+// oficial de Fiesta.bin / map.go (encodeCoordDir: Atan2(dx, dy), 0°=+Y Norte, 90°=+X Este, sentido horario,
+// almacenado en unidades de 2° de 0..179).
 func checkUsableDegree(player *ZonePlayer, tx, ty int, skill *SkillDef) bool {
 	if player == nil || skill == nil || skill.UsableDegree == 0 || skill.UsableDegree >= 360 {
 		return true
@@ -797,8 +799,8 @@ func checkUsableDegree(player *ZonePlayer, tx, ty int, skill *SkillDef) bool {
 	if dx == 0 && dy == 0 {
 		return true
 	}
-	targetRad := math.Atan2(dy, dx)
-	// En Fiesta player.Rotation va en unidades de 2 grados (0..179)
+	targetRad := math.Atan2(dx, dy)
+	// En Fiesta player.Rotation va en unidades de 2 grados (0..179) con 0°=+Y (Norte), sentido horario.
 	casterRad := float64(player.Rotation) * 2.0 * math.Pi / 180.0
 	diff := math.Abs(targetRad - casterRad)
 	for diff > math.Pi {
@@ -806,6 +808,62 @@ func checkUsableDegree(player *ZonePlayer, tx, ty int, skill *SkillDef) bool {
 	}
 	halfCone := (float64(skill.UsableDegree) / 2.0) * math.Pi / 180.0
 	return diff <= halfCone+1e-6
+}
+
+// facePlayerToward actualiza player.Rotation hacia (tx, ty) usando la convención oficial de Fiesta.bin
+// (encodeCoordDir: Atan2(dx, dy), 0°=+Y Norte, 90°=+X Este) al iniciar un casteo dirigido.
+func facePlayerToward(player *ZonePlayer, tx, ty int) {
+	if player == nil {
+		return
+	}
+	px, py := player.GetPosition()
+	dx, dy := tx-px, ty-py
+	if dx == 0 && dy == 0 {
+		return
+	}
+	deg := math.Atan2(float64(dx), float64(dy)) * 180.0 / math.Pi
+	rot := encodeCoordDir(int16(math.Round(deg)))
+	player.Rotation = rot
+	if player.Char != nil {
+		player.Char.TCharacterState.Rotation = rot
+	}
+}
+
+// checkSkillAbstateCastAllowed porta ShinePlayer::sp_AbstateCheck (Zone.exe @ 0x00408BE0, invocado en
+// sp_NC_BAT_SKILLBASH_OBJ_CAST_REQ @ 0x0057FEC0 -> 0x0FD4).
+// Solo rechaza con 0x0FD4 ("ya hay un efecto de nivel superior activo") cuando una skill puramente de AbState
+// (sin daño directo ni curación ni resurrección) tendría todos sus AbStates descartados (SAP_VANISH) por
+// efectos de nivel superior ya activos en el objetivo.
+func (h *Handler) checkSkillAbstateCastAllowed(skillDef *SkillDef, targetEntity interface{}) bool {
+	if h == nil || skillDef == nil || h.dataStore == nil || h.dataStore.SkillCatalog == nil {
+		return true
+	}
+	// Skills ofensivas con daño directo, curaciones o resurrecciones nunca se bloquean por prioridad de AbState secundario.
+	if !skillDef.IsPureBuff() || skillDef.IsHealSkill() || skillDef.IsReviveSkill() {
+		return true
+	}
+	tp, ok := targetEntity.(*ZonePlayer)
+	if !ok || tp == nil || len(tp.ActiveStates) == 0 {
+		return true
+	}
+	cat := h.dataStore.SkillCatalog
+	checked := 0
+	for _, entry := range skillDef.AbStates {
+		if entry.Name == "" || entry.Name == "-" {
+			continue
+		}
+		abDef := cat.LookupAbState(entry.Name)
+		if abDef == nil {
+			continue
+		}
+		checked++
+		sub := cat.LookupSubAbState(abDef.InxName, entry.Strength)
+		dec := CheckAndResolveAbStateSet(tp.ActiveStates, cat, abDef, sub, entry.Strength)
+		if dec.Result != SAP_VANISH {
+			return true
+		}
+	}
+	return checked == 0
 }
 
 // mapIsInside indica si el mapa es un interior (para validar SkillDef.CannotInside -> 0x0FD8 en 0x0057FE47).
@@ -1184,17 +1242,17 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 		}
 	}
 
-	// 8c. Validaciones Fase 29D verificadas en re/XelZone.exe (0x0057FE00..0x00580085):
-	//   - CannotInside (0x0057FE47 -> 0x0FD8)
-	//   - UsableDegree (0x0057FEC9 -> 0x0FD4)
-	//   - DemandSoul   (0x0057FF32 -> 0x0FD3)
+	// 8c. Validaciones Fase 29D verificadas en re/Zone.exe (0x0057FE00..0x00580085):
+	//   - CannotInside   (0x0057FE47 -> 0x0FD8)
+	//   - sp_AbstateCheck(0x0057FEC0 -> 0x0FD4)
+	//   - DemandSoul     (0x0057FF32 -> 0x0FD3)
 	//   - WeaponDemandType + UseItem/DemandItem1/DemandItem2 (0x0057FE74/0x0058007C -> 0x0FC8)
 	if skillDef != nil {
 		if skillDef.CannotInside && h.mapIsInside(player.CurrentMap) {
 			sendSkillBashCastFail(client, 0x0FD8)
 			return
 		}
-		if !checkUsableDegree(player, tx, ty, skillDef) {
+		if !h.checkSkillAbstateCastAllowed(skillDef, targetEntity) {
 			sendSkillBashCastFail(client, 0x0FD4)
 			return
 		}
@@ -1211,6 +1269,8 @@ func (h *Handler) handleSkillBashObjCastReq(client *network.Client, pkt *protoco
 			return
 		}
 	}
+	// Al castear una skill sobre un objetivo, el cliente gira hacia él; alinear rotación server-side.
+	facePlayerToward(player, tx, ty)
 
 	// 9. Validar cooldown activo individual y de grupo DlyGroupNum (Zone.exe 0x0046A420 -> 0x0FC8)
 	now := time.Now()
@@ -1653,14 +1713,10 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 		}
 	}
 
-	// 8c. Validaciones Fase 29D en FLD cast (CannotInside, UsableDegree, DemandSoul, WeaponDemandType, UseItem)
+	// 8c. Validaciones Fase 29D en FLD cast (CannotInside, DemandSoul, WeaponDemandType, UseItem)
 	if skillDef != nil {
 		if skillDef.CannotInside && h.mapIsInside(player.CurrentMap) {
 			sendSkillBashCastFail(client, 0x0FD8)
-			return
-		}
-		if !checkUsableDegree(player, int(fldX), int(fldY), skillDef) {
-			sendSkillBashCastFail(client, 0x0FD4)
 			return
 		}
 		if skillDef.DemandSoul > 0 && player.CurSoul < skillDef.DemandSoul {
@@ -1676,6 +1732,8 @@ func (h *Handler) handleSkillBashFldCastReq(client *network.Client, pkt *protoco
 			return
 		}
 	}
+	// Alinear rotación server-side hacia el punto de casteo (el cliente gira hacia el objetivo).
+	facePlayerToward(player, int(fldX), int(fldY))
 
 	// 9. Cooldown activo (Zone.exe 0x0046A420 -> 0x0FC8)
 	now := time.Now()

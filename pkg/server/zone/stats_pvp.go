@@ -455,20 +455,21 @@ func (h *Handler) handleCharReviveReq(client *network.Client, pkt *protocol.Pack
 	}
 
 	if strings.EqualFold(targetMapName, player.CurrentMap.MapID) {
+		oldMap := player.CurrentMap
+		// Despawnear el cadáver del AOI viejo (oldX, oldY) con PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD (0x1C0E)
+		// y removerlo de la grilla antes de enviar REVIVESAME_CMD (paridad Zone.exe sp_ReviveReqProcess).
+		// Cuando el cliente termine de recargar el mismo mapa y envíe PROTO_NC_MAP_LOGINCOMPLETE_CMD (0x1803),
+		// AddPlayer(player) lo re-insertará limpiamente en (spawnX, spawnY) y enviará 0x1C06 solo al AOI nuevo.
+		oldMap.RemovePlayer(player)
+
 		player.Char.XPos = spawnX
 		player.Char.YPos = spawnY
 		player.Char.TCharacterState.XPos = spawnX
 		player.Char.TCharacterState.YPos = spawnY
 		if h.charRepo != nil {
-			_ = h.charRepo.SaveCharLocation(player.Char.ID, player.CurrentMap.MapID, spawnX, spawnY, player.Rotation)
+			_ = h.charRepo.SaveCharLocation(player.Char.ID, oldMap.MapID, spawnX, spawnY, player.Rotation)
 		}
 		sendReviveSame(spawnX, spawnY)
-
-		stopPw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONESTOP_CMD)
-		stopPw.WriteUint16(player.MapObjectID)
-		stopPw.WriteInt32(int32(spawnX))
-		stopPw.WriteInt32(int32(spawnY))
-		player.CurrentMap.syncMoveAOI(player, spawnX, spawnY, stopPw)
 	} else if !h.WarpPlayer(player, targetMapName, spawnX, spawnY, player.Rotation) {
 		// Warp rechazado (p. ej. condición de nivel): revivir en el lugar con REVIVESAME_CMD (0x104F, 10 bytes).
 		sendReviveSame(player.Char.XPos, player.Char.YPos)

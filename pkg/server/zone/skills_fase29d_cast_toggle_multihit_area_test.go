@@ -268,13 +268,17 @@ func TestFase29D_CastValidations_WeaponUseItemDegreeInside(t *testing.T) {
 	}
 	zMap.IsInside = false
 
-	// 2. UsableDegree: player mirando hacia el Oeste (Rotation=90 -> 180°), mob al Este (0°) -> error 0x0FD4 (0x0057FEC9)
-	p.Rotation = 90
-	h.handleSkillBashObjCastReq(nc, makeObjCastPacket(testSkillID, mob.Handle))
-	if code, ok := findCastFailCode(drain()); !ok || code != 0x0FD4 {
-		t.Fatalf("UsableDegree outside cone: expected 0x0FD4, got ok=%v code=0x%04X", ok, code)
+	// 2. checkUsableDegree usa la convención oficial de Fiesta.bin (0°=+Y Norte, 90°=+X Este, en unidades de 2°):
+	//    mob está al Este (dx=+80, dy=0 -> 90° -> Rotation=45). Mirando al Oeste (Rotation=135 -> 270°) falla; mirando al Este (45) pasa.
+	mobX, mobY := mob.GetPosition()
+	p.Rotation = 135 // 270° (Oeste)
+	if checkUsableDegree(p, mobX, mobY, sk) {
+		t.Fatalf("checkUsableDegree: expected false when facing West (rot=135) toward East mob")
 	}
-	p.Rotation = 0 // Mirando al Este (hacia el mob)
+	p.Rotation = 45 // 90° (Este, hacia el mob)
+	if !checkUsableDegree(p, mobX, mobY, sk) {
+		t.Fatalf("checkUsableDegree: expected true when facing East (rot=45) toward East mob")
+	}
 
 	// 3. WeaponDemandType: sin arco equipado (lleva Staff) -> error 0x0FC8
 	p.Char.Equips[Slot_Weapon] = staffID
