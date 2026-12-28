@@ -1628,7 +1628,7 @@ func (h *Handler) handleBeginRest(client *network.Client, pkt *protocol.Packet) 
 					ox, oy := other.GetPosition()
 					dx := int64(px - ox)
 					dy := int64(py - oy)
-					if dx*dx+dy*dy < 120*120 {
+					if dx*dx+dy*dy < 50*50 {
 						tooClose = true
 						break
 					}

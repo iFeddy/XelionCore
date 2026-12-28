@@ -740,7 +740,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 		h.mu.RLock()
 		for _, other := range h.players {
 			if other != nil && other != player && (other.ActiveBooth != nil || other.State == 4) && other.CurrentMap == player.CurrentMap {
-				if h.inRangeSq(player, other, 160000) {
+				if h.inRangeSq(player, other, 160*160) {
 					tooClose = true
 					break
 				}
