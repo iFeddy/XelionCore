@@ -103,8 +103,22 @@ func init() {
 			ctx.Player.Char.CurHP = int(ctx.Player.EffectiveMaxHP())
 			ctx.Player.Char.CurSP = int(ctx.Player.EffectiveMaxSP())
 
+			stonesHPClamped := false
+			if ctx.Player.StonesHP > ctx.Player.MaxStonesHP {
+				ctx.Player.StonesHP = ctx.Player.MaxStonesHP
+				ctx.Player.Char.TCharacterState.HPStones = ctx.Player.StonesHP
+				stonesHPClamped = true
+			}
+			stonesSPClamped := false
+			if ctx.Player.StonesSP > ctx.Player.MaxStonesSP {
+				ctx.Player.StonesSP = ctx.Player.MaxStonesSP
+				ctx.Player.Char.TCharacterState.SPStones = ctx.Player.StonesSP
+				stonesSPClamped = true
+			}
+
 			if ctx.Handler.charRepo != nil {
 				_ = ctx.Handler.charRepo.SaveCharLevelExp(ctx.Player.Char.ID, int16(ctx.Player.Char.Level), ctx.Player.Char.TCharacterState.Exp)
+				_ = ctx.Handler.charRepo.SaveCharStats(ctx.Player.Char.ID, int16(ctx.Player.Char.CurHP), int16(ctx.Player.Char.CurSP), ctx.Player.StonesHP, ctx.Player.StonesSP)
 			}
 
 			if ctx.Player.Client != nil {
@@ -147,6 +161,17 @@ func init() {
 				ctx.Handler.syncPlayerVitals(ctx.Player)
 				// Zone.exe @ 0x0058BD10: notificar puntos de atributo disponibles tras cambiar nivel (0x105B)
 				ctx.Handler.sendRemainStatPoints(ctx.Player)
+				// Si al bajar de nivel se toparon las HP/SP Souls al nuevo máximo, actualizar UI del cliente
+				if stonesHPClamped {
+					hpStoneAck := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_HP_BUY_ACK)
+					hpStoneAck.WriteUint16(uint16(ctx.Player.StonesHP))
+					_ = ctx.Player.Client.SendPacket(hpStoneAck)
+				}
+				if stonesSPClamped {
+					spStoneAck := protocol.NewPacketWriter(protocol.PROTO_NC_SOULSTONE_SP_BUY_ACK)
+					spStoneAck.WriteUint16(uint16(ctx.Player.StonesSP))
+					_ = ctx.Player.Client.SendPacket(spStoneAck)
+				}
 			}
 
 			ctx.Int1 = int(targetLv)

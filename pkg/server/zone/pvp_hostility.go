@@ -554,23 +554,31 @@ func SelectAreaSkillEnemyPlayersWithRates(attacker *ZonePlayer, zMap *ZoneMap, d
 }
 
 func init() {
-	// &SetPVP <0|1|on|off> — paridad Zone.exe AmpersandCommand::ac_SetPVP @ 0x00420230
-	registerGMCommand([]string{"setpvp"}, gmCommandSpec{
+	// &SetPVP / &setpk <on|off|1|0> — paridad Zone.exe AmpersandCommand::ac_SetPVP @ 0x00420230
+	registerGMCommand([]string{"setpvp", "setpk"}, gmCommandSpec{
 		MinArgs:           1,
-		Usage:             "&SetPVP <0|1|on|off>",
+		Usage:             "&setpk <on|off|1|0>",
 		DefaultAdminLevel: 100,
 		Exec: func(ctx *gmContext) error {
 			if ctx == nil || ctx.Player == nil || ctx.Player.CurrentMap == nil {
 				return fmt.Errorf("no active map")
 			}
 			arg := strings.ToLower(strings.TrimSpace(ctx.Args[0]))
-			enable := arg == "1" || arg == "on" || arg == "true"
+			var enable bool
+			switch arg {
+			case "1", "on", "true":
+				enable = true
+			case "0", "off", "false":
+				enable = false
+			default:
+				return fmt.Errorf("Usage: &setpk <on|off|1|0>")
+			}
 			ctx.Player.CurrentMap.SetFreePKActive(enable)
 			state := "OFF"
 			if enable {
 				state = "ON"
 			}
-			ctx.Reply = fmt.Sprintf("[GM] FreePKZone %s on map %s", state, ctx.Player.CurrentMap.MapID)
+			ctx.Reply = fmt.Sprintf("[GM] PlayerKill (FreePKZone) %s on map %s", state, ctx.Player.CurrentMap.MapID)
 			return nil
 		},
 	})

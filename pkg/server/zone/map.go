@@ -402,7 +402,8 @@ type ZoneMap struct {
 	FieldDropRateBonus int // FieldMap::fm_GetFieldBonus (escala /1000, ej. +200 = +20%)
 
 	// Estado PvP / ReviveItem / Dificultad de instancia (Zone.exe FieldMap+0x54 / sp_NC_MAP_LOGINCOMPLETE_CMD)
-	FreePKActive     bool          // FieldMap+0x54 fm_PKField (FieldAttr.Combat.IsFreePk o cSetFreeBattle / &SetPVP)
+	FreePKActive     bool          // FieldMap+0x54 fm_PKField (FieldAttr.Combat.IsFreePk o cSetFreeBattle / &SetPVP / &setpk)
+	FreePKOverride   *bool         // Override dinámico vía &setpk / &SetPVP / cSetFreeBattle (permite apagar PK incluso en mapas IsFreePk/IsPartyBattle)
 	CanUseReviveItem bool          // cSetCanUseReviveItem -> 0x182B (default true)
 	IndunLevel       ID_LEVEL_TYPE // ILT_EASY(0)/ILT_NORMAL(1)/ILT_HARD(2)/ILT_MAX(3=no instancia)
 
@@ -485,29 +486,35 @@ func (m *ZoneMap) GetFieldMapType() FIELD_MAP_TYPE {
 	return FMT_NORMAL
 }
 
-// IsFreePKActive indica si el mapa tiene activo FreePKZone (FieldAttr.Combat.IsFreePk o cSetFreeBattle/&SetPVP).
+// IsFreePKActive indica si el mapa tiene activo FreePKZone (FieldAttr.Combat.IsFreePk o cSetFreeBattle/&SetPVP/&setpk).
 func (m *ZoneMap) IsFreePKActive() bool {
 	if m == nil {
 		return false
 	}
 	m.mu.RLock()
+	override := m.FreePKOverride
 	active := m.FreePKActive
 	fe := m.FieldEntry
 	m.mu.RUnlock()
+	if override != nil {
+		return *override
+	}
 	if active {
 		return true
 	}
 	return fe != nil && fe.Combat.IsFreePk
 }
 
-// SetFreePKActive activa o desactiva dinámicamente FreePKZone (cSetFreeBattle @ 0x005EBFE0 / &SetPVP @ 0x00420230)
+// SetFreePKActive activa o desactiva dinámicamente FreePKZone (cSetFreeBattle @ 0x005EBFE0 / &SetPVP @ 0x00420230 / &setpk)
 // y difunde PROTO_NC_MAP_FREEPKZONE_ON_CMD (0x1812) o OFF_CMD (0x1813) a todos los jugadores del mapa.
 func (m *ZoneMap) SetFreePKActive(enabled bool) {
 	if m == nil {
 		return
 	}
+	v := enabled
 	m.mu.Lock()
 	m.FreePKActive = enabled
+	m.FreePKOverride = &v
 	m.mu.Unlock()
 	op := protocol.PROTO_NC_MAP_FREEPKZONE_OFF_CMD
 	if enabled {
@@ -519,6 +526,12 @@ func (m *ZoneMap) SetFreePKActive(enabled bool) {
 // IsPartyBattleZone indica si el mapa es una Free Battle Zone (Fbattle01..04) o un mapa Abyss PvP (11 mapas).
 func (m *ZoneMap) IsPartyBattleZone() bool {
 	if m == nil || m.FieldEntry == nil {
+		return false
+	}
+	m.mu.RLock()
+	override := m.FreePKOverride
+	m.mu.RUnlock()
+	if override != nil && !*override {
 		return false
 	}
 	return m.FieldEntry.Combat.IsPartyBattle

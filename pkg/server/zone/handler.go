@@ -2739,9 +2739,55 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 	if !allowed {
 		return false
 	}
+	// Limpiar estados incompatibles antes de warpear/summonear (Zone.exe ShinePlayer::so_LinkTo @ 0x0049ADD8):
+	// MiniHouse/Rest, Booth, Trade, PendingItemUse, Mount, Duel, KQ y estado de NPC.
+	h.cancelTradeSession(player)
+	h.closePlayerBooth(player)
+	h.cancelPendingItemUse(player)
+	if player.State == 4 || player.TentID != 0 {
+		if player.CurrentMap != nil {
+			player.CurrentMap.FoldTent(player)
+		} else {
+			player.State = 1
+			player.TentID = 0
+		}
+		if player.Client != nil {
+			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_FOLDTENT_ACK)
+			pw.WriteUint16(0x0A81)
+			_ = player.Client.SendPacket(pw)
+		}
+	}
+	if player.InsideMiniHouseOwner != 0 {
+		miniHousesMu.Lock()
+		if st, ok := miniHouses[player.InsideMiniHouseOwner]; ok && st != nil {
+			delete(st.Guests, player.MapObjectID)
+		}
+		miniHousesMu.Unlock()
+		player.InsideMiniHouseOwner = 0
+	}
+	if player.Char != nil {
+		miniHousesMu.Lock()
+		if st, ok := miniHouses[player.Char.ID]; ok && st != nil && st.Active {
+			st.Active = false
+		}
+		miniHousesMu.Unlock()
+	}
+	if player.DuelOpponentHandle != 0 {
+		if opp := h.findPlayerByHandle(player.DuelOpponentHandle); opp != nil && opp.DuelOpponentHandle == player.MapObjectID {
+			opp.DuelOpponentHandle = 0
+		}
+		player.DuelOpponentHandle = 0
+	}
+	if player.CurrentMap != nil && h.isPlayerOnKQMap(player) && !strings.EqualFold(player.CurrentMap.MapID, targetMapID) {
+		h.sp_KQItemDrop(player)
+		player.KQTeam = 0
+	}
 	// Desmontar automáticamente y limpiar ítems de evento/KQ (ItemInvenDel.shn) al cambiar de mapa
 	if player.State == 6 || player.MoverHandle != 0 || player.ActiveRideItemID != 0 {
 		h.dismountPlayerMover(player.Client, player)
+	}
+	if player.State != 3 {
+		player.State = 1
 	}
 	h.cleanupEventAndKQItems(player)
 	h.resetPlayerNPCState(player)
@@ -2813,79 +2859,11 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 		}
 	}
 
-	// Mismo nodo de zona: so_LinkTo envía PROTO_NC_MAP_LINKSAME_CMD (0x1809, sizeof=10, wire=12) + actualización local
+	// Mismo nodo de zona: Zone.exe ShinePlayer::so_LinkTo (@ 0x0049B225) y ac_summonplayer (@ 0x0041C0DC)
+	// siempre remueven al jugador del mapa y envían PROTO_NC_MAP_LINKSAME_CMD (0x1809, sizeof=10, wire=12)
+	// incluso cuando el destino es el mismo mapa, para que el cliente recargue limpiamente en (x, y).
 	oldMap := player.CurrentMap
 	prevX, prevY := player.Char.XPos, player.Char.YPos
-
-	// Si el destino es el mismo mapa en el que ya está el jugador, no emitir LINKSAME ni RemovePlayer
-	// (el cliente ignora LINKSAME hacia su propio mapa). Usar MOVEFAIL (snap) + syncMoveAOI.
-	if oldMap != nil && strings.EqualFold(oldMap.MapID, targetMapID) {
-		player.Char.XPos = x
-		player.Char.YPos = y
-		player.Char.TCharacterState.XPos = x
-		player.Char.TCharacterState.YPos = y
-		player.Char.TCharacterState.Rotation = rotation
-		player.Rotation = rotation
-		player.LastWarpTime = time.Now()
-
-		if h.charRepo != nil && player.Char != nil && !IsEphemeralMap(oldMap) {
-			_ = h.charRepo.SaveCharLocation(player.Char.ID, oldMap.MapID, x, y, rotation)
-		}
-
-		failPkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_MOVEFAIL_CMD)
-		failPkt.WriteInt32(int32(x))
-		failPkt.WriteInt32(int32(y))
-		_ = player.Client.SendPacket(failPkt)
-
-		movePkt := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD)
-		movePkt.WriteUint16(player.MapObjectID)
-		movePkt.WriteInt32(int32(prevX))
-		movePkt.WriteInt32(int32(prevY))
-		movePkt.WriteInt32(int32(x))
-		movePkt.WriteInt32(int32(y))
-		movePkt.WriteUint16(200)
-		movePkt.WriteUint16(0)
-		oldMap.syncMoveAOI(player, prevX, prevY, movePkt)
-		oldMap.EvaluatePlayerAreas(player)
-
-		if player.Pet != nil {
-			pet := player.Pet
-			pet.mu.Lock()
-			petFromX, petFromY := pet.X, pet.Y
-			pet.X = int32(x + 25)
-			pet.Y = int32(y + 25)
-			pet.TargetX = pet.X
-			pet.TargetY = pet.Y
-			pet.IsMoving = false
-			pet.CombatTargetHandle = 0
-			pet.FollowTargetHandle = player.MapObjectID
-			pet.FollowGap = 45
-			pet.FollowStop = 0
-			petHandle := pet.Handle
-			petToX, petToY := pet.X, pet.Y
-			pet.mu.Unlock()
-			if oldMap.grid != nil {
-				oldMap.grid.UpdateEntityPosition(pet, int(petToX), int(petToY))
-			}
-			petMove := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEMOVERUN_CMD)
-			petMove.WriteUint16(petHandle)
-			petMove.WriteInt32(petFromX)
-			petMove.WriteInt32(petFromY)
-			petMove.WriteInt32(petToX)
-			petMove.WriteInt32(petToY)
-			petMove.WriteUint16(200)
-			petMove.WriteUint16(0)
-			if oldMap.grid != nil {
-				oldMap.grid.BroadcastAOI(petMove, int(petToX), int(petToY), 0)
-			} else {
-				oldMap.Broadcast(petMove, 0)
-			}
-		}
-
-		log.Printf("[Zone][%s] Same-map teleport for '%s' on '%s' (%d, %d) -> (%d, %d)",
-			player.Client.RemoteAddr(), player.Char.Name, oldMap.MapID, prevX, prevY, x, y)
-		return true
-	}
 
 	h.PreparePetLinkResummon(player)
 	if oldMap != nil {
