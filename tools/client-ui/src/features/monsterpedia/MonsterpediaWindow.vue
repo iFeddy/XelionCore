@@ -15,6 +15,7 @@ import {
   Swords,
 } from 'lucide-vue-next'
 import chestIcon from '../../assets/icons/monsterpedia-chest.png'
+import cardBgUrl from '../../assets/icons/monsterpedia-card-bg.jpg'
 import monsterpediaConfig from '../../../../../data/World/Mob/Monsterpedia.json'
 import { getGameMobById, type GameMobAsset } from '../../shared/gameAssets'
 import { xelion } from '../../core/bridge/xelion'
@@ -184,8 +185,8 @@ function onSearchBlur(): void {
 // clave para que el rasterizador CPU de Ultralight 2.0 mantenga 60 FPS al scrollear).
 const GRID_COLS = 2
 const GRID_ROW_HEIGHT = 94 // tarjeta (~88px) + gap-1.5 (6px)
-const GRID_VIEWPORT_HEIGHT = 290
-const GRID_OVERSCAN_ROWS = 3
+const GRID_VIEWPORT_HEIGHT = 400
+const GRID_OVERSCAN_ROWS = 1
 
 const gridScrollEl = ref<HTMLElement | null>(null)
 const gridScrollTop = ref(0)
@@ -240,7 +241,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="select-none flex flex-col gap-2 text-[11px] h-[410px]">
+  <div class="select-none flex flex-col gap-2 text-[11px] h-[520px]">
     <!-- Barra superior: Categorías (tabs) + Buscador -->
     <div
       class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-slate-950/75 border border-[#c7a14a]/35 shrink-0">
@@ -295,7 +296,7 @@ onUnmounted(() => {
     </div>
 
     <!-- Cuerpo principal en 2 columnas -->
-    <div class="grid grid-cols-[216px_1fr] gap-2.5 flex-1 min-h-0">
+    <div class="grid grid-cols-[30fr_70fr] gap-2.5 flex-1 min-h-0">
       <!-- COLUMNA IZQUIERDA: Progreso + Grilla 2 cols + Filtros de estado -->
       <div class="flex flex-col gap-1.5 min-h-0">
         <!-- Progreso del Bestiario -->
@@ -359,37 +360,39 @@ onUnmounted(() => {
 
         <!-- Grilla 2 columnas virtualizada de criaturas -->
         <div ref="gridScrollEl" @scroll.passive="onGridScroll"
-          class="flex-1 rounded-lg bg-slate-950/65 border border-white/10 p-1.5 overflow-y-auto min-h-0">
+          class="flex-1 rounded-lg bg-slate-950/65 border border-white py-1.5 pl-1.5 pr-3.5 overflow-y-auto min-h-0">
           <div v-if="filteredEntries.length > 0" class="relative w-full" :style="{ height: `${totalGridHeight}px` }">
             <div class="grid grid-cols-2 gap-1.5 absolute inset-x-0 top-0"
               :style="{ transform: `translateY(${visibleOffsetY}px)` }">
               <button v-for="mob in visibleEntries" :key="mob.id" type="button" @click="selectedId = mob.id"
-                class="flex flex-col items-center p-1.5 h-[88px] rounded-md border text-center cursor-pointer" :class="
+                class="relative flex flex-col items-center p-1.5 h-[88px] rounded-md border text-center cursor-pointer bg-center bg-no-repeat overflow-hidden"
+                :style="{ backgroundImage: `url(${cardBgUrl})`, backgroundSize: 'auto' }"
+                :class="
                   selectedEntry?.id === mob.id
-                    ? 'bg-[#1e3a73] border-[#ffe45e]'
-                    : 'bg-slate-900/75 border-white/10 hover:bg-slate-800/85 hover:border-[#c7a14a]/50'
+                    ? 'border-[#ffe45e] ring-1 ring-[#ffe45e]/60'
+                    : 'border-white/15 hover:border-[#c7a14a]/70'
                   ">
                 <div class="w-full flex items-center justify-between text-[8.5px] leading-none mb-1">
-                  <span class="font-mono text-[#f3d47a]/85">{{ fmtIdx(mob.index) }}</span>
-                  <span v-if="mob.seen" class="px-1 py-0.5 rounded bg-slate-950/70 text-cyan-300 font-bold">
+                  <span class="font-mono text-[#f3d47a]/90">{{ fmtIdx(mob.index) }}</span>
+                  <span v-if="mob.seen" class="px-1 py-0.5 rounded bg-slate-950/75 text-cyan-300 font-bold">
                     Nv.{{ mob.level }}
                   </span>
                 </div>
 
                 <!-- Retrato -->
-                <div class="size-11 rounded-md flex items-center justify-center overflow-hidden border mb-1" :class="
+                <div class="relative size-11 rounded-md flex items-center justify-center overflow-hidden border mb-1" :class="
                     mob.seen
-                    ? 'bg-[#0f1c33] border-[#c7a14a]/45'
-                    : 'bg-slate-950/85 border-white/10'
+                    ? 'bg-[#0f1c33]/85 border-[#c7a14a]/50'
+                    : 'bg-slate-950/75 border-white/15'
                   ">
                   <img v-if="mob.seen && mob.iconUrl && !brokenIcons.has(mob.id)" :src="mob.iconUrl"
-                    :alt="mob.displayName" class="size-full object-cover" draggable="false"
+                    :alt="mob.displayName" class="mob-portrait-crop" draggable="false"
                     @error="onImgError(mob.id)" />
-                  <Lock v-else :size="16" class="text-[#c7a14a]/60" />
+                  <Lock v-else :size="16" class="text-[#c7a14a]/70" />
                 </div>
 
                 <div class="w-full text-[10px] font-bold truncate leading-tight"
-                  :class="mob.seen ? 'text-white' : 'text-slate-500'">
+                  :class="mob.seen ? 'text-white' : 'text-slate-400'">
                   {{ mob.seen ? mob.displayName : 'Desconocido' }}
                 </div>
               </button>
@@ -442,9 +445,11 @@ onUnmounted(() => {
                 class="relative size-24 rounded-full p-[3px] shrink-0 bg-gradient-to-b from-[#ffe45e] via-[#c7a14a] to-[#5e4618] shadow-[0_0_16px_rgba(255,228,94,0.22)]">
                 <div
                   class="size-full rounded-full overflow-hidden flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(56,189,248,0.28),#0b101c_72%)] border border-slate-950">
-                  <img v-if="selectedEntry.iconUrl && !brokenIcons.has(selectedEntry.id)" :src="selectedEntry.iconUrl"
-                    :alt="selectedEntry.displayName" class="w-100 h-100 scale-150 top-0 left-0 relative"
-                    draggable="false" @error="onImgError(selectedEntry.id)" />
+                  <div v-if="selectedEntry.iconUrl && !brokenIcons.has(selectedEntry.id)"
+                    class="relative size-[74px] overflow-hidden">
+                    <img :src="selectedEntry.iconUrl" :alt="selectedEntry.displayName"
+                      class="mob-portrait-crop" draggable="false" @error="onImgError(selectedEntry.id)" />
+                  </div>
                   <Skull v-else :size="36" class="text-[#ffe45e]/70" />
                 </div>
               </div>
@@ -679,5 +684,17 @@ onUnmounted(() => {
   100% {
     transform: rotate(360deg);
   }
+}
+
+/* Todos los MobPortrait/*.png oficiales son 64x64 con el retrato útil en (0,0)..(38,38):
+   64 / 38 = 168.42%, recortando exactamente el sub-rectángulo superior izquierdo como Fiesta.exe. */
+.mob-portrait-crop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 168.42%;
+  height: 168.42%;
+  max-width: none;
+  object-fit: fill;
 }
 </style>
