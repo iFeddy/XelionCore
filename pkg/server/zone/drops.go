@@ -952,12 +952,9 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 						dx, dy := offsetPos()
 						moneyItemID := h.resolveMoneyItemID()
 						dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
-						di := zMap.SpawnMonsterDrop(moneyItemID, uint32(cenAmt), cenAmt, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, true, nil)
+						_ = zMap.SpawnMonsterDrop(moneyItemID, uint32(cenAmt), cenAmt, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, true, nil)
 						if h.gameLogDispatcher != nil {
 							h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(moneyItemID), int64(cenAmt))
-						}
-						if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
-							h.autoPickDroppedItem(zMap, killer, di)
 						}
 					}
 				}
@@ -1006,12 +1003,9 @@ func (h *Handler) generateMonsterDrops(zMap *ZoneMap, mobID uint16, mobInx strin
 				if info, ok := h.itemStore.GetItemInfoByName(c.ItemInx); ok && info != nil {
 					dx, dy := offsetPos()
 					dropOwner, dropFFA := h.resolveDropLooter(zMap, mobX, mobY, expRange, allCanLoot, ownerCharID, looterRef)
-					di := zMap.SpawnMonsterDrop(info.ID, 1, 1, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, false, nil)
+					_ = zMap.SpawnMonsterDrop(info.ID, 1, 1, dx, dy, mobHandle, dropOwner, DefaultDropOwnershipDuration, dropFFA, false, nil)
 					if h.gameLogDispatcher != nil {
 						h.gameLogDispatcher.EnqueueType6(1, dropOwner, zMap.MapID, int(dx), int(dy), 0, int(info.ID), 1)
-					}
-					if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (dropFFA || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
-						h.autoPickDroppedItem(zMap, killer, di)
 					}
 				}
 			}
@@ -1100,10 +1094,6 @@ func (h *Handler) rollAndSpawnDropEntry(
 
 	if h.gameLogDispatcher != nil {
 		h.gameLogDispatcher.EnqueueType6(1, ownerCharID, zMap.MapID, int(dx), int(dy), 0, int(info.ID), int64(qty))
-	}
-
-	if di != nil && killer != nil && (killer.IsAutoPick || killer.ChargedBonuses.AutoPickEnabled) && (allCanLoot || di.OwnerCharID == 0 || di.OwnerCharID == killer.Char.ID) {
-		h.autoPickDroppedItem(zMap, killer, di)
 	}
 }
 
@@ -1446,14 +1436,15 @@ func (h *Handler) handleAutoPickReq(client *network.Client, pkt *protocol.Packet
 	}
 	enabled := bEnable != 0
 
-	var errCode uint16
+	// Zone.exe sp_SendAutoPickToClient @ 0x00560281: 0x10BD lleva errCode = 0x1E00 en éxito + bEnable (1B)
+	var errCode uint16 = 0x1E00
 	if h.charRepo != nil {
 		if err := h.charRepo.SetAutoPick(player.Char.ID, enabled); err != nil {
 			log.Printf("[Zone][AutoPick] Error SetAutoPick char %d: %v", player.Char.ID, err)
 			errCode = 1
 		}
 	}
-	if errCode == 0 {
+	if errCode == 0x1E00 {
 		player.IsAutoPick = enabled
 	}
 
@@ -1468,7 +1459,7 @@ func (h *Handler) handleAutoPickReq(client *network.Client, pkt *protocol.Packet
 	_ = client.SendPacket(ack)
 
 	// PROTO_NC_CHAR_CLIENT_AUTO_PICK_CMD (0x10BE, 3B): player(2), bEnable(1)
-	if errCode == 0 {
+	if errCode == 0x1E00 {
 		cmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_AUTO_PICK_CMD)
 		cmd.WriteUint16(player.MapObjectID)
 		if enabled {
