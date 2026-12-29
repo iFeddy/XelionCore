@@ -27,6 +27,7 @@ function onKeyDown(e: KeyboardEvent) {
 let offDevToggle: (() => void) | null = null
 let offUiEscape: (() => void) | null = null
 let offAttendanceToggle: (() => void) | null = null
+let offMonsterpediaToggle: (() => void) | null = null
 let offCharSelectData: (() => void) | null = null
 let offCharSelectSelect: (() => void) | null = null
 let offCharSelectHide: (() => void) | null = null
@@ -50,6 +51,10 @@ onMounted(() => {
   })
   offAttendanceToggle = xelion.on('attendance:toggle', () => {
     const meta = WINDOW_REGISTRY.attendance
+    store.toggle(meta.id, meta.title, meta.defaultWidth)
+  })
+  offMonsterpediaToggle = xelion.on('monsterpedia:toggle', () => {
+    const meta = WINDOW_REGISTRY.monsterpedia
     store.toggle(meta.id, meta.title, meta.defaultWidth)
   })
   offCharSelectData = xelion.on<CharSelectDataPayload>('charselect:data', (payload) => {
@@ -92,6 +97,7 @@ onUnmounted(() => {
   offDevToggle?.()
   offUiEscape?.()
   offAttendanceToggle?.()
+  offMonsterpediaToggle?.()
   offCharSelectData?.()
   offCharSelectSelect?.()
   offCharSelectHide?.()
