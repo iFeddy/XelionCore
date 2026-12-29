@@ -7,6 +7,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -691,6 +692,13 @@ static void HandleGameToJS(const uint8_t* payload, uint32_t payloadLen) {
 static void DrainPipeMessages(void) {
     if (g_host.standalone || g_host.hPipe == INVALID_HANDLE_VALUE) return;
 
+    // Coalesce consecutive mouse-move and wheel events within the same frame so
+    // scrollbar dragging never queues up stale CPU raster frames.
+    XelionIpcMouse pendingMove;
+    bool hasPendingMove = false;
+    XelionIpcWheel pendingWheel;
+    bool hasPendingWheel = false;
+
     for (int iter = 0; iter < 64; ++iter) {
         DWORD avail = 0;
         if (!PeekNamedPipe(g_host.hPipe, NULL, 0, NULL, &avail, NULL)) {
@@ -699,10 +707,10 @@ static void DrainPipeMessages(void) {
                 HostLog("IPC pipe closed by game client (err=%lu). Exiting.", err);
                 g_host.running = false;
             }
-            return;
+            break;
         }
         if (avail < sizeof(XelionIpcHeader)) {
-            return;
+            break;
         }
 
         XelionIpcHeader hdr;
@@ -726,26 +734,48 @@ static void DrainPipeMessages(void) {
             case XELION_IPC_NOP:
                 break;
             case XELION_IPC_CMD_RESIZE:
+                if (hasPendingMove)  { HandleMouse(&pendingMove);  hasPendingMove  = false; }
+                if (hasPendingWheel) { HandleWheel(&pendingWheel); hasPendingWheel = false; }
                 if (hdr.payloadLen == sizeof(XelionIpcResize)) {
                     HandleResize((const XelionIpcResize*)g_host.rxBuf);
                 }
                 break;
             case XELION_IPC_INPUT_MOUSE:
                 if (hdr.payloadLen == sizeof(XelionIpcMouse)) {
-                    HandleMouse((const XelionIpcMouse*)g_host.rxBuf);
+                    const XelionIpcMouse* m = (const XelionIpcMouse*)g_host.rxBuf;
+                    if (m->eventType == 0) {
+                        pendingMove = *m;
+                        hasPendingMove = true;
+                    } else {
+                        if (hasPendingMove) { HandleMouse(&pendingMove); hasPendingMove = false; }
+                        HandleMouse(m);
+                    }
                 }
                 break;
             case XELION_IPC_INPUT_WHEEL:
                 if (hdr.payloadLen == sizeof(XelionIpcWheel)) {
-                    HandleWheel((const XelionIpcWheel*)g_host.rxBuf);
+                    const XelionIpcWheel* w = (const XelionIpcWheel*)g_host.rxBuf;
+                    if (!hasPendingWheel) {
+                        pendingWheel = *w;
+                        hasPendingWheel = true;
+                    } else {
+                        pendingWheel.deltaX += w->deltaX;
+                        pendingWheel.deltaY += w->deltaY;
+                        pendingWheel.x = w->x;
+                        pendingWheel.y = w->y;
+                    }
                 }
                 break;
             case XELION_IPC_INPUT_KEY:
+                if (hasPendingMove)  { HandleMouse(&pendingMove);  hasPendingMove  = false; }
+                if (hasPendingWheel) { HandleWheel(&pendingWheel); hasPendingWheel = false; }
                 if (hdr.payloadLen == sizeof(XelionIpcKey)) {
                     HandleKey((const XelionIpcKey*)g_host.rxBuf);
                 }
                 break;
             case XELION_IPC_INPUT_CHAR:
+                if (hasPendingMove)  { HandleMouse(&pendingMove);  hasPendingMove  = false; }
+                if (hasPendingWheel) { HandleWheel(&pendingWheel); hasPendingWheel = false; }
                 if (hdr.payloadLen == sizeof(XelionIpcChar)) {
                     HandleChar((const XelionIpcChar*)g_host.rxBuf);
                 }
@@ -761,6 +791,8 @@ static void DrainPipeMessages(void) {
                 break;
         }
     }
+    if (hasPendingMove)  HandleMouse(&pendingMove);
+    if (hasPendingWheel) HandleWheel(&pendingWheel);
 }
 
 // ---------------------------------------------------------------------------
@@ -1235,9 +1267,12 @@ int main(int argc, char** argv) {
     readyMsg.generation = g_host.generation;
     PipeSendMsg(XELION_IPC_EVT_READY, &readyMsg, sizeof(readyMsg));
 
-    // Main loop (~60 Hz tick, exits cleanly on shutdown or parent death)
+    // Main loop (true 60 Hz frame pacing via 1ms timer resolution)
+    timeBeginPeriod(1);
     int standaloneFrames = 0;
     while (g_host.running) {
+        ULONGLONG frameStart = GetTickCount64();
+
         if (g_host.hParent != NULL) {
             if (WaitForSingleObject(g_host.hParent, 0) == WAIT_OBJECT_0) {
                 HostLog("Parent process exited. Shutting down.");
@@ -1259,8 +1294,12 @@ int main(int argc, char** argv) {
             break;
         }
 
-        Sleep(16);
+        ULONGLONG elapsed = GetTickCount64() - frameStart;
+        if (elapsed < 16) {
+            Sleep((DWORD)(16 - elapsed));
+        }
     }
+    timeEndPeriod(1);
 
     // Teardown
     ulDestroyView(g_host.view);

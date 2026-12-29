@@ -65,7 +65,7 @@ export const WINDOW_REGISTRY: Record<WindowId, WindowMeta> = {
   monsterpedia: {
     id: 'monsterpedia',
     title: 'Monstruopedia',
-    defaultWidth: 560,
+    defaultWidth: 720,
     image: monsterpediaIcon,
     showHelp: false,
     component: MonsterpediaWindow,
