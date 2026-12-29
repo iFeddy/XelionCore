@@ -3439,7 +3439,7 @@ func bagMaxSlots(box uint8) int16 {
 	case 8:
 		return 45 // 0..29 clásicos + 30 (Omamori) + 31..44 (Vanity / Permanent Costume)
 	case 9:
-		return 96
+		return 48 // Zone.exe ItemInventory::vtable[+4] @ 0x00643030: (0*3 + 6) * 8 = 48 (2 mochilas base de 24 slots)
 	case 6:
 		return 576 // 16 páginas * 36 slots (so_accountstoragefill 0x44C530)
 	case 4:
@@ -3453,14 +3453,24 @@ func bagMaxSlots(box uint8) int16 {
 	}
 }
 
-// playerBagMaxSlots devuelve la capacidad de slots del jugador para `box`,
-// sumando páginas extra de mochila (EffectEnum=2 AddInventory: +24 slots/página, máx 6 páginas = 144).
+// bagPhysicalMaxSlots devuelve el tamaño físico del contenedor (Zone.exe ItemInventory::vtable[+8] @ 0x00643060: 0xC0 = 192).
+// Se usa para validar slots de origen/lectura (permitiendo retirar ítems de mochilas expiradas).
+func bagPhysicalMaxSlots(box uint8) int16 {
+	if box == 9 {
+		return 192 // 8 mochilas * 24 slots = 0xC0
+	}
+	return bagMaxSlots(box)
+}
+
+// playerBagMaxSlots devuelve la capacidad de slots habilitados del jugador para `box`,
+// replicando Zone.exe ItemInventory::vtable[+4] @ 0x00643030:
+// (min(ExtraInvenPages, 6)*3 + 6) * 8 = 48 + ExtraInvenPages*24, tope 192 (0xC0, 8 mochilas).
 func playerBagMaxSlots(player *ZonePlayer, box uint8) int16 {
 	base := bagMaxSlots(box)
 	if player != nil && box == 9 && player.ChargedBonuses.ExtraInvenPages > 0 {
 		ext := base + int16(player.ChargedBonuses.ExtraInvenPages)*24
-		if ext > 144 {
-			ext = 144
+		if ext > 192 {
+			ext = 192
 		}
 		return ext
 	}
@@ -3548,7 +3558,8 @@ func (h *Handler) findFreeInvenSlotExcluding(charID int, exclude int16) (int16, 
 			used[it.Storage] = true
 		}
 	}
-	for slot := int16(0); slot < 96; slot++ {
+	maxSlots := h.charBagMaxSlots(charID, 9)
+	for slot := int16(0); slot < maxSlots; slot++ {
 		if slot == exclude {
 			continue
 		}
@@ -3646,8 +3657,9 @@ func (h *Handler) handleItemReloc(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
-	// Bounds de slot (0x00536BA4..0x00536BDF -> 0x0244)
-	if fromSlot < 0 || fromSlot >= playerBagMaxSlots(player, fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
+	// Bounds de slot (0x00536BA4..0x00536BDF -> 0x0244):
+	// origen valida contra capacidad física (permite sacar ítems de mochilas expiradas), destino contra mochilas habilitadas.
+	if fromSlot < 0 || fromSlot >= bagPhysicalMaxSlots(fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
 		sendRelocErr(0x0244)
 		return
 	}
@@ -3834,7 +3846,7 @@ func (h *Handler) handleItemSplit(client *network.Client, pkt *protocol.Packet) 
 	}
 
 	// 0x00539ED0..0x00539F93: slot bounds -> 0x0445
-	if fromSlot < 0 || fromSlot >= playerBagMaxSlots(player, fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
+	if fromSlot < 0 || fromSlot >= bagPhysicalMaxSlots(fromBox) || toSlot < 0 || toSlot >= playerBagMaxSlots(player, toBox) {
 		sendSplitErr(0x0445)
 		return
 	}
@@ -3904,8 +3916,8 @@ func (h *Handler) handleItemEquip(client *network.Client, pkt *protocol.Packet) 
 		sendEquipErr(0x0282)
 		return
 	}
-	// 0x0052B9B7..0x0052BA18: invenSlot < BagMax -> 0x0283
-	if int16(invenSlot) >= playerBagMaxSlots(player, 9) {
+	// 0x0052B9B7..0x0052BA18: invenSlot < ItemInventory::vtable[+8]() (192) -> 0x0283
+	if int16(invenSlot) >= bagPhysicalMaxSlots(9) {
 		sendEquipErr(0x0283)
 		return
 	}
@@ -3964,7 +3976,7 @@ func (h *Handler) handleItemRingEquip(client *network.Client, pkt *protocol.Pack
 		return
 	}
 	// 0x0052C698..0x0052C6ED: bounds & slot anillo -> 0x0283
-	if int16(invenSlot) >= playerBagMaxSlots(player, 9) || (ringSlot != 0x0F && ringSlot != 0x10) {
+	if int16(invenSlot) >= bagPhysicalMaxSlots(9) || (ringSlot != 0x0F && ringSlot != 0x10) {
 		sendEquipErr(0x0283)
 		return
 	}
@@ -4613,7 +4625,7 @@ func (h *Handler) handleItemDrop(client *network.Client, pkt *protocol.Packet) {
 		return
 	}
 	// 0x0052A3F4 / 0x0052A37F: cajas válidas {3,8,9,13,14,16}, inválida -> 0x0303
-	if !isDropAllowedBox(box) || slot < 0 || slot >= playerBagMaxSlots(player, box) {
+	if !isDropAllowedBox(box) || slot < 0 || slot >= bagPhysicalMaxSlots(box) {
 		sendDropErr(0x0303)
 		return
 	}
@@ -4852,8 +4864,8 @@ func (h *Handler) handleItemUse(client *network.Client, pkt *protocol.Packet) {
 		sendUseErr(0x0701, 0xFFFF)
 		return
 	}
-	// 0x0054180C..0x00541899: solo invenType 8 o 9 y bounds -> 0x0702 (sin coerción 0->9)
-	if (invenType != 9 && invenType != 8) || int16(slot) >= playerBagMaxSlots(player, invenType) {
+	// 0x0054180C..0x00541899: solo invenType 8 o 9 y bounds contra vtable[+8]() (192) -> 0x0702 (sin coerción 0->9)
+	if (invenType != 9 && invenType != 8) || int16(slot) >= bagPhysicalMaxSlots(invenType) {
 		sendUseErr(0x0702, 0xFFFF)
 		return
 	}

@@ -266,13 +266,13 @@ func TestBlock5_ServerTimeNotifyAndAddInventory1Hour(t *testing.T) {
 	}
 
 	// 2. Verificar AddInventory01_4 (1 hora, Handle=757, EffectEnum=2):
-	//    emite 0x9003 con Handle=757 en offset +4 y expande Box 9 de 96 a 120 slots.
+	//    emite 0x9003 con Handle=757 en offset +4 y expande Box 9 de 48 a 72 slots (Zone.exe @ 0x00643030).
 	info, ok := h.itemStore.GetItemInfoByName("AddInventory01_4")
 	if !ok || info == nil {
 		t.Skip("AddInventory01_4 not found in ItemInfo.shn")
 	}
-	if got := playerBagMaxSlots(player, 9); got != 96 {
-		t.Fatalf("initial playerBagMaxSlots(9) = %d, want 96", got)
+	if got := playerBagMaxSlots(player, 9); got != 48 {
+		t.Fatalf("initial playerBagMaxSlots(9) = %d, want 48", got)
 	}
 	it := &database.Item{StorageType: 9, Owner: player.Char.ID, Storage: 0, ItemID: info.ID, Flags: 1}
 	if err := h.charRepo.CreateItem(it); err != nil {
@@ -284,8 +284,8 @@ func TestBlock5_ServerTimeNotifyAndAddInventory1Hour(t *testing.T) {
 	req.WriteByte(9)
 	h.handleItemUse(player.Client, protocol.NewPacket(req.Data()))
 
-	if got := playerBagMaxSlots(player, 9); got != 120 {
-		t.Errorf("playerBagMaxSlots(9) after AddInventory01_4 = %d, want 120", got)
+	if got := playerBagMaxSlots(player, 9); got != 72 {
+		t.Errorf("playerBagMaxSlots(9) after AddInventory01_4 = %d, want 72", got)
 	}
 	buffPkts := conn.findByOpcode(protocol.PROTO_NC_CHARGED_BUFFSTART_CMD)
 	if len(buffPkts) != 1 || len(buffPkts[0].Payload) != 14 {

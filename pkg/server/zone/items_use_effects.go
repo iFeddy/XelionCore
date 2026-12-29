@@ -101,7 +101,10 @@ func (h *Handler) applySpecialItemUseEffect(
 				return res
 
 			case "MobCardOpen": // UseItemCardOpen (Class 30: CC_Closed -> otorga una carta Class 31)
-				h.grantRandomMobCard(player)
+				opened, replacedInPlace := h.grantRandomMobCard(player, srcItem)
+				if !opened || replacedInPlace {
+					res.skipConsume = true
+				}
 				return res
 
 			case "LicenceClear": // UseItemLicenseClear -> limpia licencia/título del arma equipada (Box 8, slot 12)
@@ -291,7 +294,14 @@ func (h *Handler) applySpecialItemUseEffect(
 	if info.Class == 28 {
 		if h.itemStore != nil {
 			if rewardID := h.rollCapsuleReward(info); rewardID > 0 {
-				_, _ = h.addItemToInventory(player, rewardID, 1, nil)
+				if _, ok := h.addItemToInventory(player, rewardID, 1, nil); !ok {
+					res.skipConsume = true
+					res.errCode = 0x0701
+					if player.Client != nil {
+						h.sendPlayerNotice(player, "El inventario esta lleno. Libera un espacio para abrir el objeto.")
+					}
+					return res
+				}
 				return res
 			}
 		}
@@ -472,9 +482,9 @@ func (h *Handler) applyAmountPoolPotion(player *ZonePlayer, srcItem *database.It
 	return res
 }
 
-func (h *Handler) grantRandomMobCard(player *ZonePlayer) {
+func (h *Handler) grantRandomMobCard(player *ZonePlayer, srcItem *database.Item) (bool, bool) {
 	if h == nil || player == nil || h.itemStore == nil {
-		return
+		return false, false
 	}
 	sendCardOpenErr := func(code uint16) {
 		if player.Client == nil {
@@ -520,14 +530,30 @@ func (h *Handler) grantRandomMobCard(player *ZonePlayer) {
 	}
 	if len(candidates) == 0 {
 		sendCardOpenErr(0x2B81)
-		return
+		return false, false
 	}
 
 	chosen := candidates[rand.Intn(len(candidates))]
+	replacedInPlace := false
 	newCard, ok := h.addItemToInventory(player, chosen.itemID, 1, nil)
+	if (!ok || newCard == nil) && srcItem != nil && srcItem.Flags <= 1 && srcItem.StorageType == 9 && srcItem.Storage >= 0 && srcItem.Storage < playerBagMaxSlots(player, 9) && h.charRepo != nil {
+		// Si es 1 sola carta cerrada en una mochila habilitada llena, reemplazarla in-place en su mismo slot
+		if err := h.charRepo.DeleteItem(srcItem.ItemKey); err == nil {
+			if player.Client != nil {
+				h.sendCellChange(player.Client, srcItem.StorageType, srcItem.Storage, nil, 0xFFFF)
+			}
+			newCard, ok = h.addItemToInventory(player, chosen.itemID, 1, nil)
+			replacedInPlace = true
+		}
+	}
 	if !ok || newCard == nil {
+		// 0xC407 solo reconoce códigos 0x2B80..0x2B82 en el cliente; cerramos la UI limpiamente con 0x2B81
+		// y avisamos por notice que el inventario está lleno sin consumir la carta cerrada.
 		sendCardOpenErr(0x2B81)
-		return
+		if player.Client != nil {
+			h.sendPlayerNotice(player, "El inventario esta lleno. Libera un espacio para abrir la carta.")
+		}
+		return false, replacedInPlace
 	}
 
 	// Calcular estrellas (CollectCardStarRate.shn) y número de serie oficial de la carta
@@ -561,6 +587,7 @@ func (h *Handler) grantRandomMobCard(player *ZonePlayer) {
 		openPkt.WriteBytes(h.buildItemAttrFromDB(newCard))
 		_ = player.Client.SendPacket(openPkt)
 	}
+	return true, replacedInPlace
 }
 
 func (h *Handler) clearEquippedWeaponTitle(player *ZonePlayer) {

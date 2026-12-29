@@ -342,6 +342,7 @@ func (h *Handler) handleUntargetReq(client *network.Client, pkt *protocol.Packet
 	player.TargetHandle = 0
 	player.SecondaryTargetHandle = 0
 	player.IsAutoAttacking = false
+	player.PendingCeaseFireAt = time.Time{}
 	if player.CurrentMap != nil {
 		emitCeaseFire(player.CurrentMap, player.MapObjectID)
 		notifyTargetObservers(player.CurrentMap, player.MapObjectID)
@@ -355,6 +356,7 @@ func (h *Handler) handleBashStartCmd(client *network.Client, pkt *protocol.Packe
 		return
 	}
 	player.IsAutoAttacking = true
+	player.PendingCeaseFireAt = time.Time{}
 }
 
 // handleBashStopCmd implementa PROTO_NC_BAT_BASHSTOP_CMD (0x2432).
@@ -364,6 +366,7 @@ func (h *Handler) handleBashStopCmd(client *network.Client, pkt *protocol.Packet
 		return
 	}
 	player.IsAutoAttacking = false
+	player.PendingCeaseFireAt = time.Time{}
 	if player.CurrentMap != nil {
 		emitCeaseFire(player.CurrentMap, player.MapObjectID)
 	}
@@ -1005,25 +1008,42 @@ func emitReallyKill(zMap *ZoneMap, deadHandle, attackerHandle uint16) {
 	killCmd.WriteUint16(attackerHandle)
 	zMap.Broadcast(killCmd, 0)
 
-	// Detener auto-ataque y emitir PROTO_NC_BAT_CEASE_FIRE_CMD (0x243D) con el handle del atacante
-	// (y de cualquier otro jugador que estuviera atacando a deadHandle).
-	if attackerHandle != 0 && attackerHandle != deadHandle {
-		emitCeaseFire(zMap, attackerHandle)
+	// Detener auto-ataque de todos los jugadores cuyo target acaba de morir y diferir
+	// PROTO_NC_BAT_CEASE_FIRE_CMD (0x243D) hasta que termine su animación de swing actual
+	// (Zone.exe so_mob_SendReallyKill NO emite 0x243D en 0ms; CeaseFireSender lo emite al finalizar el swing).
+	now := time.Now()
+	var ds *DataStore
+	if zMap.handler != nil {
+		ds = zMap.handler.dataStore
 	}
+	scheduleCeaseFire := func(p *ZonePlayer) {
+		if p == nil {
+			return
+		}
+		atkInterval := time.Duration(PlayerAutoAttackSpeedMs(p, ds)) * time.Millisecond
+		swingEnd := p.LastAttackTime.Add(atkInterval)
+		if !p.LastAttackTime.IsZero() && swingEnd.After(now) {
+			p.PendingCeaseFireAt = swingEnd
+		} else {
+			p.PendingCeaseFireAt = time.Time{}
+			emitCeaseFire(zMap, p.MapObjectID)
+		}
+	}
+
 	zMap.mu.RLock()
-	var otherAttackers []uint16
+	var stoppedAttackers []*ZonePlayer
 	for _, p := range zMap.players {
-		if p != nil && p.IsAutoAttacking && p.TargetHandle == deadHandle {
-			p.IsAutoAttacking = false
-			p.TargetHandle = 0
-			if p.MapObjectID != attackerHandle {
-				otherAttackers = append(otherAttackers, p.MapObjectID)
+		if p != nil && ((p.IsAutoAttacking && p.TargetHandle == deadHandle) || (p.MapObjectID == attackerHandle && attackerHandle != deadHandle)) {
+			if p.TargetHandle == deadHandle {
+				p.IsAutoAttacking = false
+				p.TargetHandle = 0
 			}
+			stoppedAttackers = append(stoppedAttackers, p)
 		}
 	}
 	zMap.mu.RUnlock()
-	for _, hnd := range otherAttackers {
-		emitCeaseFire(zMap, hnd)
+	for _, p := range stoppedAttackers {
+		scheduleCeaseFire(p)
 	}
 
 	if attackerHandle == 0 || attackerHandle == deadHandle {
@@ -2578,6 +2598,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	player.LastAttackTime = now
 
 	// 1. Notificar inicio de animación de swing: PROTO_NC_BAT_SWING_START_CMD (0x2447, 9B payload)
+	player.PendingCeaseFireAt = time.Time{}
 	atkSpeedMs := PlayerAutoAttackSpeedMs(player, h.dataStore)
 	swingStart := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_SWING_START_CMD)
 	swingStart.WriteUint16(player.MapObjectID)

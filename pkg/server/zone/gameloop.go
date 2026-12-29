@@ -127,6 +127,12 @@ func (gl *MapGameLoop) tick100ms() {
 		if p.State == 4 {
 			gl.tickPlayerHouseRegen(p, 100)
 		}
+		if !p.PendingCeaseFireAt.IsZero() && !now.Before(p.PendingCeaseFireAt) {
+			p.PendingCeaseFireAt = time.Time{}
+			if !p.IsAutoAttacking && p.CurrentMap != nil {
+				emitCeaseFire(p.CurrentMap, p.MapObjectID)
+			}
+		}
 		if p.IsAutoAttacking && p.TargetHandle != 0 && p.CanAttack() && gl.zMap.handler != nil {
 			atkInterval := time.Duration(PlayerAutoAttackSpeedMs(p, gl.zMap.handler.dataStore)) * time.Millisecond
 			if now.Sub(p.LastAttackTime) >= atkInterval {

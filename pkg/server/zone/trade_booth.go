@@ -668,8 +668,9 @@ func (h *Handler) listFreeInvenSlots(charID int, limit int) []int16 {
 			used[it.Storage] = true
 		}
 	}
+	maxSlots := h.charBagMaxSlots(charID, 9)
 	var out []int16
-	for s := int16(0); s < 96 && len(out) < limit; s++ {
+	for s := int16(0); s < maxSlots && len(out) < limit; s++ {
 		if !used[s] {
 			out = append(out, s)
 		}

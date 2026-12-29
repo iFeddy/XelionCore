@@ -1527,27 +1527,31 @@ func (m *ZoneMap) TickMonsters100ms(now time.Time) {
 		aiScript := mob.AIScriptFunc
 		mob.mu.RUnlock()
 
-		// 1. Ciclo de Desaparición de cadáver (3s tras muerte/gather) y Respawn cuando está muerto
+		// 1. Ciclo de Desaparición de cadáver (10s + DeadDelayTime tras muerte, Zone.exe @ 0x0056BDEC) y Respawn
+		// Zone.exe :: MobBreeder::mb_Routine (@ 0x004B54E0..0x004B5560) espera a que som_GetObject(handle) == NULL
+		// (cadáver eliminado con 0x1C0E) antes de contar mb_CurRegenSec para el respawn.
 		if isDead {
-			if !corpseDeleteAt.IsZero() && !now.Before(corpseDeleteAt) {
-				mob.mu.Lock()
-				mob.CorpseDeleteAt = time.Time{}
-				mx, my := mob.X, mob.Y
-				noRegen := mob.RegenIntervalSec < 0
-				mob.mu.Unlock()
+			if !corpseDeleteAt.IsZero() {
+				if !now.Before(corpseDeleteAt) {
+					mob.mu.Lock()
+					mob.CorpseDeleteAt = time.Time{}
+					mx, my := mob.X, mob.Y
+					noRegen := mob.RegenIntervalSec < 0
+					mob.mu.Unlock()
 
-				delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
-				delPkt.WriteUint16(mob.Handle)
-				if m.grid != nil {
-					m.grid.BroadcastAOI(delPkt, int(mx), int(my), 0)
+					delPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BRIEFINFO_BRIEFINFODELETE_CMD)
+					delPkt.WriteUint16(mob.Handle)
+					if m.grid != nil {
+						m.grid.BroadcastAOI(delPkt, int(mx), int(my), 0)
+					}
+					if noRegen {
+						m.mu.Lock()
+						delete(m.mobs, mob.Handle)
+						m.monstersDirty = true
+						m.mu.Unlock()
+					}
 				}
-				if noRegen {
-					m.mu.Lock()
-					delete(m.mobs, mob.Handle)
-					m.monstersDirty = true
-					m.mu.Unlock()
-					continue
-				}
+				continue
 			}
 			if !respawnAt.IsZero() && !now.Before(respawnAt) {
 				m.respawnMonster(mob)
@@ -1808,6 +1812,7 @@ func (m *ZoneMap) respawnMonster(mob *ZoneMonster) {
 	mob.Y = sy
 	mob.Direct = mob.SpawnDirect
 	mob.SpawnedAt = time.Now()
+	mob.CorpseDeleteAt = time.Time{}
 	mob.RespawnTime = time.Time{}
 	mob.Aggro = nil
 	mob.DamageContrib = nil
@@ -3122,7 +3127,10 @@ func (m *ZoneMap) NotifyMonsterDeathAt(mob *ZoneMonster, killer *ZonePlayer, now
 	if regenSec < 0 {
 		mob.RespawnTime = time.Time{}
 	} else {
-		mob.RespawnTime = now.Add(time.Duration(regenSec) * time.Second)
+		// Zone.exe @ 0x004B54E0..0x004B5560 (MobBreeder::mb_Routine):
+		// el timer de respawn (mb_CurRegenSec * 10 ticks) arranca recién cuando som_GetObject devuelve NULL
+		// (después de los 10s + DeadDelayTime del cadáver en 0x0056BDEC).
+		mob.RespawnTime = mob.CorpseDeleteAt.Add(time.Duration(regenSec) * time.Second)
 	}
 	mob.mu.Unlock()
 

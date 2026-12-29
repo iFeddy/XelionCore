@@ -473,6 +473,7 @@ type ZonePlayer struct {
 	SecondaryTargetHandle uint16
 	IsAutoAttacking       bool
 	LastAttackTime        time.Time
+	PendingCeaseFireAt    time.Time // CeaseFireSender diferido tras finalizar la animación de swing (Zone.exe 0x00566820)
 	CastingSkillID        uint16
 	CastingTargetHandle   uint16
 	PendingCast           *PendingSkillCast

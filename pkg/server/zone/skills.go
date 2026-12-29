@@ -334,7 +334,7 @@ func (h *Handler) handleSkillUnlearnReq(client *network.Client, pkt *protocol.Pa
 	// 2. Validar slot e ítem Skill Erase Scroll en inventario box 9 (Zone.exe 0x0057AEE8..0x0057B000)
 	cfg := h.getSpecialSkillConfig()
 	if cfg != nil && cfg.SkillEraseItem != 0 {
-		if slot >= 96 {
+		if slot >= 192 {
 			sendAck(0x0702)
 			return
 		}
@@ -476,8 +476,8 @@ func (h *Handler) handleItemUseActiveSkillReq(client *network.Client, pkt *proto
 		return
 	}
 
-	// 2. Slot fuera de rango del inventario box 9 (Zone.exe 0x00540DD8 -> 0x312A)
-	if invenSlot >= 96 {
+	// 2. Slot fuera de rango del inventario box 9 (Zone.exe 0x00540DD8 -> 0x312A, ItemInventory::vtable[+8] = 192)
+	if invenSlot >= 192 {
 		sendUseSkillAck(0x312A)
 		return
 	}

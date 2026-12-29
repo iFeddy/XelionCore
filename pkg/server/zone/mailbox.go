@@ -220,7 +220,7 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 	}
 
 	var attachedItem *database.Item
-	if itemSlotU32 != 0xFFFFFFFF && itemSlotU32 < 96 {
+	if itemSlotU32 != 0xFFFFFFFF && itemSlotU32 < 192 {
 		attachedItem = h.findItemAt(player.Char.ID, 9, int16(itemSlotU32))
 		if attachedItem == nil {
 			sendAck(4) // ítem no encontrado
