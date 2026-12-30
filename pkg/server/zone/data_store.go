@@ -11,6 +11,7 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/data/combat"
 	"github.com/iFeddy/XelionCore/pkg/data/drop"
 	"github.com/iFeddy/XelionCore/pkg/data/field"
+	fishingdata "github.com/iFeddy/XelionCore/pkg/data/fishing"
 	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/data/kq"
 	"github.com/iFeddy/XelionCore/pkg/data/misc"
@@ -70,6 +71,7 @@ type DataStore struct {
 	PetCatalog         *PetCatalog
 	PupCatalog         *PupCatalog
 	PetStore           *petdata.Store
+	FishingStore       *fishingdata.Store
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog     *AdminLvCatalog
@@ -477,6 +479,16 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 				ds.SingleData[k] = r.GetUint16("SingleDataValue")
 			}
 		}
+	}
+
+	// Fishing Store (data/World/Fishing)
+	fishingDir := filepath.Join(dataDir, "World", "Fishing")
+	if fs, fsErr := fishingdata.Load(fishingDir); fsErr != nil {
+		log.Printf("[Zone][Data] Warning: Fishing load error: %v", fsErr)
+	} else {
+		ds.FishingStore = fs
+		log.Printf("[Zone][Data] Loaded FishingStore: %d maps, %d spots, %d loot tables.",
+			len(fs.SpotsByMap), fs.TotalSpots, len(fs.LootTables))
 	}
 
 	return ds, nil

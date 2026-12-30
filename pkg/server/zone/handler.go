@@ -544,6 +544,8 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleXelionPetSyncReq(client)
 	case xelionPetActionReqOpCode:
 		h.handleXelionPetActionReq(client, pkt)
+	case xelionFishingClickProbeOpCode:
+		h.handleXelionFishingClickProbe(client, pkt)
 	case protocol.PROTO_NC_WT_LICENSE_REQ:
 		h.handleWTLicenseReq(client, pkt)
 	case protocol.PROTO_NC_DICE_TAISAI_GAME_JOIN_REQ:

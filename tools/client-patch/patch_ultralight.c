@@ -824,9 +824,12 @@ static LRESULT CALLBACK Hook_WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
                     InterlockedExchange(&g_uiMouseCaptured, 1);
                     PipeSendMsg(XELION_IPC_INPUT_MOUSE, &m, sizeof(m));
                     return 0;
-                } else if (msg == WM_LBUTTONDOWN && PatchUltralight_HasKeyboardFocus()) {
-                    InterlockedExchange(&g_uiHasKeyboardFocus, 0);
-                    PatchUltralight_SendGameToJS("ui:blur", "{}");
+                } else if (msg == WM_LBUTTONDOWN) {
+                    if (PatchUltralight_HasKeyboardFocus()) {
+                        InterlockedExchange(&g_uiHasKeyboardFocus, 0);
+                        PatchUltralight_SendGameToJS("ui:blur", "{}");
+                    }
+                    BridgePackets_SendWaterClickProbe(hwnd, x, y);
                 }
                 break;
             }

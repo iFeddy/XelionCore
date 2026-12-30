@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "enabled": false,
+  "waterClickModal": false,
+  "defaultCastRange": 300,
+  "biteMinMs": 3000,
+  "biteMaxMs": 9000,
+  "maxDeltaZ": 160,
+  "rods": [
+    {
+      "id": "basic_rod",
+      "itemInxName": "",
+      "minLevel": 1,
+      "speedBonusPct": 0,
+      "rareBonusPct": 0
+    }
+  ],
+  "baits": [
+    {
+      "id": "none",
+      "itemInxName": "",
+      "rareBonusPct": 0,
+      "biteSpeedPct": 0
+    }
+  ]
+}

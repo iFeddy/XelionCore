@@ -1,0 +1,29 @@
+{
+  "id": "RoumenHarbor",
+  "entries": [
+    {
+      "itemInxName": "NorShell",
+      "weight": 600,
+      "minQty": 1,
+      "maxQty": 3,
+      "minFishingLevel": 1,
+      "rarity": "common"
+    },
+    {
+      "itemInxName": "HighShell",
+      "weight": 300,
+      "minQty": 1,
+      "maxQty": 2,
+      "minFishingLevel": 1,
+      "rarity": "rare"
+    },
+    {
+      "itemInxName": "BestShell",
+      "weight": 100,
+      "minQty": 1,
+      "maxQty": 1,
+      "minFishingLevel": 1,
+      "rarity": "epic"
+    }
+  ]
+}

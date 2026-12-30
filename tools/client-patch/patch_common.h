@@ -55,6 +55,7 @@ BOOL PatchUltralight_ShouldSuppressEscape(void);
 
 // Main-thread JS -> Game event bridge (implemented in bridge_packets.c)
 void BridgePackets_OnJSEvent(const char* eventName, const char* jsonPayload);
+void BridgePackets_SendWaterClickProbe(HWND hwnd, int mx, int my);
 
 // Floating pet owner nameplate tag (<de Nombre>) rendered with D3D9 ID3DXFont (patch_pet_tag.c)
 void PatchPetTag_Install(void);

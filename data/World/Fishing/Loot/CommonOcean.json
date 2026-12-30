@@ -1,0 +1,37 @@
+{
+  "id": "CommonOcean",
+  "entries": [
+    {
+      "itemInxName": "LowShell",
+      "weight": 550,
+      "minQty": 1,
+      "maxQty": 2,
+      "minFishingLevel": 1,
+      "rarity": "common"
+    },
+    {
+      "itemInxName": "NorShell",
+      "weight": 300,
+      "minQty": 1,
+      "maxQty": 2,
+      "minFishingLevel": 1,
+      "rarity": "uncommon"
+    },
+    {
+      "itemInxName": "HighShell",
+      "weight": 120,
+      "minQty": 1,
+      "maxQty": 1,
+      "minFishingLevel": 1,
+      "rarity": "rare"
+    },
+    {
+      "itemInxName": "BestShell",
+      "weight": 30,
+      "minQty": 1,
+      "maxQty": 1,
+      "minFishingLevel": 1,
+      "rarity": "epic"
+    }
+  ]
+}

@@ -269,6 +269,36 @@ BOOL BridgePackets_SendRaw(uint8_t dept, uint16_t cmd, const void* body, uint16_
     return fn(netClient, (uint32_t)(dept & 0x3Fu), (uint32_t)(cmd & 0x3FFu), body, (uint32_t)bodyLen) != 0;
 }
 
+void BridgePackets_SendWaterClickProbe(HWND hwnd, int mx, int my) {
+    if (g_InCharSelect) return;
+    void* cam = *(void* const*)(uintptr_t)0x00B19EA8u;
+    if (cam == NULL) return;
+
+    float w = 0.0f, h = 0.0f;
+    RECT rc;
+    if (hwnd != NULL && GetClientRect(hwnd, &rc) && rc.right > 0 && rc.bottom > 0) {
+        w = (float)rc.right;
+        h = (float)rc.bottom;
+    } else {
+        uint32_t sw = *(const uint32_t*)(uintptr_t)0x00A77A04u;
+        uint32_t sh = *(const uint32_t*)(uintptr_t)0x00A77A08u;
+        if (sw == 0 || sh == 0) return;
+        w = (float)sw;
+        h = (float)sh;
+    }
+    if (mx < 0 || my < 0 || (float)mx > w || (float)my > h) return;
+
+    // NiCamera::m_aafWorldToCam[4][4] en cam + 0xB0 (verificado en 0x008273d0 / 0x008B6F70)
+    const float* m = (const float*)((const uint8_t*)cam + 0xB0);
+    float buf[14];
+    buf[0]  = (float)mx / w;
+    buf[1]  = 1.0f - ((float)my / h);
+    buf[2]  = m[0];  buf[3]  = m[1];  buf[4]  = m[2];  buf[5]  = m[3];   // row 0
+    buf[6]  = m[4];  buf[7]  = m[5];  buf[8]  = m[6];  buf[9]  = m[7];   // row 1
+    buf[10] = m[12]; buf[11] = m[13]; buf[12] = m[14]; buf[13] = m[15];  // row 3
+    BridgePackets_SendRaw(63u, 10u, buf, (uint16_t)sizeof(buf)); // 0xFC0A (C2S)
+}
+
 static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
                                const uint8_t* body, uint32_t bodyLen) {
     // XelionCore custom S2C: dept 63, cmd 1 (0xFC01) -> resumen extendido de selección de personajes (JSON)
@@ -332,6 +362,22 @@ static BOOL OnNetPacketDecoded(uint32_t dept, uint32_t cmd,
             memcpy(owner, body + off + 2u, 20u);
             owner[20] = '\0';
             PatchPetTag_Set(handle, owner);
+        }
+        return TRUE;
+    }
+
+    // XelionCore custom S2C: dept 63, cmd 9 (0xFC09) -> Alerta UI de zona de pesca (JSON)
+    if (dept == 63u && cmd == 9u) {
+        if (body != NULL && bodyLen > 0u) {
+            char fishJson[2048];
+            uint32_t copyLen = bodyLen;
+            if (copyLen >= sizeof(fishJson)) {
+                copyLen = (uint32_t)(sizeof(fishJson) - 1u);
+            }
+            memcpy(fishJson, body, copyLen);
+            fishJson[copyLen] = '\0';
+            XelionLog("[Bridge] Recv 0xFC09 fishing:zoneAlert (%u bytes)", (unsigned)copyLen);
+            PatchUltralight_SendGameToJS("fishing:zoneAlert", fishJson);
         }
         return TRUE;
     }

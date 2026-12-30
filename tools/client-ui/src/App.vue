@@ -16,8 +16,30 @@ const pediaToast = ref<string | null>(null)
 let pediaToastTimer: ReturnType<typeof setTimeout> | null = null
 let lastPediaToastTs = 0
 
+interface FishingZoneAlertPayload {
+  spotId: string
+  spotName: string
+  map: string
+  clickX: number
+  clickY: number
+  waterZ?: number
+  hitWater?: boolean
+  hitShore?: boolean
+  ts?: number
+}
+
+const fishingAlert = ref<FishingZoneAlertPayload | null>(null)
+
+function closeFishingAlert() {
+  fishingAlert.value = null
+}
+
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    if (fishingAlert.value) {
+      closeFishingAlert()
+      return
+    }
     store.closeTop()
   } else if (e.key === 'F9') {
     store.toggleDevDock()
@@ -32,9 +54,10 @@ let offCharSelectData: (() => void) | null = null
 let offCharSelectSelect: (() => void) | null = null
 let offCharSelectHide: (() => void) | null = null
 let offMonsterpediaSync: (() => void) | null = null
+let offFishingZoneAlert: (() => void) | null = null
 
 watch(
-  () => store.openWindows.filter((w) => w.id !== 'charselect').length,
+  () => store.openWindows.filter((w) => w.id !== 'charselect').length + (fishingAlert.value ? 1 : 0),
   (openCount) => {
     xelion.send('ui:windowState', { openCount })
   },
@@ -47,6 +70,10 @@ onMounted(() => {
     store.toggleDevDock()
   })
   offUiEscape = xelion.on('ui:escape', () => {
+    if (fishingAlert.value) {
+      closeFishingAlert()
+      return
+    }
     store.closeTop()
   })
   offAttendanceToggle = xelion.on('attendance:toggle', () => {
@@ -89,6 +116,10 @@ onMounted(() => {
       }, 3200)
     },
   )
+  offFishingZoneAlert = xelion.on<FishingZoneAlertPayload>('fishing:zoneAlert', (payload) => {
+    if (!payload?.spotName) return
+    fishingAlert.value = payload
+  })
   xelion.send('charselect:requestSync', {})
 })
 
@@ -102,6 +133,7 @@ onUnmounted(() => {
   offCharSelectSelect?.()
   offCharSelectHide?.()
   offMonsterpediaSync?.()
+  offFishingZoneAlert?.()
   if (pediaToastTimer) clearTimeout(pediaToastTimer)
 })
 </script>
@@ -131,6 +163,44 @@ onUnmounted(() => {
         <component :is="WINDOW_REGISTRY[win.id].component" />
       </GameWindow>
     </template>
+
+    <!-- Modal de Zona de Pesca (al clickear agua / orilla en mapas con pesca) -->
+    <div
+      v-if="fishingAlert"
+      class="fixed inset-0 z-[9600] flex items-center justify-center pointer-events-none"
+    >
+      <div
+        class="pointer-events-auto select-none w-[340px] rounded-xl border border-sky-400/80 bg-[#081526]/95 shadow-[0_12px_40px_rgba(0,0,0,0.8)] p-4 text-sky-50"
+      >
+        <div class="flex items-center justify-between gap-2 pb-2 border-b border-sky-400/25">
+          <div class="flex items-center gap-2">
+            <span class="inline-block w-2.5 h-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
+            <span class="text-[14px] font-bold tracking-wide text-sky-300">Zona de Pesca</span>
+          </div>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-sky-500/20 border border-sky-400/40 text-sky-200">
+            {{ fishingAlert.map }} · {{ fishingAlert.hitWater ? 'Agua' : 'Orilla' }}
+          </span>
+        </div>
+
+        <div class="py-3 space-y-1.5 text-[13px]">
+          <div class="font-semibold text-white">{{ fishingAlert.spotName }}</div>
+          <div class="text-[12px] text-sky-200/80 font-mono">
+            Click: ({{ fishingAlert.clickX }}, {{ fishingAlert.clickY }})
+            <span v-if="fishingAlert.waterZ !== undefined"> · Z={{ fishingAlert.waterZ }}</span>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 border-t border-sky-400/20">
+          <button
+            type="button"
+            class="px-3.5 py-1.5 rounded-md text-[12px] font-semibold bg-sky-500/85 hover:bg-sky-400 text-slate-950 transition-colors cursor-pointer"
+            @click="closeFishingAlert"
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- Aviso discreto inferior al registrar un monstruo nuevo en Monstruopedia -->
     <div
