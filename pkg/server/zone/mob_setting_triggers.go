@@ -294,12 +294,14 @@ func (m *ZoneMap) executeNPCAction(mob *ZoneMonster, actor *ZonePlayer, act npc.
 		return true
 
 	case "notice":
-		// NPCAction.json Notice (act.Type = "Totem01".."Totem04","Boar"): resolver texto en Script o emitir aviso en AOI
+		// NPCAction.json Notice (act.Type = "Totem01".."Totem04","Boar"): resolver texto en Script/Misc o emitir aviso en AOI
 		msg := act.Type
 		if ds != nil && ds.Script != nil {
-			if s, ok := ds.Script.Get("Notice", act.Type); ok && s != "" {
+			if s, ok := ds.Script.Get("Event", act.Type); ok && s != "" {
 				msg = s
-			} else if s, ok := ds.Script.Get("MobChat", act.Type); ok && s != "" {
+			} else if s, ok := ds.Script.Get("Scenario", act.Type); ok && s != "" {
+				msg = s
+			} else if s, ok := ds.Script.Get("MenuString", act.Type); ok && s != "" {
 				msg = s
 			}
 		}

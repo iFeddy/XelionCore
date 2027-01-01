@@ -2896,6 +2896,5 @@ func (e *Engine) registerAllOfficialAPIs() {
 		}
 		return 0
 	}))
-	L.SetGlobal("SendSignal", L.NewFunction(func(L *glua.LState) int { return 0 }))
-	L.SetGlobal("WaitSignal", L.NewFunction(func(L *glua.LState) int { return 0 }))
+	registerExtendedScenarioAndLegacyAPIs(L, e)
 }

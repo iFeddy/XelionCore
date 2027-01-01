@@ -236,10 +236,25 @@ func (b *ZoneWorldBridge) CastTeleport(handle uint32, mapName string, x, y float
 		b.zMap.bridgeCastTeleport(handle, mapName, x, y)
 	}
 }
-func (b *ZoneWorldBridge) CameraMove(handle uint32, cameraID int)         {}
-func (b *ZoneWorldBridge) Animate(handle uint32, animID int, forced bool) {}
-func (b *ZoneWorldBridge) Emotion(handle uint32, emotionID int)           {}
-func (b *ZoneWorldBridge) PlaySound(soundID int, x, y float64)            {}
+func (b *ZoneWorldBridge) CameraMove(handle uint32, cameraID int) {
+	if b.zMap != nil {
+		b.zMap.SendScenarioCameraMove(handle, float64(cameraID), 0, 0)
+	}
+}
+func (b *ZoneWorldBridge) Animate(handle uint32, animID int, forced bool) {
+	if b.zMap != nil {
+		b.zMap.SendScenarioAnimate(handle, animID, forced)
+	}
+}
+func (b *ZoneWorldBridge) Emotion(handle uint32, emotionID int) {
+	if b.zMap != nil {
+		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SOMEONEEMOTICON_CMD)
+		pw.WriteUint16(uint16(handle))
+		pw.WriteByte(byte(emotionID))
+		b.zMap.Broadcast(pw, 0)
+	}
+}
+func (b *ZoneWorldBridge) PlaySound(soundID int, x, y float64) {}
 func (b *ZoneWorldBridge) ObjectEffect(handle uint32, effectID int) {
 	if b.zMap == nil || effectID <= 0 {
 		return
@@ -756,8 +771,16 @@ func (b *ZoneWorldBridge) ScenarioSetInterrupt(field, eventName, callback string
 }
 func (b *ZoneWorldBridge) ScenarioSetScriptFile(field, scriptName string) {}
 func (b *ZoneWorldBridge) ScenarioSendChatWindow(field, speaker, dialogKey string) {
-	if b.zMap != nil {
-		b.zMap.bridgeScriptMsg(0, speaker+": "+dialogKey)
+	if zm := b.targetMap(field); zm != nil {
+		msg := dialogKey
+		if zm.dataStore != nil && zm.dataStore.Script != nil {
+			if s, ok := zm.dataStore.Script.Get("Scenario", dialogKey); ok && s != "" {
+				msg = s
+			} else if s, ok := zm.dataStore.Script.Get("Wedding", dialogKey); ok && s != "" {
+				msg = s
+			}
+		}
+		zm.SendScenarioChatWin(speaker, msg)
 	}
 }
 func (b *ZoneWorldBridge) ScenarioEnd(field string) {

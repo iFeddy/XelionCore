@@ -293,3 +293,10 @@ func (e *Engine) SetGlobal(name string, val lua.LValue) {
 	defer e.mu.Unlock()
 	e.state.SetGlobal(name, val)
 }
+
+// DoString compila y ejecuta código Lua inline en la VM actual.
+func (e *Engine) DoString(code string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.state.DoString(code)
+}

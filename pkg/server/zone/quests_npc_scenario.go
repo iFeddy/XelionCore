@@ -223,17 +223,12 @@ func (m *ZoneMap) bridgeScriptMsg(handle uint32, msg string) {
 		return
 	}
 	// PROTO_NC_ACT_SCRIPT_MSG_CMD (0x2079, sizeof = 39 + sum(nlen) -> wire = 41 + sum(nlen))
+	// sScriptMsgIndex referencia SM_Inx en data/Client/ScriptMsg.shn (32B).
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_SCRIPT_MSG_CMD)
 	pw.WriteUint16(uint16(handle))
 	writeFixedStr(pw, msg, 32) // sScriptMsgIndex
-	msgBytes := []byte(msg)
-	if len(msgBytes) > 200 {
-		msgBytes = msgBytes[:200]
-	}
 	var nlen [5]byte
-	nlen[0] = byte(len(msgBytes))
 	pw.WriteBytes(nlen[:])
-	pw.WriteBytes(msgBytes)
 	if handle != 0 {
 		if p := m.GetPlayer(uint16(handle)); p != nil && p.Client != nil {
 			_ = p.Client.SendPacket(pw)
@@ -1603,7 +1598,7 @@ func (h *Handler) handleActNPCMenuCmd(client *network.Client, pkt *protocol.Pack
 	}
 }
 
-// handleScenarioAreaEntryAck maneja PROTO_NC_SCENARIO_AREAENTRY_ACK (0x6C06).
+// handleScenarioAreaEntryAck maneja PROTO_NC_SCENARIO_AREAENTRY_ACK (0x6C06 -> sp_NC_SCENARIO_AREAENTRY_ACK @ 0x0050CD90).
 func (h *Handler) handleScenarioAreaEntryAck(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || pkt.Reader.Remaining() < 32 {
@@ -1614,14 +1609,26 @@ func (h *Handler) handleScenarioAreaEntryAck(client *network.Client, pkt *protoc
 	if player.CurrentMap != nil {
 		player.CurrentMap.mu.RLock()
 		eng := player.CurrentMap.luaEngine
+		cbName := ""
+		if player.CurrentMap.ScenarioInterrupts != nil {
+			if cb, ok := player.CurrentMap.ScenarioInterrupts["AreaEntry:"+areaName]; ok {
+				cbName = cb
+			} else if cb, ok := player.CurrentMap.ScenarioInterrupts["AreaEntry"]; ok {
+				cbName = cb
+			}
+		}
 		player.CurrentMap.mu.RUnlock()
 		if eng != nil {
-			_, _ = eng.CallFunction("AreaEntry", glua.LString(areaName), glua.LNumber(player.MapObjectID))
+			if cbName != "" {
+				player.CurrentMap.dispatchLuaAreaEvent(cbName, areaName, player.MapObjectID)
+			} else {
+				_, _ = eng.CallFunction("AreaEntry", glua.LString(areaName), glua.LNumber(player.MapObjectID))
+			}
 		}
 	}
 }
 
-// handleScenarioAreaLeaveAck maneja PROTO_NC_SCENARIO_AREALEAVE_ACK (0x6C08).
+// handleScenarioAreaLeaveAck maneja PROTO_NC_SCENARIO_AREALEAVE_ACK (0x6C08 -> sp_NC_SCENARIO_AREALEAVE_ACK @ 0x0050CF00).
 func (h *Handler) handleScenarioAreaLeaveAck(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || pkt.Reader.Remaining() < 32 {
@@ -1632,9 +1639,21 @@ func (h *Handler) handleScenarioAreaLeaveAck(client *network.Client, pkt *protoc
 	if player.CurrentMap != nil {
 		player.CurrentMap.mu.RLock()
 		eng := player.CurrentMap.luaEngine
+		cbName := ""
+		if player.CurrentMap.ScenarioInterrupts != nil {
+			if cb, ok := player.CurrentMap.ScenarioInterrupts["AreaLeave:"+areaName]; ok {
+				cbName = cb
+			} else if cb, ok := player.CurrentMap.ScenarioInterrupts["AreaLeave"]; ok {
+				cbName = cb
+			}
+		}
 		player.CurrentMap.mu.RUnlock()
 		if eng != nil {
-			_, _ = eng.CallFunction("AreaLeave", glua.LString(areaName), glua.LNumber(player.MapObjectID))
+			if cbName != "" {
+				player.CurrentMap.dispatchLuaAreaEvent(cbName, areaName, player.MapObjectID)
+			} else {
+				_, _ = eng.CallFunction("AreaLeave", glua.LString(areaName), glua.LNumber(player.MapObjectID))
+			}
 		}
 	}
 }

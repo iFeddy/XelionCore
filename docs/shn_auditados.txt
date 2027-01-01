@@ -143,3 +143,14 @@ data/Client/NpcDialogData.shn    # 464 filas   | 65B var  (3 cols | Referencia c
 data/PartyBonusByMember.shn      # 5 filas     | 5B       (2 cols -> lid_Call 0x00483538 indexado por miembros elegibles topLv-lv<=20 en drops.go)
 data/PartyBonusByLvDiff.shn      # 31 filas    | 4B       (2 cols -> lh4ed_Load/lh4ed_Handicap 0x00481A80 signed [-150..+150] step-fill en drops.go)
 data/PartyBonusLimit.shn         # 150 filas   | 5B       (2 cols -> nfis_ExpLimitCut 0x00482560 + redistribución de overflow 0x00483596 en drops.go)
+
+## Departamento de Quests, Diálogos de NPC y Escenarios / Runtime Lua (NC_QUEST Dept 17, NC_SCENARIO Dept 27, NC_MENU Dept 15)
+# Nota: Auditoría 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + re/client/Fiesta.bin.c + database/procedures_character.sql (Bloques A y B cerrados al 100%).
+# Recursos JSON/Lua verificados: data/World/Quest/QuestParser.json (25 clases -> questClassMatches), data/Script/*.json (51 tablas -> cGetScriptString + MenuString/ETC/Event/Scenario/Wedding), data/LuaScript/ (416 scripts + 24 globales + SendSignal/WaitSignal) y data/MobBehaviorDescript/ (19 C-APIs).
+# Tabla compartida ya listada arriba (sin duplicar): data/Client/NpcDialogData.shn.
+
+data/QuestData.shn               # 2304 filas  | 680B v6  (7/7 cols: HeaderData 680B incl. CheckClass/RequiredClass, IsRepeatable/IsDaily, MobKills stride 8 [0x64..0x83], ItemCollects stride 6 [0x84..0xA1], QuestDrops stride 0x20 [0xC0..0x1FF] con DropRate/1,000,000, Rewards stride 12 [0x21C+], + ScriptStart/ScriptDoing/ScriptEnd -> BuildQuestCatalog + quests_npc_scenario.go)
+data/QuestDialog.shn             # 25222 filas | 7B var   (2/2 cols: ID, Dialog -> QuestCatalog.Dialogs)
+data/QuestScript.shn             # 106 filas   | 5B var   (2/2 cols: ID, Script -> QuestCatalog.Scripts)
+data/QuestSpecies.shn            # 2878 filas  | 169B     (6/6 cols posicionales: ID, MobGroupName[1..5] -> QuestCatalog.SpeciesMobs/MobToSpecies en OnQuestMobKilled)
+data/Client/ScriptMsg.shn        # 325 filas   | 560B     (9 cols | Referencia cliente cScriptMsg Fiesta.bin.c:7577; SM_Inx alineado en bridgeScriptMsg 0x2079 y SendScenarioScriptMessage 0x6C15)
