@@ -880,7 +880,13 @@ func (h *Handler) handleQuestScriptCmdAck(client *network.Client, pkt *protocol.
 	result, _ := pkt.Reader.ReadUint32()
 
 	if result == 0 {
+		player.ActiveQSC = nil
 		h.sendQuestErr(player, 0x0C0C) // Zone.exe Recv_NC_QUEST_SCRIPT_CMD_ACK (3084)
+		return
+	}
+	// Si hay una sesión QSC paso-a-paso activa para esta quest, avanzar máquina de estados (QuestNext @ 0x005BDEF0)
+	if player.ActiveQSC != nil && player.ActiveQSC.QuestID == questID {
+		h.AdvanceQuestQSC(player, result)
 		return
 	}
 	active := h.getActiveDoingQuest(player.Char.ID, questID)

@@ -236,6 +236,9 @@ func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
 
 // tick1s ejecuta la regeneración natural y en tienda (Tent) de HP y SP, DoTs y ticks de estados.
 func (gl *MapGameLoop) tick1s() {
+	if gl.zMap != nil && gl.zMap.handler != nil {
+		gl.zMap.handler.CheckDailyQuestReset(time.Now())
+	}
 	gl.zMap.mu.RLock()
 	players := make([]*ZonePlayer, 0, len(gl.zMap.players))
 	for _, p := range gl.zMap.players {

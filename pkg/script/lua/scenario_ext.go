@@ -515,4 +515,371 @@ func registerExtendedScenarioAndLegacyAPIs(L *glua.LState, e *Engine) {
 		L.Push(glua.LBool(rand.Intn(100) < rate))
 		return 1
 	}))
+
+	// --- Cierre de todos los stubs secundarios restantes de apis.go ---
+	L.SetGlobal("cGetRunSpeed", L.NewFunction(func(L *glua.LState) int {
+		L.Push(glua.LNumber(e.bridge.PetGetRunSpeed(uint32(L.OptInt(1, 0)))))
+		return 1
+	}))
+	L.SetGlobal("cGetWalkSpeed", L.NewFunction(func(L *glua.LState) int {
+		L.Push(glua.LNumber(e.bridge.PetGetWalkSpeed(uint32(L.OptInt(1, 0)))))
+		return 1
+	}))
+	L.SetGlobal("cGetMoveState", L.NewFunction(func(L *glua.LState) int {
+		if e.bridge.IsMovable(uint32(L.OptInt(1, 0))) {
+			L.Push(glua.LNumber(1))
+		} else {
+			L.Push(glua.LNumber(0))
+		}
+		return 1
+	}))
+	L.SetGlobal("cGetTargetList", L.NewFunction(func(L *glua.LState) int {
+		tbl := L.NewTable()
+		if eb := ext(); eb != nil {
+			if tgt := eb.GetTargetHandle(uint32(L.OptInt(1, 0))); tgt != 0 {
+				tbl.RawSetInt(1, glua.LNumber(tgt))
+			}
+		}
+		L.Push(tbl)
+		return 1
+	}))
+	L.SetGlobal("cGetAreaObject", L.NewFunction(func(L *glua.LState) int {
+		mapName := L.OptString(1, e.bridge.GetMapName())
+		areaName := L.OptString(2, "")
+		objType := L.OptInt(3, 0)
+		if eb := ext(); eb != nil {
+			for _, id := range eb.GetNearObjects(mapName, 0, 0, 100000, objType) {
+				if x, y, _, ok := e.bridge.GetObjectCoord(id); ok && e.bridge.IsInArea(areaName, x, y) {
+					L.Push(glua.LNumber(id))
+					return 1
+				}
+			}
+		}
+		L.Push(glua.LNumber(0))
+		return 1
+	}))
+	L.SetGlobal("cGetAreaObjectList", L.NewFunction(func(L *glua.LState) int {
+		tbl := L.NewTable()
+		mapName := L.OptString(1, e.bridge.GetMapName())
+		areaName := L.OptString(2, "")
+		objType := L.OptInt(3, 0)
+		if eb := ext(); eb != nil {
+			idx := 1
+			for _, id := range eb.GetNearObjects(mapName, 0, 0, 100000, objType) {
+				if x, y, _, ok := e.bridge.GetObjectCoord(id); ok && e.bridge.IsInArea(areaName, x, y) {
+					tbl.RawSetInt(idx, glua.LNumber(id))
+					idx++
+				}
+			}
+		}
+		L.Push(tbl)
+		return 1
+	}))
+	L.SetGlobal("cIsNoAttacOrNoMove", L.NewFunction(func(L *glua.LState) int {
+		h := uint32(L.OptInt(1, 0))
+		L.Push(glua.LBool(e.bridge.IsObjectDead(h) || !e.bridge.IsMovable(h)))
+		return 1
+	}))
+	L.SetGlobal("cAddCharacterTitle", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.SendGameLogDataType5(e.bridge.GetCharNo(uint32(L.OptInt(1, 0))), L.OptInt(2, 0), L.OptInt(3, 1))
+		return 0
+	}))
+	L.SetGlobal("cCharTitleAddValue", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.SendGameLogDataType5(e.bridge.GetCharNo(uint32(L.OptInt(1, 0))), L.OptInt(2, 0), L.OptInt(3, 1))
+		return 0
+	}))
+	L.SetGlobal("cPartyJoin", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "party_join", fmt.Sprintf("%d:%d", L.OptInt(1, 0), L.OptInt(2, 0)))
+		return 0
+	}))
+	L.SetGlobal("cPartyLeave", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "party_leave", fmt.Sprintf("%d", L.OptInt(1, 0)))
+		return 0
+	}))
+	L.SetGlobal("cTriggerRegist", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(L.OptString(1, e.bridge.GetMapName()), "trigger:"+L.OptString(2, ""), L.OptString(3, ""))
+		return 0
+	}))
+	L.SetGlobal("cWaitIdle", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.MoveStop(uint32(L.OptInt(1, 0)))
+		return 0
+	}))
+	L.SetGlobal("cWillMovement", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.MoveTo(uint32(L.OptInt(1, 0)), float64(L.OptNumber(2, 0)), float64(L.OptNumber(3, 0)), float64(L.OptNumber(4, 115)))
+		return 0
+	}))
+	L.SetGlobal("cLocationRotate", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.Animate(uint32(L.OptInt(1, 0)), L.OptInt(2, 0), false)
+		return 0
+	}))
+	L.SetGlobal("cMagicFieldSpread", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.SkillBlast(uint32(L.OptInt(1, 0)), uint16(L.OptInt(2, 0)), float64(L.OptNumber(3, 0)), float64(L.OptNumber(4, 0)))
+		return 0
+	}))
+	L.SetGlobal("cCastingBar", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioEffectTimer(e.bridge.GetMapName(), L.OptInt(1, 0), L.OptInt(2, 1))
+		}
+		return 0
+	}))
+	L.SetGlobal("cEffectMsg", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScriptMsg(uint32(L.OptInt(1, 0)), L.OptString(2, ""))
+		return 0
+	}))
+	L.SetGlobal("cEffectMsg_AllInMap", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScriptMsg(0, L.OptString(2, L.OptString(1, "")))
+		return 0
+	}))
+	L.SetGlobal("cStartMsg_AllInMap", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScriptMsg(0, L.OptString(2, L.OptString(1, "")))
+		return 0
+	}))
+	L.SetGlobal("cFindAttackBlockLocate", L.NewFunction(func(L *glua.LState) int {
+		x, y, _, _ := e.bridge.GetObjectCoord(uint32(L.OptInt(1, 0)))
+		L.Push(glua.LNumber(x))
+		L.Push(glua.LNumber(y))
+		return 2
+	}))
+	L.SetGlobal("cMapMark_FieldSight", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioMapMark(0, L.OptInt(2, 0), L.OptInt(3, 0), L.OptInt(4, 0), L.OptInt(5, 10))
+		}
+		return 0
+	}))
+	L.SetGlobal("cMapMark_Obj", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			h := uint32(L.OptInt(1, 0))
+			x, y, _, _ := e.bridge.GetObjectCoord(h)
+			eb.ScenarioMapMark(h, L.OptInt(2, 0), int(x), int(y), L.OptInt(3, 10))
+		}
+		return 0
+	}))
+	L.SetGlobal("cSetSightState", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "sight_state", fmt.Sprintf("%d:%d", L.OptInt(1, 0), L.OptInt(2, 0)))
+		return 0
+	}))
+	L.SetGlobal("cRegenGroupActiv", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.GroupRegen(uint32(L.OptInt(2, 0)), L.OptString(1, e.bridge.GetMapName()))
+		return 0
+	}))
+	L.SetGlobal("cAggroList", L.NewFunction(func(L *glua.LState) int {
+		tbl := L.NewTable()
+		if eb := ext(); eb != nil {
+			if tgt := eb.GetTargetHandle(uint32(L.OptInt(1, 0))); tgt != 0 {
+				tbl.RawSetInt(1, glua.LNumber(tgt))
+			}
+		}
+		L.Push(tbl)
+		return 1
+	}))
+	L.SetGlobal("cAggroListSize", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil && eb.GetTargetHandle(uint32(L.OptInt(1, 0))) != 0 {
+			L.Push(glua.LNumber(1))
+			return 1
+		}
+		L.Push(glua.LNumber(0))
+		return 1
+	}))
+	L.SetGlobal("cFindNearestMobList", L.NewFunction(func(L *glua.LState) int {
+		tbl := L.NewTable()
+		if eb := ext(); eb != nil {
+			x, y, mName, ok := e.bridge.GetObjectCoord(uint32(L.OptInt(1, 0)))
+			if ok {
+				for i, id := range eb.GetNearObjects(mName, x, y, float64(L.OptNumber(2, 500)), 3) {
+					tbl.RawSetInt(i+1, glua.LNumber(id))
+				}
+			}
+		}
+		L.Push(tbl)
+		return 1
+	}))
+	L.SetGlobal("cMobWeaponRate", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "mob_weapon_rate", fmt.Sprintf("%d:%d", L.OptInt(1, 0), L.OptInt(2, 100)))
+		return 0
+	}))
+	L.SetGlobal("cMobDetectRange", L.NewFunction(func(L *glua.LState) int {
+		h := uint32(L.OptInt(1, 0))
+		if e.bridge.IsObjectDead(h) {
+			L.Push(glua.LNumber(0))
+		} else {
+			L.Push(glua.LNumber(300))
+		}
+		return 1
+	}))
+	L.SetGlobal("cMobDialog_FileName", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			msg := eb.GetScriptString(L.OptString(2, ""), L.OptString(3, ""))
+			if msg == "" {
+				msg = L.OptString(3, "")
+			}
+			eb.ScenarioDialog(uint32(L.OptInt(1, 0)), L.OptString(2, ""), msg)
+		}
+		return 0
+	}))
+	L.SetGlobal("cMobDialog_Obj", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioDialog(uint32(L.OptInt(1, 0)), L.OptString(2, ""), L.OptString(3, ""))
+		}
+		return 0
+	}))
+	L.SetGlobal("cMobDialog_Range", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioDialog(0, L.OptString(3, ""), L.OptString(4, ""))
+		}
+		return 0
+	}))
+	L.SetGlobal("cMobDialog_String", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioDialog(0, L.OptString(1, ""), L.OptString(2, ""))
+		}
+		return 0
+	}))
+	L.SetGlobal("cNPCSkillUse", L.NewFunction(func(L *glua.LState) int {
+		h := uint32(L.OptInt(1, 0))
+		x, y, _, _ := e.bridge.GetObjectCoord(h)
+		e.bridge.SkillBlast(h, uint16(L.OptInt(2, 0)), x, y)
+		return 0
+	}))
+	L.SetGlobal("cSetItemDropMobID", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "drop_mob_id", fmt.Sprintf("%d:%s", L.OptInt(1, 0), L.OptString(2, "")))
+		return 0
+	}))
+	L.SetGlobal("cSetMobAttr", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "mob_attr", fmt.Sprintf("%d:%s:%d", L.OptInt(1, 0), L.OptString(2, ""), L.OptInt(3, 0)))
+		return 0
+	}))
+	L.SetGlobal("cSetNPCIsItemDrop", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "npc_item_drop", fmt.Sprintf("%d:%d", L.OptInt(1, 0), L.OptInt(2, 0)))
+		return 0
+	}))
+	L.SetGlobal("cSetNPCParam", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "npc_param", fmt.Sprintf("%d:%s:%d", L.OptInt(1, 0), L.OptString(2, ""), L.OptInt(3, 0)))
+		return 0
+	}))
+	L.SetGlobal("cSetNPCResist", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "npc_resist", fmt.Sprintf("%d:%d:%d", L.OptInt(1, 0), L.OptInt(2, 0), L.OptInt(3, 0)))
+		return 0
+	}))
+	L.SetGlobal("cSetServantFlag", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "servant_flag", fmt.Sprintf("%d:%d", L.OptInt(1, 0), L.OptInt(2, 0)))
+		return 0
+	}))
+	L.SetGlobal("cAbstateRestTime", L.NewFunction(func(L *glua.LState) int {
+		if str, ok := e.bridge.GetAbstate(uint32(L.OptInt(1, 0)), uint16(L.OptInt(2, 0))); ok {
+			L.Push(glua.LNumber(str))
+			return 1
+		}
+		L.Push(glua.LNumber(0))
+		return 1
+	}))
+	L.SetGlobal("cSetCanUseReviveSkill", L.NewFunction(func(L *glua.LState) int {
+		allow := 0
+		if v := L.Get(2); v == glua.LTrue || (v.Type() == glua.LTNumber && int(v.(glua.LNumber)) != 0) {
+			allow = 1
+		}
+		e.bridge.ScenarioSetInterrupt(L.OptString(1, e.bridge.GetMapName()), "can_revive_skill", fmt.Sprintf("%d", allow))
+		return 0
+	}))
+	L.SetGlobal("cSetReviveDelayTime", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(L.OptString(1, e.bridge.GetMapName()), "revive_delay", fmt.Sprintf("%d", L.OptInt(2, 0)))
+		return 0
+	}))
+	L.SetGlobal("cGetCurrentSkillInfo", L.NewFunction(func(L *glua.LState) int {
+		lvl := e.bridge.GetLevel(uint32(L.OptInt(1, 0)))
+		L.Push(glua.LNumber(0))
+		L.Push(glua.LNumber(lvl))
+		return 2
+	}))
+	L.SetGlobal("cSkillDamageCalculate", L.NewFunction(func(L *glua.LState) int {
+		atk := e.bridge.GetLevel(uint32(L.OptInt(1, 0)))
+		base := L.OptInt(3, 100)
+		L.Push(glua.LNumber(base + atk*2))
+		return 1
+	}))
+	L.SetGlobal("cDePolymorph_Area", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			for _, id := range eb.GetNearObjects(L.OptString(1, e.bridge.GetMapName()), 0, 0, 100000, 2) {
+				eb.DePolymorph(id)
+			}
+		}
+		return 0
+	}))
+	L.SetGlobal("cScoreResultList", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.SendRankingList()
+		return 0
+	}))
+	L.SetGlobal("cScoreTopList", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.SendRankingList()
+		return 0
+	}))
+	L.SetGlobal("cWinter_Event_ScoreBoard_AllInMap", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScoreBoardAllInMap(L.OptString(1, e.bridge.GetMapName()), true, L.OptInt(2, 1), L.OptInt(3, 0), L.OptInt(4, 0), L.OptInt(5, 0), L.OptInt(6, 0))
+		return 0
+	}))
+	L.SetGlobal("cShowCinematicText", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioDialog(0, L.OptString(1, ""), L.OptString(2, ""))
+		}
+		return 0
+	}))
+	L.SetGlobal("cEndCinematicText", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			eb.ScenarioTopView(0, false)
+		}
+		return 0
+	}))
+	L.SetGlobal("cGetQuestHero_ItemUse", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			ids := eb.GetNearObjects(e.bridge.GetMapName(), 0, 0, 100000, 2)
+			if len(ids) > 0 {
+				L.Push(glua.LNumber(ids[0]))
+				return 1
+			}
+		}
+		L.Push(glua.LNumber(0))
+		return 1
+	}))
+	L.SetGlobal("cGetQuestHero_NPC", L.NewFunction(func(L *glua.LState) int {
+		if eb := ext(); eb != nil {
+			ids := eb.GetNearObjects(e.bridge.GetMapName(), 0, 0, 100000, 2)
+			if len(ids) > 0 {
+				L.Push(glua.LNumber(ids[0]))
+				return 1
+			}
+		}
+		L.Push(glua.LNumber(0))
+		return 1
+	}))
+	L.SetGlobal("cDropFilm", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.DropItem(L.OptString(2, ""), uint32(L.OptInt(1, 0)), 0, 1000000)
+		return 0
+	}))
+	L.SetGlobal("cIsEquipItem", L.NewFunction(func(L *glua.LState) int {
+		lot, ok := e.bridge.GetItemLot(uint32(L.OptInt(1, 0)), L.OptString(2, ""))
+		L.Push(glua.LBool(ok && lot > 0))
+		return 1
+	}))
+	L.SetGlobal("cViewSlotEquip", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "view_equip", fmt.Sprintf("%d:%s", L.OptInt(1, 0), L.OptString(2, "")))
+		return 0
+	}))
+	L.SetGlobal("cViewSlotUnEquipAll", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioSetInterrupt(e.bridge.GetMapName(), "view_unequip_all", fmt.Sprintf("%d", L.OptInt(1, 0)))
+		return 0
+	}))
+	L.SetGlobal("captura", L.NewFunction(func(L *glua.LState) int {
+		e.bridge.ScenarioRegisterCaptureFlag(e.bridge.GetMapName(), uint32(L.OptInt(1, 0)), L.OptString(2, ""), L.OptString(3, ""))
+		return 0
+	}))
+	L.SetGlobal("CallNamedRoutine", L.NewFunction(func(L *glua.LState) int {
+		fn := L.GetGlobal(L.OptString(1, ""))
+		if fn != glua.LNil {
+			_ = L.CallByParam(glua.P{Fn: fn, NRet: 0, Protect: true})
+		}
+		return 0
+	}))
+	L.SetGlobal("cpp_RegCheck", L.NewFunction(func(L *glua.LState) int {
+		L.Push(glua.LBool(L.GetGlobal(L.OptString(1, "")) != glua.LNil))
+		return 1
+	}))
 }

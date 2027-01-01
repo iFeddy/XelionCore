@@ -48,6 +48,7 @@ type Handler struct {
 	guildStorageMu     sync.Mutex // serializa retiros concurrentes de GuildStorage / AcademyStorage
 	petResummonMu      sync.Mutex
 	pendingPetResummon map[uint32]*PetLinkResummonState
+	lastQuestResetDay  string
 }
 
 // SetGameLogDispatcher configura el despachador de logs de auditoría para ZoneService.

@@ -1,7 +1,9 @@
 package zone
 
 import (
+	"encoding/binary"
 	"testing"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 	"github.com/iFeddy/XelionCore/pkg/script/lua"
@@ -99,5 +101,68 @@ func TestBlockB_ScenarioPacketsScriptStringsAndLuaAPIs(t *testing.T) {
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_SCENARIO_AREAENTRY_ACK, areaBuf))
 	if got := eng.GetGlobal("enteredArea").String(); got != "BossRoom" {
 		t.Errorf("expected custom AreaEntry callback to capture 'BossRoom', got %q", got)
+	}
+}
+
+func TestBlockC_QSCParserDailyResetAndSecondaryLuaAPIs(t *testing.T) {
+	h, ds, repo, zMap, _ := setupFase14Handler(t)
+	p, conn := newTestClientAndPlayer(t, repo, ds, zMap, h, 9803, "QSCTester", 10, 1000, 1000)
+	p.Char.TCharacter.Class = 1
+
+	// 1. Verificar intérprete QSC paso-a-paso sobre Quest 2 real de QuestData.shn (SAY 207 -> SAY 208 -> SAY 209 -> ACCEPT)
+	q2 := ds.QuestCatalog.GetQuest(2)
+	if q2 == nil || q2.ScriptStart == "" {
+		t.Fatalf("expected Quest 2 with ScriptStart in QuestData.shn")
+	}
+	conn.clear()
+	if !h.StartQuestQSC(p, q2.QuestID, q2.ScriptStart) {
+		t.Fatalf("StartQuestQSC failed for Quest 2")
+	}
+	if pkts := conn.findByOpcode(protocol.PROTO_NC_QUEST_SCRIPT_CMD_REQ); len(pkts) != 1 {
+		t.Fatalf("expected 1st SAY PROTO_NC_QUEST_SCRIPT_CMD_REQ, got %d", len(pkts))
+	}
+	// Enviar ACK del cliente para avanzar SAY 208 y SAY 209
+	ackBuf := make([]byte, 7)
+	binary.LittleEndian.PutUint16(ackBuf[0:2], q2.QuestID)
+	binary.LittleEndian.PutUint32(ackBuf[3:7], 1)
+	conn.clear()
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_QUEST_SCRIPT_CMD_ACK, ackBuf))
+	if pkts := conn.findByOpcode(protocol.PROTO_NC_QUEST_SCRIPT_CMD_REQ); len(pkts) != 1 {
+		t.Fatalf("expected 2nd SAY PROTO_NC_QUEST_SCRIPT_CMD_REQ, got %d", len(pkts))
+	}
+
+	// 2. Verificar CheckDailyQuestReset al cruzar medianoche UTC -> emite PROTO_NC_QUEST_RESET_TIME_CLIENT_CMD (0x441E)
+	conn.clear()
+	day1 := time.Date(2027, 1, 1, 23, 59, 50, 0, time.UTC)
+	day2 := time.Date(2027, 1, 2, 0, 0, 5, 0, time.UTC)
+	h.CheckDailyQuestReset(day1)
+	if n := h.CheckDailyQuestReset(day2); n == 0 {
+		t.Fatalf("expected CheckDailyQuestReset to notify connected players on UTC day rollover")
+	}
+	if len(conn.findByOpcode(protocol.PROTO_NC_QUEST_RESET_TIME_CLIENT_CMD)) == 0 {
+		t.Fatalf("expected PROTO_NC_QUEST_RESET_TIME_CLIENT_CMD (0x441E) emitted on midnight rollover")
+	}
+
+	// 3. Verificar APIs secundarias Lua recién implementadas (CallNamedRoutine, cpp_RegCheck, cMobDialog_FileName, etc.)
+	br := &ZoneWorldBridge{zMap: zMap}
+	eng, err := lua.NewEngine(lua.Config{Bridge: br})
+	if err != nil {
+		t.Fatalf("lua.NewEngine failed: %v", err)
+	}
+	defer eng.Close()
+	if err := eng.DoString(`
+		ran = false
+		function MySubRoutine() ran = true end
+		CallNamedRoutine("MySubRoutine")
+		hasFn = cpp_RegCheck("MySubRoutine")
+		cMobDialog_FileName(0, "MenuString", "LinkTitle")
+		cEffectMsg_AllInMap("Rou", "SM_Test")
+		cScoreResultList()
+		dmg = cSkillDamageCalculate(0, 1, 100)
+	`); err != nil {
+		t.Fatalf("Block C Lua execution failed: %v", err)
+	}
+	if !glua.LVAsBool(eng.GetGlobal("ran")) || !glua.LVAsBool(eng.GetGlobal("hasFn")) {
+		t.Fatalf("expected CallNamedRoutine and cpp_RegCheck to succeed")
 	}
 }
