@@ -53,11 +53,15 @@ type QuestItemReq struct {
 	Count   uint16
 }
 
-// QuestDropDef define un drop especial de misión cuando un mob muere.
+// QuestDropDef define un drop especial de misión cuando un mob muere (stride 0x20 en QuestData.shn).
 type QuestDropDef struct {
-	MobID    uint16
-	ItemID   uint16
-	DropRate uint16
+	Enabled   bool
+	IsSpecies bool
+	MobID     uint16
+	ItemID    uint16
+	DropRate  uint32 // sobre 1,000,000 (1000000 = 100%)
+	MinCount  uint16
+	MaxCount  uint16
 }
 
 // QuestRewardDef define un ítem de recompensa fijo (Mode=1) o seleccionable (Mode=2).
@@ -75,13 +79,19 @@ type QuestDef struct {
 	DescDialogID   uint32
 	Title          string
 	Desc           string
+	QuestType      uint8 // hdr[0x11]
+	IsRepeatable   bool  // hdr[0x12] != 0 || hdr[0x18] != 0 || hdr[0x58] != 0
+	IsDaily        bool  // hdr[0x19] != 0
 	CheckLevel     bool
 	MinLevel       uint8
 	MaxLevel       uint8
-	Enabled        bool
+	Enabled        bool // hdr[0x1D] != 0 (StartNPC habilitado / misión activa)
 	StartNPCID     uint16
 	CheckPrevQuest bool
 	PrevQuestID    uint16
+	CheckClass     bool  // hdr[0x3E] != 0
+	RequiredClass  uint8 // hdr[0x3F]
+	HasEndNPC      bool  // hdr[0x5C] != 0
 	EndNPCID       uint16
 	MobKills       []QuestMobReq
 	ItemCollects   []QuestItemReq
@@ -92,6 +102,9 @@ type QuestDef struct {
 	RewardMoney    uint32
 	Rewards        []QuestRewardDef
 	ScriptID       uint16
+	ScriptStart    string // columna ScriptStart de QuestData.shn
+	ScriptDoing    string // columna ScriptDoing de QuestData.shn
+	ScriptEnd      string // columna ScriptEnd de QuestData.shn
 }
 
 // QuestCatalog almacena las misiones, diálogos, scripts QSC y especies de QuestSpecies.shn.
@@ -206,24 +219,33 @@ func BuildQuestCatalog(ds *DataStore, dataDir string) *QuestCatalog {
 				DescDialogID:   descID,
 				Title:          cat.Dialogs[titleID],
 				Desc:           cat.Dialogs[descID],
+				QuestType:      hdr[0x11],
+				IsRepeatable:   hdr[0x12] != 0 || hdr[0x18] != 0 || hdr[0x58] != 0,
+				IsDaily:        hdr[0x19] != 0,
 				CheckLevel:     hdr[0x1A] != 0,
 				MinLevel:       hdr[0x1B],
 				MaxLevel:       hdr[0x1C],
-				Enabled:        hdr[0x1D] != 0,
+				Enabled:        hdr[0x1D] != 0 || binary.LittleEndian.Uint16(hdr[0x1E:0x20]) != 0 || binary.LittleEndian.Uint16(hdr[0x5E:0x60]) != 0,
 				StartNPCID:     binary.LittleEndian.Uint16(hdr[0x1E:0x20]),
 				CheckPrevQuest: binary.LittleEndian.Uint16(hdr[0x38:0x3A]) != 0,
 				PrevQuestID:    binary.LittleEndian.Uint16(hdr[0x3A:0x3C]),
+				CheckClass:     hdr[0x3E] != 0,
+				RequiredClass:  hdr[0x3F],
+				HasEndNPC:      binary.LittleEndian.Uint16(hdr[0x5C:0x5E]) != 0,
 				EndNPCID:       binary.LittleEndian.Uint16(hdr[0x5E:0x60]),
 				ExpEnabled:     binary.LittleEndian.Uint16(hdr[0x204:0x206]) != 0,
 				RewardExp:      binary.LittleEndian.Uint32(hdr[0x208:0x20C]),
 				MoneyEnabled:   hdr[0x210] != 0,
 				RewardMoney:    binary.LittleEndian.Uint32(hdr[0x214:0x218]),
 				ScriptID:       qid,
+				ScriptStart:    strings.TrimRight(r.GetString("ScriptStart"), "\x00"),
+				ScriptDoing:    strings.TrimRight(r.GetString("ScriptDoing"), "\x00"),
+				ScriptEnd:      strings.TrimRight(r.GetString("ScriptEnd"), "\x00"),
 			}
-			// MobKill slots (5 slots a 6 bytes desde 0x64)
-			for i := 0; i < 5; i++ {
-				off := 0x64 + i*6
-				if off+6 <= len(hdr) {
+			// MobKill slots: 4 slots de 8 bytes desde 0x64 (0x64, 0x6C, 0x74, 0x7C)
+			for i := 0; i < 4; i++ {
+				off := 0x64 + i*8
+				if off+8 <= len(hdr) {
 					en := binary.LittleEndian.Uint16(hdr[off:off+2]) != 0
 					mobOrSp := binary.LittleEndian.Uint16(hdr[off+2 : off+4])
 					isSp := hdr[off+4] != 0
@@ -238,7 +260,7 @@ func BuildQuestCatalog(ds *DataStore, dataDir string) *QuestCatalog {
 					}
 				}
 			}
-			// ItemCollect slots (5 slots a 6 bytes desde 0x84)
+			// ItemCollect slots: 5 slots de 6 bytes desde 0x84 (0x84..0xA1)
 			for i := 0; i < 5; i++ {
 				off := 0x84 + i*6
 				if off+6 <= len(hdr) {
@@ -254,15 +276,35 @@ func BuildQuestCatalog(ds *DataStore, dataDir string) *QuestCatalog {
 					}
 				}
 			}
-			// QuestDrop slots (hasta 10 slots de 8 bytes desde 0xC0)
+			// QuestDrop slots: 10 slots de 32 bytes (0x20) desde 0xC0..0x1FF
+			// Layout: +0x00 Enabled(u32), +0x04 IsSpecies(u32), +0x08 MobID(u32), +0x0C ActionType(u32),
+			//         +0x10 ItemID(u32), +0x14 DropRate(u32 sobre 1,000,000), +0x18 MinCount(u32), +0x1C MaxCount(u32)
 			for i := 0; i < 10; i++ {
-				off := 0xC0 + i*8
-				if off+6 <= 0x1E0 {
-					mobID := binary.LittleEndian.Uint16(hdr[off : off+2])
-					itemID := binary.LittleEndian.Uint16(hdr[off+2 : off+4])
-					rate := binary.LittleEndian.Uint16(hdr[off+4 : off+6])
-					if mobID > 0 && itemID > 0 {
-						q.Drops = append(q.Drops, QuestDropDef{MobID: mobID, ItemID: itemID, DropRate: rate})
+				off := 0xC0 + i*0x20
+				if off+0x20 <= 0x200 && off+0x20 <= len(hdr) {
+					en := binary.LittleEndian.Uint32(hdr[off:off+4]) != 0
+					isSp := binary.LittleEndian.Uint32(hdr[off+4:off+8]) != 0 && binary.LittleEndian.Uint32(hdr[off+4:off+8]) == 2
+					mobID := uint16(binary.LittleEndian.Uint32(hdr[off+8 : off+12]))
+					itemID := uint16(binary.LittleEndian.Uint32(hdr[off+16 : off+20]))
+					rate := binary.LittleEndian.Uint32(hdr[off+20 : off+24])
+					minCnt := uint16(binary.LittleEndian.Uint32(hdr[off+24 : off+28]))
+					maxCnt := uint16(binary.LittleEndian.Uint32(hdr[off+28 : off+32]))
+					if en && mobID > 0 && itemID > 0 {
+						if minCnt == 0 {
+							minCnt = 1
+						}
+						if maxCnt < minCnt {
+							maxCnt = minCnt
+						}
+						q.Drops = append(q.Drops, QuestDropDef{
+							Enabled:   en,
+							IsSpecies: isSp,
+							MobID:     mobID,
+							ItemID:    itemID,
+							DropRate:  rate,
+							MinCount:  minCnt,
+							MaxCount:  maxCnt,
+						})
 					}
 				}
 			}

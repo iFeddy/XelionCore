@@ -129,6 +129,7 @@ func TestFase15_QuestsNPCMenusScenariosAndTutorial(t *testing.T) {
 	}
 
 	// 3. OnQuestMobKilled (con Status=1 Doing) -> actualiza contador de caza y emite NOTIFY_MOB_KILL_CMD
+	notifiedKill := false
 	for _, mr := range chosenQuest.MobKills {
 		if mr.Enabled && mr.MobOrSpeciesID > 0 {
 			mobID := mr.MobOrSpeciesID
@@ -138,12 +139,21 @@ func TestFase15_QuestsNPCMenusScenariosAndTutorial(t *testing.T) {
 				}
 				mobID = ds.QuestCatalog.SpeciesMobs[mr.MobOrSpeciesID][0]
 			}
-			conn.clear()
-			h.OnQuestMobKilled(p, mobID)
-			if len(conn.findByOpcode(protocol.PROTO_NC_QUEST_NOTIFY_MOB_KILL_CMD)) == 0 {
-				t.Fatalf("expected PROTO_NC_QUEST_NOTIFY_MOB_KILL_CMD when killing target mob %d", mobID)
+			for k := uint8(0); k < mr.Count; k++ {
+				conn.clear()
+				h.OnQuestMobKilled(p, mobID)
+				if !notifiedKill {
+					if len(conn.findByOpcode(protocol.PROTO_NC_QUEST_NOTIFY_MOB_KILL_CMD)) == 0 {
+						t.Fatalf("expected PROTO_NC_QUEST_NOTIFY_MOB_KILL_CMD when killing target mob %d", mobID)
+					}
+					notifiedKill = true
+				}
 			}
-			break
+		}
+	}
+	for _, ic := range chosenQuest.ItemCollects {
+		if ic.Enabled && ic.ItemID > 0 && ic.Count > 0 {
+			h.addItemToInventory(p, ic.ItemID, uint32(ic.Count), nil)
 		}
 	}
 

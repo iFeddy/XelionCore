@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"log"
+	"math/rand"
 	"strings"
 	"time"
 
@@ -12,6 +13,12 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 	"github.com/iFeddy/XelionCore/pkg/script/lua"
 	glua "github.com/yuin/gopher-lua"
+)
+
+const (
+	maxSimultaneousDoingQuests = 20 // Límite oficial de misiones activas simultáneas
+	maxNormalInventorySlots    = 96 // 4 páginas x 24 slots (StorageType=9)
+	questDropRateScale         = 1000000
 )
 
 // Offsets oficiales dentro del blob de 30B (Status u8 + PLAYER_QUEST_DATA 29B) de PLAYER_QUEST_INFO (sizeof=32B en Zone.pdb).
@@ -442,13 +449,21 @@ func (h *Handler) sendQuestErr(player *ZonePlayer, errCode uint16) {
 	_ = player.Client.SendPacket(pw)
 }
 
-// handleQuestReadReq maneja PROTO_NC_QUEST_READ_REQ (0x4416).
+// handleQuestReadReq maneja PROTO_NC_QUEST_READ_REQ (0x4416 -> sp_NC_QUEST_READ_REQ @ 0x00578F90).
 func (h *Handler) handleQuestReadReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
 	questID, _ := pkt.Reader.ReadUint16()
+	if player.State == 3 {
+		// sp_NC_QUEST_READ_REQ @ 0x00578FFC: !smo_IsActiveMode -> 0x0B5A
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_READ_ACK)
+		ack.WriteUint16(0x0B5A)
+		ack.WriteUint16(questID)
+		_ = client.SendPacket(ack)
+		return
+	}
 	var errCode uint16
 	if qCat := h.getQuestCatalog(); qCat != nil && qCat.GetQuest(questID) == nil {
 		errCode = 0x0B59 // Zone.exe sp_NC_QUEST_READ_REQ: quest not found / DB read fail
@@ -476,20 +491,25 @@ func (h *Handler) handleQuestReadReq(client *network.Client, pkt *protocol.Packe
 	_ = client.SendPacket(ack)
 }
 
-// handleQuestStartReq maneja PROTO_NC_QUEST_START_REQ (0x4414).
+// handleQuestStartReq maneja PROTO_NC_QUEST_START_REQ (0x4414 -> sp_NC_QUEST_START_REQ @ 0x00578E90).
 func (h *Handler) handleQuestStartReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
 	questID, _ := pkt.Reader.ReadUint16()
-	errCode := h.startQuestForPlayer(player, questID, 0)
+	var errCode uint16
+	if player.State == 3 {
+		errCode = 0x0B53 // sp_NC_QUEST_START_REQ @ 0x00578F0A: !smo_IsActiveMode
+	} else {
+		errCode = h.startQuestForPlayer(player, questID, 0)
+	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_START_ACK)
 	ack.WriteUint16(errCode)
 	_ = client.SendPacket(ack)
 }
 
-// handleQuestSelectStartReq maneja PROTO_NC_QUEST_SELECT_START_REQ (0x440F).
+// handleQuestSelectStartReq maneja PROTO_NC_QUEST_SELECT_START_REQ (0x440F -> Recv_NC_QUEST_SELECT_START_REQ @ 0x005C0550).
 func (h *Handler) handleQuestSelectStartReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 4 {
@@ -505,18 +525,47 @@ func (h *Handler) handleQuestSelectStartReq(client *network.Client, pkt *protoco
 	_ = client.SendPacket(ack)
 }
 
+// questClassMatches valida si la clase del personaje satisface RequiredClass usando QuestParser.json.
+func (h *Handler) questClassMatches(playerClass, reqClass uint8) bool {
+	if reqClass == 0 || playerClass == reqClass {
+		return true
+	}
+	// Si QuestParser está cargado, verificar que la clase requerida sea válida y admitir progresión de rama
+	// (Fighter: 1..5, Cleric: 6..10, Archer: 11..15, Mage: 16..20, Trickster: 21..25)
+	if h.dataStore != nil && h.dataStore.QuestParser != nil {
+		if _, ok := h.dataStore.QuestParser.GetName(int(reqClass)); !ok {
+			return true
+		}
+	}
+	if reqClass >= 1 && reqClass <= 25 && playerClass >= 1 && playerClass <= 25 {
+		reqBase := (reqClass - 1) / 5
+		plyBase := (playerClass - 1) / 5
+		if reqBase == plyBase && playerClass >= reqClass {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *Handler) startQuestForPlayer(player *ZonePlayer, questID, npcID uint16) uint16 {
 	qCat := h.getQuestCatalog()
+	var qDef *QuestDef
 	if qCat != nil {
-		qDef := qCat.GetQuest(questID)
+		qDef = qCat.GetQuest(questID)
 		if qDef == nil {
 			if npcID != 0 {
 				return 0x0B47 // Recv_NC_QUEST_SELECT_START_REQ: QuestData nil
 			}
 			return 0x0B51 // sp_NC_QUEST_START_REQ: invalid quest/NPC
 		}
+		if !qDef.Enabled {
+			return 0x0B51
+		}
 		if qDef.CheckLevel && (player.Char.Level < qDef.MinLevel || (qDef.MaxLevel > 0 && player.Char.Level > qDef.MaxLevel)) {
 			return 0x0B50 // QuestPlayer_NotCheckNPC / requisitos incumplidos
+		}
+		if qDef.CheckClass && qDef.RequiredClass > 0 && !h.questClassMatches(player.Char.TCharacter.Class, qDef.RequiredClass) {
+			return 0x0B50
 		}
 		if npcID != 0 && qDef.StartNPCID != 0 && qDef.StartNPCID != npcID {
 			return 0x0B47 // Recv_NC_QUEST_SELECT_START_REQ: GetQuestStatusWithNPC == 0
@@ -537,16 +586,43 @@ func (h *Handler) startQuestForPlayer(player *ZonePlayer, questID, npcID uint16)
 	}
 	if h.charRepo != nil {
 		existing, _ := h.charRepo.GetCharacterQuests(player.Char.ID)
+		doingCount := 0
+		var prevRepeat uint32
+		now := time.Now().UTC()
 		for _, q := range existing {
-			if uint16(q.QuestNo) == questID && q.Status == 1 {
-				return 0x0B41 // ya activa
+			if q.Status == 1 {
+				doingCount++
+				if uint16(q.QuestNo) == questID {
+					return 0x0B41 // ya activa
+				}
+			} else if uint16(q.QuestNo) == questID && q.Status == 2 {
+				if qDef != nil && !qDef.IsRepeatable && !qDef.IsDaily {
+					return 0x0B42 // ya completada y no repetible
+				}
+				if len(q.Data) >= qdataRepeatCount+4 {
+					prevRepeat = binary.LittleEndian.Uint32(q.Data[qdataRepeatCount : qdataRepeatCount+4])
+				}
+				if qDef != nil && qDef.IsDaily && len(q.Data) >= qdataEndTime+8 {
+					endUnix := int64(binary.LittleEndian.Uint64(q.Data[qdataEndTime : qdataEndTime+8]))
+					if endUnix > 0 {
+						endDay := time.Unix(endUnix, 0).UTC().Format("2006-01-02")
+						if endDay == now.Format("2006-01-02") {
+							return 0x0B42 // diaria ya completada hoy
+						}
+					}
+				}
 			}
+		}
+		if doingCount >= maxSimultaneousDoingQuests {
+			return 0x0B46 // límite de misiones simultáneas alcanzado
 		}
 		data := make([]byte, 30)
 		data[qdataStatus] = 1
-		binary.LittleEndian.PutUint64(data[qdataStartTime:qdataStartTime+8], uint64(time.Now().Unix()))
+		binary.LittleEndian.PutUint64(data[qdataStartTime:qdataStartTime+8], uint64(now.Unix()))
+		binary.LittleEndian.PutUint32(data[qdataRepeatCount:qdataRepeatCount+4], prevRepeat)
 		data[qdataProgress] = 1
-		if err := h.charRepo.AddCharacterQuest(player.Char.ID, int(questID), 1, data); err != nil {
+		// Usar SetCharacterQuest (p_Quest_Set upsert) para soportar misiones repetibles sin colisión PK en tQuest
+		if err := h.charRepo.SetCharacterQuest(player.Char.ID, int(questID), 1, data); err != nil {
 			return 6
 		}
 		h.syncQuestDoingPacket(player)
@@ -584,7 +660,7 @@ func (h *Handler) syncQuestDoingPacket(player *ZonePlayer) {
 	_ = player.Client.SendPacket(pw)
 }
 
-// handleQuestGiveUpReq maneja PROTO_NC_QUEST_GIVE_UP_REQ (0x4407).
+// handleQuestGiveUpReq maneja PROTO_NC_QUEST_GIVE_UP_REQ (0x4407 -> Recv_NC_QUEST_GIVE_UP_REQ @ 0x005BD960).
 func (h *Handler) handleQuestGiveUpReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 2 {
@@ -596,24 +672,70 @@ func (h *Handler) handleQuestGiveUpReq(client *network.Client, pkt *protocol.Pac
 	if !player.LastQuestGiveUpAt.IsZero() && now.Sub(player.LastQuestGiveUpAt) < 100*time.Millisecond {
 		errCode = 0x0B49 // Zone.exe sp_NC_QUEST_GIVE_UP_REQ 100ms cooldown
 	} else {
-		if qCat := h.getQuestCatalog(); qCat != nil && qCat.GetQuest(questID) == nil {
-			errCode = 0x0B45
+		var qDef *QuestDef
+		if qCat := h.getQuestCatalog(); qCat != nil {
+			qDef = qCat.GetQuest(questID)
+			if qDef == nil {
+				errCode = 0x0B45
+			}
 		}
 		if errCode == 0 && h.charRepo != nil {
 			quests, _ := h.charRepo.GetCharacterQuests(player.Char.ID)
-			doing := false
+			var activeQuest *database.QuestData
 			for _, q := range quests {
 				if uint16(q.QuestNo) == questID && q.Status == 1 {
-					doing = true
+					activeQuest = q
 					break
 				}
 			}
-			if !doing {
+			if activeQuest == nil {
 				errCode = 0x0B45 // !IsDoingQuest
-			} else if err := h.charRepo.DeleteCharacterQuest(player.Char.ID, int(questID)); err != nil {
-				errCode = 0x0B45
 			} else {
-				player.LastQuestGiveUpAt = now
+				// Limpiar ítems exclusivos de drop de la misión al abandonar
+				if qDef != nil && len(qDef.Drops) > 0 {
+					inv, _ := h.charRepo.GetCharacterItems(player.Char.ID)
+					dropItemIDs := make(map[uint16]bool, len(qDef.Drops))
+					for _, d := range qDef.Drops {
+						if d.ItemID > 0 {
+							dropItemIDs[d.ItemID] = true
+						}
+					}
+					for _, it := range inv {
+						if it.StorageType == 9 && dropItemIDs[it.ItemID] {
+							qty := uint32(it.Flags)
+							if qty == 0 {
+								qty = 1
+							}
+							h.consumeItemUnits(player, it, qty)
+						}
+					}
+				}
+				// Replicar SetQuestInfoClearRepeat @ 0x005BDA57: conservar RepeatCount si ya tuvo repeticiones previas
+				var repeatCount uint32
+				if len(activeQuest.Data) >= qdataRepeatCount+4 {
+					repeatCount = binary.LittleEndian.Uint32(activeQuest.Data[qdataRepeatCount : qdataRepeatCount+4])
+				}
+				var persistErr error
+				if qDef != nil && (qDef.IsRepeatable || qDef.IsDaily) && repeatCount > 0 {
+					cleared := make([]byte, 30)
+					cleared[qdataStatus] = 2
+					if len(activeQuest.Data) >= qdataEndTime+8 {
+						copy(cleared[qdataEndTime:qdataEndTime+8], activeQuest.Data[qdataEndTime:qdataEndTime+8])
+					}
+					binary.LittleEndian.PutUint32(cleared[qdataRepeatCount:qdataRepeatCount+4], repeatCount)
+					persistErr = h.charRepo.SetCharacterQuest(player.Char.ID, int(questID), 2, cleared)
+				} else {
+					persistErr = h.charRepo.DeleteCharacterQuest(player.Char.ID, int(questID))
+				}
+				if persistErr != nil {
+					errCode = 0x0B45
+				} else {
+					player.LastQuestGiveUpAt = now
+					if player.PendingQuestRewardSelect == questID {
+						player.PendingQuestRewardSelect = 0
+					}
+					h.syncQuestDoingPacket(player)
+				}
 			}
 		}
 	}
@@ -626,19 +748,133 @@ func (h *Handler) handleQuestGiveUpReq(client *network.Client, pkt *protocol.Pac
 	}
 }
 
-// handleQuestClientScenarioDoneReq maneja PROTO_NC_QUEST_CLIENT_SCENARIO_DONE_REQ (0x440B).
+// handleQuestClientScenarioDoneReq maneja PROTO_NC_QUEST_CLIENT_SCENARIO_DONE_REQ (0x440B -> QuestPlayer_ScenarioDone_Server @ 0x005BD750).
 func (h *Handler) handleQuestClientScenarioDoneReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
 	scenarioID, _ := pkt.Reader.ReadUint16()
+	if player.Char != nil && h.charRepo != nil {
+		quests, _ := h.charRepo.GetCharacterQuests(player.Char.ID)
+		for _, q := range quests {
+			if q.Status == 1 && (uint16(q.QuestNo) == scenarioID || scenarioID == 0) {
+				buf := make([]byte, 30)
+				copy(buf, q.Data)
+				buf[qdataEndLocScen] |= 0x02 // bit End_Scenario en PLAYER_QUEST_DATA
+				_ = h.charRepo.SetCharacterQuest(player.Char.ID, q.QuestNo, q.Status, buf)
+			}
+		}
+	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_CLIENT_SCENARIO_DONE_ACK)
 	ack.WriteUint16(scenarioID)
 	_ = client.SendPacket(ack)
 }
 
-// handleQuestScriptCmdAck maneja PROTO_NC_QUEST_SCRIPT_CMD_ACK (0x4402).
+// SendQuestScenarioRun emite PROTO_NC_QUEST_SCENARIO_RUN_CMD (0x440E, sizeof=2) al cliente.
+func (h *Handler) SendQuestScenarioRun(player *ZonePlayer, scenarioID uint16) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_SCENARIO_RUN_CMD)
+	pw.WriteUint16(scenarioID)
+	_ = player.Client.SendPacket(pw)
+}
+
+// SendQuestResetTimeClient emite PROTO_NC_QUEST_RESET_TIME_CLIENT_CMD (0x441E) para sincronizar reset diario de quests.
+func (h *Handler) SendQuestResetTimeClient(player *ZonePlayer, resetUnix uint64) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_RESET_TIME_CLIENT_CMD)
+	pw.WriteUint64(resetUnix)
+	_ = player.Client.SendPacket(pw)
+}
+
+// SendQuestJobDungeonLinkFail emite PROTO_NC_QUEST_JOBDUNGEON_LINK_FAIL_CMD (0x4420).
+func (h *Handler) SendQuestJobDungeonLinkFail(player *ZonePlayer, errCode uint16) {
+	if player == nil || player.Client == nil {
+		return
+	}
+	pw := protocol.NewPacketWriter(protocol.PROTO_NC_QUEST_JOBDUNGEON_LINK_FAIL_CMD)
+	pw.WriteUint16(errCode)
+	_ = player.Client.SendPacket(pw)
+}
+
+func (h *Handler) getActiveDoingQuest(charID int, questID uint16) *database.QuestData {
+	if h.charRepo == nil {
+		return nil
+	}
+	quests, _ := h.charRepo.GetCharacterQuests(charID)
+	for _, q := range quests {
+		if uint16(q.QuestNo) == questID && q.Status == 1 {
+			return q
+		}
+	}
+	return nil
+}
+
+func (h *Handler) countInventoryItemUnits(charID int, itemID uint16) uint32 {
+	if h.charRepo == nil {
+		return 0
+	}
+	inv, _ := h.charRepo.GetCharacterItems(charID)
+	var total uint32
+	for _, it := range inv {
+		if it.StorageType == 9 && it.ItemID == itemID {
+			qty := uint32(it.Flags)
+			if qty == 0 {
+				qty = 1
+			}
+			total += qty
+		}
+	}
+	return total
+}
+
+func (h *Handler) countFreeInventorySlots(charID int) int {
+	if h.charRepo == nil {
+		return maxNormalInventorySlots
+	}
+	inv, _ := h.charRepo.GetCharacterItems(charID)
+	used := 0
+	for _, it := range inv {
+		if it.StorageType == 9 {
+			used++
+		}
+	}
+	if used >= maxNormalInventorySlots {
+		return 0
+	}
+	return maxNormalInventorySlots - used
+}
+
+func (h *Handler) canCompleteQuest(player *ZonePlayer, qDef *QuestDef, active *database.QuestData) bool {
+	if player == nil || player.Char == nil || qDef == nil || active == nil {
+		return false
+	}
+	buf := make([]byte, 30)
+	copy(buf, active.Data)
+	for slotIdx, req := range qDef.MobKills {
+		if slotIdx >= 5 || !req.Enabled {
+			continue
+		}
+		if buf[qdataMobCount+slotIdx] < req.Count {
+			return false
+		}
+	}
+	for _, reqItem := range qDef.ItemCollects {
+		if !reqItem.Enabled || reqItem.ItemID == 0 || reqItem.Count == 0 {
+			continue
+		}
+		if h.countInventoryItemUnits(player.Char.ID, reqItem.ItemID) < uint32(reqItem.Count) {
+			return false
+		}
+	}
+	return true
+}
+
+// handleQuestScriptCmdAck maneja PROTO_NC_QUEST_SCRIPT_CMD_ACK (0x4402 -> Recv_NC_QUEST_SCRIPT_CMD_ACK @ 0x005BF0D0).
 func (h *Handler) handleQuestScriptCmdAck(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 7 {
@@ -652,6 +888,11 @@ func (h *Handler) handleQuestScriptCmdAck(client *network.Client, pkt *protocol.
 		h.sendQuestErr(player, 0x0C0C) // Zone.exe Recv_NC_QUEST_SCRIPT_CMD_ACK (3084)
 		return
 	}
+	active := h.getActiveDoingQuest(player.Char.ID, questID)
+	if active == nil {
+		h.sendQuestErr(player, 0x0C0D) // Zone.exe Recv_NC_QUEST_SCRIPT_CMD_ACK @ 0x005BF1DE: QUEST UN-DRIVED COMMAND
+		return
+	}
 	qCat := h.getQuestCatalog()
 	var qDef *QuestDef
 	if qCat != nil {
@@ -660,11 +901,16 @@ func (h *Handler) handleQuestScriptCmdAck(client *network.Client, pkt *protocol.
 	if qDef == nil {
 		if h.charRepo != nil {
 			buf := make([]byte, 30)
+			copy(buf, active.Data)
 			buf[qdataStatus] = 2
 			binary.LittleEndian.PutUint64(buf[qdataEndTime:qdataEndTime+8], uint64(time.Now().Unix()))
 			buf[qdataProgress] = qscStage
 			_ = h.charRepo.SetCharacterQuest(player.Char.ID, int(questID), 2, buf)
 		}
+		return
+	}
+	if !h.canCompleteQuest(player, qDef, active) {
+		h.sendQuestErr(player, 0x0C0D)
 		return
 	}
 	// Verifica si hay múltiples ítems seleccionables (Mode == 2) sin selección previa
@@ -681,10 +927,10 @@ func (h *Handler) handleQuestScriptCmdAck(client *network.Client, pkt *protocol.
 		_ = client.SendPacket(need)
 		return
 	}
-	h.completeQuestWithRewards(player, qDef, 0)
+	h.completeQuestWithRewards(player, qDef, active, 0)
 }
 
-// handleQuestRewardSelectItemIndexCmd maneja PROTO_NC_QUEST_REWARD_SELECT_ITEM_INDEX_CMD (0x4411).
+// handleQuestRewardSelectItemIndexCmd maneja PROTO_NC_QUEST_REWARD_SELECT_ITEM_INDEX_CMD (0x4411 -> @ 0x005BB490).
 func (h *Handler) handleQuestRewardSelectItemIndexCmd(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
 	if player == nil || player.Char == nil || pkt.Reader.Remaining() < 6 {
@@ -698,15 +944,51 @@ func (h *Handler) handleQuestRewardSelectItemIndexCmd(client *network.Client, pk
 	}
 	qDef := qCat.GetQuest(questID)
 	if qDef == nil {
-		h.sendQuestErr(player, 1)
+		h.sendQuestErr(player, 0x0C0D)
+		return
+	}
+	active := h.getActiveDoingQuest(player.Char.ID, questID)
+	if active == nil || (player.PendingQuestRewardSelect != 0 && player.PendingQuestRewardSelect != questID) {
+		h.sendQuestErr(player, 0x0C0D)
+		return
+	}
+	var selectableCount int
+	for _, r := range qDef.Rewards {
+		if r.Mode == 2 {
+			selectableCount++
+		}
+	}
+	if selectableCount > 0 && int(selectedIdx) >= selectableCount {
+		h.sendQuestErr(player, 0x0C0D)
+		return
+	}
+	if !h.canCompleteQuest(player, qDef, active) {
+		h.sendQuestErr(player, 0x0C0D)
 		return
 	}
 	player.PendingQuestRewardSelect = 0
-	h.completeQuestWithRewards(player, qDef, int(selectedIdx))
+	h.completeQuestWithRewards(player, qDef, active, int(selectedIdx))
 }
 
-func (h *Handler) completeQuestWithRewards(player *ZonePlayer, qDef *QuestDef, selectedIdx int) {
-	if player == nil || player.Char == nil || qDef == nil {
+func (h *Handler) completeQuestWithRewards(player *ZonePlayer, qDef *QuestDef, active *database.QuestData, selectedIdx int) {
+	if player == nil || player.Char == nil || qDef == nil || active == nil {
+		return
+	}
+	// Validar espacio libre en inventario antes de entregar ítems (InvenCellReleaser_QuestReward @ 0x004881A0)
+	neededSlots := 0
+	selCheck := 0
+	for _, rw := range qDef.Rewards {
+		if rw.Mode == 1 {
+			neededSlots++
+		} else if rw.Mode == 2 {
+			if selCheck == selectedIdx {
+				neededSlots++
+			}
+			selCheck++
+		}
+	}
+	if neededSlots > 0 && h.countFreeInventorySlots(player.Char.ID) < neededSlots {
+		h.sendQuestErr(player, 0x0B48) // inventario lleno
 		return
 	}
 	// Consumir ítems requeridos si están definidos en QuestData.shn
@@ -737,9 +1019,21 @@ func (h *Handler) completeQuestWithRewards(player *ZonePlayer, qDef *QuestDef, s
 			expGain = (expGain * int64(100+player.ChargedBonuses.QuestExpRatePct)) / 100
 		}
 		player.Char.TCharacterState.Exp += expGain
+		if player.Client != nil {
+			expPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_EXP_CHANGED_CMD)
+			expPkt.WriteUint64(uint64(player.Char.TCharacterState.Exp))
+			expPkt.WriteUint16(0)
+			_ = player.Client.SendPacket(expPkt)
+		}
 	}
 	if qDef.MoneyEnabled && qDef.RewardMoney > 0 {
 		player.Char.TCharacterState.Money += int64(qDef.RewardMoney)
+		if player.Client != nil {
+			moneyPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD)
+			moneyPkt.WriteByte(12) // CHAR_PARAM_MONEY
+			moneyPkt.WriteUint64(uint64(player.Char.TCharacterState.Money))
+			_ = player.Client.SendPacket(moneyPkt)
+		}
 	}
 	selCounter := 0
 	for _, rw := range qDef.Rewards {
@@ -754,8 +1048,11 @@ func (h *Handler) completeQuestWithRewards(player *ZonePlayer, qDef *QuestDef, s
 	}
 	if h.charRepo != nil {
 		doneBlob := make([]byte, 30)
+		copy(doneBlob, active.Data)
 		doneBlob[qdataStatus] = 2
-		binary.LittleEndian.PutUint64(doneBlob[qdataEndTime:qdataEndTime+8], uint64(time.Now().Unix()))
+		binary.LittleEndian.PutUint64(doneBlob[qdataEndTime:qdataEndTime+8], uint64(time.Now().UTC().Unix()))
+		prevRep := binary.LittleEndian.Uint32(doneBlob[qdataRepeatCount : qdataRepeatCount+4])
+		binary.LittleEndian.PutUint32(doneBlob[qdataRepeatCount:qdataRepeatCount+4], prevRep+1)
 		_ = h.charRepo.SetCharacterQuest(player.Char.ID, int(qDef.QuestID), 2, doneBlob)
 		_ = h.charRepo.UpdateCharacter(player.Char)
 	}
@@ -823,9 +1120,43 @@ func (h *Handler) OnQuestMobKilled(player *ZonePlayer, mobID uint16) {
 			_ = h.charRepo.SetCharacterQuest(player.Char.ID, q.QuestNo, q.Status, buf)
 		}
 		for _, drp := range qDef.Drops {
-			if drp.MobID == mobID && drp.ItemID > 0 {
-				h.addItemToInventory(player, drp.ItemID, 1, nil)
+			if !drp.Enabled || drp.ItemID == 0 {
+				continue
 			}
+			dropMatches := !drp.IsSpecies && drp.MobID == mobID
+			if !dropMatches && drp.IsSpecies {
+				for _, spID := range speciesList {
+					if spID == drp.MobID {
+						dropMatches = true
+						break
+					}
+				}
+			}
+			if !dropMatches {
+				continue
+			}
+			// No exceder el máximo requerido por ItemCollects para este ítem
+			maxNeed := uint32(0)
+			for _, reqIt := range qDef.ItemCollects {
+				if reqIt.Enabled && reqIt.ItemID == drp.ItemID {
+					maxNeed += uint32(reqIt.Count)
+				}
+			}
+			if maxNeed > 0 && h.countInventoryItemUnits(player.Char.ID, drp.ItemID) >= maxNeed {
+				continue
+			}
+			// Evaluar DropRate (sobre 1,000,000)
+			if drp.DropRate < questDropRateScale && uint32(rand.Intn(questDropRateScale)) >= drp.DropRate {
+				continue
+			}
+			qty := uint32(drp.MinCount)
+			if drp.MaxCount > drp.MinCount {
+				qty += uint32(rand.Intn(int(drp.MaxCount-drp.MinCount) + 1))
+			}
+			if qty == 0 {
+				qty = 1
+			}
+			h.addItemToInventory(player, drp.ItemID, qty, nil)
 		}
 	}
 	if len(hits) > 0 && player.Client != nil {
@@ -907,14 +1238,19 @@ func (h *Handler) resetPlayerNPCState(player *ZonePlayer) {
 	if player == nil {
 		return
 	}
+	hadServerMenu := player.PendingMenuNPC != 0 || len(player.PendingMenuCallbacks) > 0 || player.PendingGateWarpArg != ""
 	player.OpenNPCMobID = 0
 	player.OpenNPCHandle = 0
 	player.OpenNPCX = 0
 	player.OpenNPCY = 0
 	player.OpenMultyLinkNPC = 0
 	player.OpenMultyLinkOptions = nil
+	player.PendingMenuNPC = 0
 	player.PendingMenuCallbacks = nil
 	player.PendingGateWarpArg = ""
+	if hadServerMenu && player.Client != nil {
+		_ = player.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_MENU_SERVERMENU_CLOSE_CMD))
+	}
 }
 
 func (h *Handler) withinNPCRange(player *ZonePlayer, x, y int32) bool {
