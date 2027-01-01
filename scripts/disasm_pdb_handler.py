@@ -30,6 +30,7 @@ TARGETS = {
             ROOT.parent / "NA2016" / "Server" / "Zone00" / "Zone.pdb",
         ],
         "exe": [
+            ROOT / "re" / "XelZone.exe",
             ROOT.parent / "AstraServer" / "Server" / "Zone00" / "Zone.exe",
             ROOT.parent / "NA2016" / "Server" / "Zone00" / "Zone.exe",
         ],
@@ -327,29 +328,30 @@ def main():
 
     cfg = TARGETS[target_key]
     pdb_path = pick_existing(cfg["pdb"], required=False)
-    exe_path = pick_existing(cfg["exe"])
     if pdb_path is not None:
         va_to_sym, name_to_vas = load_pdb_symbols(pdb_path, cfg["image_base"], cfg["text_rva"])
     else:
         va_to_sym, name_to_vas = {}, {}
 
-    if sys.argv[2] == "--strings":
-        query = sys.argv[3] if len(sys.argv) > 3 else ""
-        search_strings_and_xrefs(exe_path, query)
-        return
-
     if sys.argv[2] == "--search":
         if pdb_path is None:
-            print(f"Sin PDB para '{target_key}'; usa --strings para buscar en {exe_path.name}.")
+            print(f"Sin PDB para '{target_key}'; usa --strings para buscar en el ejecutable.")
             sys.exit(1)
         query = sys.argv[3].lower() if len(sys.argv) > 3 else ""
         matches = []
         for va, desc in sorted(va_to_sym.items()):
             if query in desc.lower():
                 matches.append((va, desc))
-        print(f" Encontrados {len(matches)} símbolos para '{query}' en {pdb_path.name}:")
+        print(f"Encontrados {len(matches)} símbolos para '{query}' en {pdb_path.name}:")
         for va, desc in matches[:150]:
             print(f"  0x{va:08X}  {desc}")
+        return
+
+    exe_path = pick_existing(cfg["exe"])
+
+    if sys.argv[2] == "--strings":
+        query = sys.argv[3] if len(sys.argv) > 3 else ""
+        search_strings_and_xrefs(exe_path, query)
         return
 
     sym_arg = sys.argv[2]

@@ -1,4 +1,16 @@
-Hacé una auditoría exhaustiva del departamento de **Gremios, Academia de Gremios y Torneos de Gremios** (`NC_GUILD` Dept 29 — 268 opcodes, `NC_GUILD_ACADEMY` Dept 38 — 146 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` y `.json` del departamento.
+Hacé una auditoría exhaustiva del departamento de **Gremios, Academia de Gremios y Torneos de Gremios** (`NC_GUILD` Dept 29 — 268 opcodes, `NC_GUILD_ACADEMY` Dept 38 — 146 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, `docs/Servicios/Character.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn` y `.json` del departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 8–10 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Este departamento abarca 414 opcodes y 21 `.shn`: si leés archivos gigantes en crudo vas a agotar la ventana de contexto.
+- **Nota de división opcional anti-cuota:** Si la cuota está justa, podés ejecutar primero **Alcance A** (Gremios Core, Rangos, Storage, Alianzas, Guerras `War*.json` y `NC_GUILD_ACADEMY`) y en un segundo chat limpio **Alcance B** (Torneos `GuildTournament*.shn` + `GTWinScore.shn` + `GuildTournament.json` + Sistema `GTI*.shn`). Si se ejecuta unificado, delegá el chequeo de lectura de Torneos/GTI a un subagente `research` (`Model: "flash"`) que retorne solo hallazgos con archivo:línea.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_GUILD,NC_GUILD_ACADEMY --shns data/GuildGradeData.shn,data/GuildGradeScoreData.shn,data/GuildLevelScoreData.shn,data/GuildAcademy.shn,data/GuildAcademyLevelUp.shn,data/GuildAcademyRank.shn,data/GuildTournament.shn,data/GuildTournamentLvGap.shn,data/GuildTournamentMasterBuff.shn,data/GuildTournamentOccupy.shn,data/GuildTournamentRequire.shn,data/GuildTournamentReward.shn,data/GuildTournamentScore.shn,data/GuildTournamentSkill.shn,data/GTWinScore.shn,data/GTIBreedSubject.shn,data/GTIGetRate.shn,data/GTIGetRateGap.shn,data/GTIServer.shn,data/View/GTIView.shn,data/Client/GuildTournamentSkillDesc.shn --go pkg/server/world/guild_manager.go,pkg/server/zone/s2s_wms.go,pkg/server/zone/handler_phase16.go,pkg/server/zone/instance_cluster.go,pkg/database/mysql_character_guild.go --max-pdb 40
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `docs/Servicios/WorldManager.md` (27.3k líneas), `docs/Servicios/Character.md` (27.6k líneas), `database/procedures_character.sql` (16k líneas), `pkg/server/zone/handler.go` (5.7k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Consultá structs dinámicos y SPs `tGuild*` filtrando con `rg -n` o Python y leyendo solo el bloque exacto.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` solo en handlers de Zone (`GuildStorage`, `GuildTournament`, `GTI`, `PvP` guerra); para `WorldManager` consultá símbolos PDB del Turno 1 y structs en `pkg/protocol/proto_nc_guild*.go` / `WorldManager.md` vía `rg -n`.
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
    - `data/GuildGradeData.shn`, `data/GuildGradeScoreData.shn`, `data/GuildLevelScoreData.shn`
@@ -14,9 +26,9 @@ Hacé una auditoría exhaustiva del departamento de **Gremios, Academia de Gremi
    - `data/Script/WarBL.json`, `WarH.json`, `WarL.json`, `WarN.json`
 
 3. **Código Go y DB a auditar:**
-   - `pkg/server/world/guild_manager.go`, `s2s_coordinator.go`, `handler.go`
-   - `pkg/server/zone/s2s_wms.go`, `items_shop_storage.go` (Guild/Academy Storage), `handler_phase16.go`, `instance_cluster.go`, `pvp_hostility.go`
-   - `pkg/database/` y `database/procedures_character.sql` (tablas `tGuild*`, `tGuildAcademy*`, `tGuildTournament*`)
+   - `pkg/server/world/guild_manager.go`, `s2s_coordinator.go` (rango Guild vía `rg -n`), `handler.go` (rango Guild vía `rg -n`)
+   - `pkg/server/zone/s2s_wms.go` (rango Guild/GT vía `rg -n`), `items_shop_storage.go` (solo Guild/Academy Storage), `handler_phase16.go` (rango Guild), `instance_cluster.go`, `pvp_hostility.go`
+   - `pkg/database/mysql_character_guild.go` y `database/procedures_character.sql` (solo tablas y SPs `tGuild*`, `tGuildAcademy*`, `tGuildTournament*` vía `rg -n`)
 
 4. **Qué chequear sin omitir nada:**
    - Creación/disolución de gremio, rangos y permisos (invitar, expulsar, cambiar rango, storage, guerra, emblema), cambio de nombre/tipo, chat de gremio, alianzas y guerras de gremios (declaración, puntuación, rendición, fin por tiempo, PvP entre enemigos de guerra).
@@ -26,5 +38,5 @@ Hacé una auditoría exhaustiva del departamento de **Gremios, Academia de Gremi
    - Paridad binaria de structs S2C variables (listados de miembros, rankings, torneos) y coordinación S2S `World <-> Zone`.
 
 5. **Entregable (primero solo auditoría, NO toques código todavía):**
-   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM / símbolo PDB y cobertura columna por columna de los 20 SHNs.
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM / símbolo PDB y cobertura columna por columna de los 20 SHNs (+ 1 cliente).
    - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

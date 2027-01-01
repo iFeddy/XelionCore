@@ -1,4 +1,15 @@
-Hacé una auditoría exhaustiva del departamento de **MiniHouse (Casas de Descanso y Muebles)** (`NC_MINIHOUSE` Dept 35 — 97 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+Hacé una auditoría exhaustiva del departamento de **MiniHouse (Casas de Descanso y Muebles)** (`NC_MINIHOUSE` Dept 35 — 97 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn` del departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 6–8 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Agrupá lecturas `read_file` y comandos de terminal en paralelo.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_MINIHOUSE --shns data/MiniHouse.shn,data/MiniHouseDummy.shn,data/MiniHouseEndure.shn,data/MiniHouseFurniture.shn,data/MiniHouseFurnitureObjEffect.shn,data/MiniHouseObjAni.shn,data/Client/MHEmotion.shn --go pkg/server/zone/minihouse_pet_wt.go,pkg/server/zone/phase15_catalogs.go,pkg/server/zone/items_use_utilities.go --max-pdb 35
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Leé en `minihouse_pet_wt.go`, `phase15_catalogs.go`, `items_use_utilities.go`, `gameloop.go`, `handler.go` y `procedures_character.sql` únicamente los rangos de MiniHouse ubicados con `rg -n`.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` sobre los símbolos `sp_NC_MINIHOUSE_*` que ya te entrega el Turno 1 con sus direcciones `0x00536310` / `0x005719F0..0x00575850`, agrupando varios en un comando sin imprimir miles de líneas de ASM crudo.
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
    - `data/MiniHouse.shn`
@@ -10,8 +21,8 @@ Hacé una auditoría exhaustiva del departamento de **MiniHouse (Casas de Descan
    - Referencia cliente: `data/Client/MHEmotion.shn`
 
 2. **Código Go y DB a auditar:**
-   - `pkg/server/zone/minihouse_pet_wt.go`, `phase15_catalogs.go`, `items_use_utilities.go` (`handleMHFurnitureEndureKitUseReq`), `handler.go`, `gameloop.go`, `map_permissions.go` (`CanMapMiniHouse`)
-   - `pkg/database/` y `database/procedures_character.sql` (tablas `tMiniHouse`, `tMiniHouseFurniture`, etc.)
+   - `pkg/server/zone/minihouse_pet_wt.go` (sección MiniHouse), `phase15_catalogs.go` (catálogos MiniHouse), `items_use_utilities.go` (`handleMHFurnitureEndureKitUseReq`), `handler.go` (solo dispatch `NC_MINIHOUSE` vía `rg -n`), `gameloop.go` (ticks MiniHouse vía `rg -n`), `map_permissions.go` (`CanMapMiniHouse`)
+   - `pkg/database/` (`mysql_character_phase15.go`) y `database/procedures_character.sql` (solo tablas y SPs `tMiniHouse*` vía `rg -n`)
 
 3. **Qué chequear sin omitir nada:**
    - Todos los handlers C2S y S2C de `NC_MINIHOUSE` (97 opcodes): abrir/cerrar MiniHouse (casting time, permisos `CanMapMiniHouse`, estado inválido, skins `Class 18`), título, contraseña, lista de visitantes, entrar/salir, expulsar visitante (`Ban`), chat interno, y guardado/restauración de posición al salir.
@@ -19,5 +30,5 @@ Hacé una auditoría exhaustiva del departamento de **MiniHouse (Casas de Descan
    - Validación de que no haya columnas `.shn` ignoradas, valores hardcodeados (ej. límite de visitantes, regeneración, tiempos) ni bugs al desconectar el dueño con visitantes adentro.
 
 4. **Entregable (primero solo auditoría, NO toques código todavía):**
-   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y tabla de cobertura columna por columna de los 6 SHNs.
+   - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM de `re/XelZone.exe` y tabla de cobertura columna por columna de los 6 SHNs (+ 1 cliente).
    - Cuando te confirme para arreglarlo, al cerrar al 100% actualizar `docs/shn_auditados.txt`.

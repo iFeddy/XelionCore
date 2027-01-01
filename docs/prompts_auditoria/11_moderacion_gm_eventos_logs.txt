@@ -1,4 +1,16 @@
-Hacé una auditoría exhaustiva del departamento de **Moderación, Comandos GM, Prisión, Reportes, Restricciones de Chat, Anuncios, Eventos y GameLog** (`NC_OPTOOL` Dept 10, `NC_PRISON` Dept 31, `NC_REPORT` Dept 32, `NC_CHAT_RESTRICT` Dept 42, `NC_ANNOUNCE` Dept 25, `NC_PROMOTION` Dept 40, `NC_EVENT` Dept 52, `NC_LOG` Dept 01, `NC_SYSLOG` Dept 50) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/GameLog.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+Hacé una auditoría exhaustiva del departamento de **Moderación, Comandos GM, Prisión, Reportes, Restricciones de Chat, Anuncios, Eventos y GameLog** (`NC_OPTOOL` Dept 10, `NC_PRISON` Dept 31, `NC_REPORT` Dept 32, `NC_CHAT_RESTRICT` Dept 42, `NC_ANNOUNCE` Dept 25, `NC_PROMOTION` Dept 40, `NC_EVENT` Dept 52, `NC_LOG` Dept 01, `NC_SYSLOG` Dept 50) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/GameLog.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn` del departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 8–10 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Agrupá todas las lecturas `read_file` y comandos de terminal en paralelo.
+- **Nota de división opcional anti-cuota:** Si la cuota está justa, podés ejecutar primero **Alcance A** (`AdminLvSet.shn` + Comandos GM + `NC_PRISON` / `NC_REPORT` / `NC_CHAT_RESTRICT` / `NC_ANNOUNCE` / `NC_PROMOTION` / `NC_EVENT` + fallo `TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet`) y en otro chat **Alcance B** (`NC_LOG` 44 structs + 27 SPs `procedures_gamelog.sql` + `NC_SYSLOG`). Si se ejecuta unificado, verificá los 44 structs y llamadas a `GameLog` con un script Python determinístico en 1 solo turno en vez de rastrear 30 archivos `.go` a mano.
+- **Turno 1 obligatorio (1 solo comando en terminal — incluye el test fallando acotado):**
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_OPTOOL,NC_PRISON,NC_REPORT,NC_CHAT_RESTRICT,NC_ANNOUNCE,NC_PROMOTION,NC_EVENT,NC_LOG,NC_SYSLOG --shns data/AdminLvSet.shn,data/AnnounceData.shn,data/SpamerPenalty.shn,data/SpamerPenaltyRule.shn,data/SpamerReport.shn --go pkg/server/zone/gm_commands_player.go,pkg/server/zone/gm_commands_world.go,pkg/server/zone/gm_registry.go,pkg/server/world/handler_social_misc.go,pkg/database/gamelog_dispatcher.go,pkg/database/mysql_gamelog.go --max-pdb 40 ; go test -v -count=1 ./pkg/server/zone -run "^TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet$"
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `docs/Servicios/Zone.md` / `WorldManager.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Nota: `docs/Servicios/GameLog.md` (1,233 líneas) y `database/procedures_gamelog.sql` sí son livianos. Para auditar encolado de `PROTO_NC_LOG_*` en todo el repo, usá `rg -n` o un script Python que cruce las 44 structs de `pkg/protocol/gamelog_structs.go` contra sus callers.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` solo en comandos GM o handlers de prisión/reporte/chat-restrict dudosos.
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
    - `data/AdminLvSet.shn` (los 54 comandos GM oficiales y niveles de privilegio requeridos)
@@ -8,11 +20,11 @@ Hacé una auditoría exhaustiva del departamento de **Moderación, Comandos GM, 
    - `data/SpamerReport.shn`
 
 2. **Código Go, SQL y tests a auditar:**
-   - `pkg/server/zone/gm_commands_player.go`, `gm_commands_world.go`, `gm_registry.go`, `handler.go`, `handler_phase16.go`
-   - `pkg/server/world/handler_social_misc.go`, `s2s_coordinator.go`
+   - `pkg/server/zone/gm_commands_player.go`, `gm_commands_world.go`, `gm_registry.go`, `handler.go` (solo dispatch GM/moderación vía `rg -n`), `handler_phase16.go` (rango moderación/anuncios/eventos)
+   - `pkg/server/world/handler_social_misc.go`, `s2s_coordinator.go` (rango Prison/Report/Announce/OpTool vía `rg -n`)
    - `pkg/database/` (`gamelog` repository y dispatcher) y `database/procedures_gamelog.sql`
-   - `pkg/server/zone/fase16_s2s_gm_multinode_test.go` (nota: hoy `TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet` falla — diagnosticar causa exacta!)
-   - Nota: preservar mis comandos GM custom de Pets (`&setplevel`, `&summon`, etc.).
+   - `pkg/server/zone/fase16_s2s_gm_multinode_test.go` (nota: hoy `TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet` falla — diagnosticar causa exacta con la salida del Turno 1!)
+   - Nota: preservar intactos mis comandos GM custom de Pets (`&setplevel`, `&summon`, etc.).
 
 3. **Qué chequear sin omitir nada:**
    - **Comandos GM (`AdminLvSet.shn`):** validación de `AdminLevel` en cada comando, paridad de argumentos, efectos reales (hide/unhide, spawn mob, give item, set level, warp, kick, ban, notice, reload, etc.) y que un jugador normal (`AdminLevel == 0`) nunca pueda ejecutar ningún comando `&`.

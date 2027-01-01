@@ -1,15 +1,27 @@
-Hacé una auditoría exhaustiva del departamento de **Comercio entre Jugadores, Kioscos Personales y Correo (Mailbox)** (`NC_TRADE` Dept 19, `NC_BOOTH` Dept 26, `NC_MAIL` Dept 54) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y `tools/client-patch/patch_mailbox.c` (Mailbox 10.7.2).
+Hacé una auditoría exhaustiva del departamento de **Comercio entre Jugadores, Kioscos Personales y Correo (Mailbox)** (`NC_TRADE` Dept 19, `NC_BOOTH` Dept 26, `NC_MAIL` Dept 54) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y `tools/client-patch/patch_mailbox.c` (Mailbox 10.7.2).
 
-1. **Archivos `.shn` y tablas de reglas a verificar en este departamento:**
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 6–8 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Agrupá todas las lecturas y comandos independientes en paralelo.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  *(Nota: `ItemInfo.shn`, `BelongTypeInfo.shn`, `MarketSearchInfo.shn` y `SingleData.shn` ya fueron auditadas a nivel esquema en `docs/shn_auditados.txt`; NO re-audites las 57 columnas de `ItemInfo.shn`, verificá solo el consumo de sus campos de comercio/correo en runtime).*
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_TRADE,NC_BOOTH,NC_MAIL --shns data/BelongTypeInfo.shn,data/MarketSearchInfo.shn,data/SingleData.shn --go pkg/server/zone/trade_booth.go,pkg/server/zone/mailbox.go,pkg/server/zone/map_permissions.go,pkg/database/mail.go
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Extraé con `rg -n` únicamente las secciones de `NC_TRADE`/`NC_BOOTH`/`NC_MAIL` y los SPs de `tMail`/`tItem`/`tItemOptions`.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` únicamente sobre los handlers `sp_NC_TRADE_*` y `sp_NC_BOOTH_*` listados en el Turno 1, agrupando varios por comando.
+
+---
+
+1. **Archivos `.shn` y tablas de reglas a verificar en runtime en este departamento:**
    - `data/BelongTypeInfo.shn` (`NoTrade`, `NoBooth`, `NoDrop`, `PutOnBelonged`, etc.)
    - `data/MarketSearchInfo.shn` (filtros de búsqueda en kioscos/subasta vía `ItemInfo.ItemAuctionGroup`)
    - `data/SingleData.shn` (impuestos, comisiones, límites de precio/slots/correo si aplica)
-   - `data/ItemInfo.shn` (`BT_Inx`, `MaxLot`, `Class`, `ItemGradeType`)
+   - `data/ItemInfo.shn` (`BT_Inx`, `MaxLot`, `Class`, `ItemGradeType` aplicados a Trade, Booth y Mail)
 
-2. **Código Go y DB a auditar:**
-   - `pkg/server/zone/trade_booth.go`, `mailbox.go`, `item_attr.go`, `handler.go`, `map_permissions.go`
-   - `pkg/database/` y `database/procedures_character.sql` (tablas y SPs de `tMail`, `tItem`, `tItemOptions`, `tCharacter` Cen)
-   - Revisar compatibilidad de wire layout con `tools/client-patch/patch_mailbox.c` para `NC_MAIL` (Dept 54).
+2. **Código Go, C y DB a auditar:**
+   - `pkg/server/zone/trade_booth.go`, `mailbox.go`, `item_attr.go` (rangos de transferencia/opciones), `handler.go` (solo dispatch `NC_TRADE`/`NC_BOOTH`/`NC_MAIL`), `map_permissions.go`
+   - `pkg/database/` (`mail.go`, `mysql_character_items.go`) y `database/procedures_character.sql` (solo tablas y SPs de `tMail`, `tItem`, `tItemOptions`, `tCharacter` Cen vía `rg -n`)
+   - Revisar compatibilidad 1:1 de wire layout con `tools/client-patch/patch_mailbox.c` para `NC_MAIL` (Dept 54).
 
 3. **Qué chequear sin omitir nada:**
    - **Seguridad transaccional y anti-duplicación:** race conditions, desconexión o muerte a mitad de Trade/Booth, overflow de Cen (`uint64`), stack split/merge al comprar parcial en Booth o adjuntar en Mail, y bloqueo de ítems en trade/booth/mail para que no puedan equiparse, usarse, venderse ni dropearse simultáneamente.

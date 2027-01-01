@@ -1,26 +1,38 @@
-Hacé una auditoría exhaustiva del departamento de **Quests, Diálogos de NPC y Escenarios / Runtime Lua** (`NC_QUEST` Dept 17, `NC_SCENARIO` Dept 27, `NC_MENU` Dept 15) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn`, `.json` y scripts Lua que incluye este departamento.
+Hacé una auditoría exhaustiva del departamento de **Quests, Diálogos de NPC y Escenarios / Runtime Lua** (`NC_QUEST` Dept 17, `NC_SCENARIO` Dept 27, `NC_MENU` Dept 15) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `docs/Servicios/Character.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn`, `.json` y scripts Lua que incluye este departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 8–10 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Cada turno re-envía todo el historial: agrupá llamadas independientes en paralelo.
+- **Nota de división opcional anti-cuota:** Si corrés esta sesión con cuota ajustada, podés pedir auditar primero **Alcance A** (`NC_QUEST` + `NC_MENU` + 6 `.shn` + persistencia DB) y en otro chat limpio **Alcance B** (`NC_SCENARIO` + 51 `data/Script/*.json` + `data/LuaScript/` + 274 C-APIs Lua). Si no te indico dividir, cubrí ambos usando scripts batch y subagente `research` (`Model: "flash"`) para el barrido de los 274 C-APIs / 51 JSONs devolviendo solo discrepancias.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_QUEST,NC_SCENARIO,NC_MENU --shns data/QuestData.shn,data/QuestDialog.shn,data/QuestScript.shn,data/QuestSpecies.shn,data/Client/NpcDialogData.shn,data/Client/ScriptMsg.shn --go pkg/server/zone/quests_npc_scenario.go,pkg/server/zone/instances_lua.go,pkg/server/zone/phase15_catalogs.go,pkg/data/questparser,pkg/data/script,pkg/script/lua && go test -count=1 ./pkg/data/questparser/... ./pkg/data/script/... ./pkg/script/lua/...
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `pkg/script/lua/apis.go` (2.9k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Filtrá primero con `rg -n` o un one-liner Python (ej. para detectar stubs/dummies en `pkg/script/lua/apis.go` o extraer solo `tQuest`/`tDoingQuest`/`tDoneQuest` de `procedures_character.sql`) y leé únicamente los rangos de líneas sospechosos.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` (ya arreglado sobre `re/XelZone.exe`) únicamente sobre los `sp_NC_QUEST_*` / `sp_NC_MENU_*` / `sp_NC_SCRIPT_*` listados en el Turno 1, agrupando varios en un comando sin volcar miles de líneas de ASM crudo. Para el cliente, consultá primero `re/client/Fiesta.bin.h` y `Fiesta.bin.c` con `rg -n`.
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
    - `data/QuestData.shn` (verificar offsets binarios exactos de headers, requisitos, rewards, flags, tiempo límite, repetibilidad y scripts QSC embebidos)
    - `data/QuestDialog.shn`
    - `data/QuestScript.shn`
    - `data/QuestSpecies.shn`
-   - Referencia cliente: `data/Client/NpcDialogData.shn`, `data/Client/ScriptMsg.shn`
+   - Referencia cliente: `data/Client/NpcDialogData.shn` (ya verificado como referencia en `docs/shn_auditados.txt`, validar cruce con diálogos), `data/Client/ScriptMsg.shn`
 
-2. **Archivos `.json` y Lua a verificar:**
+2. **Archivos `.json` y Lua a verificar (vía barrido scriptado en Python, NO abriendo 51 JSONs uno por uno en el chat):**
    - `data/World/Quest/QuestParser.json` (`gQuestParserData`)
    - `data/Script/*.json` (los 51 scripts: `JobChange1`, `JobChange2-*`, `Tower01..03`, `GraveYard*`, `AdlF*`, `Scenario`, `Event`, `MenuString`, `Wedding`, `War*`, etc.)
    - `data/LuaScript/` y los 274 C-APIs registrados en `pkg/script/lua/`
 
-3. **Código Go a auditar:**
-   - `pkg/server/zone/quests_npc_scenario.go`, `instances_lua.go`, `phase15_catalogs.go`, `handler.go`
+3. **Código Go y SQL a auditar:**
+   - `pkg/server/zone/quests_npc_scenario.go`, `instances_lua.go`, `phase15_catalogs.go`, `handler.go` (solo bloques `NC_QUEST` / `NC_SCENARIO` / `NC_MENU` vía `rg -n`)
    - `pkg/data/questparser/`, `pkg/data/script/`, `pkg/script/lua/`
-   - Persistencia de misiones en `pkg/database/` y `database/procedures_character.sql` (`tQuest`, `tDoingQuest`, `tDoneQuest`)
+   - Persistencia de misiones en `pkg/database/` y `database/procedures_character.sql` (`tQuest`, `tDoingQuest`, `tDoneQuest` — extraer con `rg -n`)
 
 4. **Qué chequear sin omitir nada:**
-   - Todos los handlers C2S y paquetes S2C de `NC_QUEST` (32 opcodes), `NC_SCENARIO` (33 opcodes) y `NC_MENU` (15 opcodes): offsets, tamaños, códigos de error exactos contra `re/XelZone.exe` y `re/client/Fiesta.bin.asm`.
+   - Todos los handlers C2S y paquetes S2C de `NC_QUEST` (32 opcodes), `NC_SCENARIO` (33 opcodes) y `NC_MENU` (15 opcodes): offsets, tamaños, códigos de error exactos contra `re/XelZone.exe` y cliente (`Fiesta.bin.c` / `Fiesta.bin.asm` puntual).
    - Condiciones de aceptación/entrega de quests: nivel min/max, clase, quest previa, inventario lleno al entregar recompensa, selección de recompensa (`Mode=1` Fixed vs `Mode=2` Select), drops de ítems de misión (`QuestDropDef`), tracking de kills por `MobID` y `QuestSpecies.shn`, límite de quests simultáneas, quests diarias/repetibles y abandono/limpieza de ítems de quest.
-   - Stubs vacíos o funciones Lua en `pkg/script/lua/` que retornen valores dummy o ignoren argumentos.
+   - Stubs vacíos o funciones Lua en `pkg/script/lua/` que retornen valores dummy o ignoren argumentos (detectar programáticamente antes de leer líneas puntuales).
    - Columnas `.shn`/`.json` leídas con nombres inexistentes o nunca usadas en producción.
 
 5. **Entregable (primero solo auditoría, NO toques código todavía):**

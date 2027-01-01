@@ -1,22 +1,34 @@
-Hacé una auditoría exhaustiva del departamento de **Party, Raid, Amigos y Padrinazgo (Holy Promise)** (`NC_PARTY` Dept 14 — 49 opcodes, `NC_RAID` Dept 44 — 68 opcodes, `NC_FRIEND` Dept 21 — 32 opcodes, `NC_HOLY_PROMISE` Dept 37 — 48 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` del departamento.
+Hacé una auditoría exhaustiva del departamento de **Party, Raid, Amigos y Padrinazgo (Holy Promise)** (`NC_PARTY` Dept 14 — 49 opcodes, `NC_RAID` Dept 44 — 68 opcodes, `NC_FRIEND` Dept 21 — 32 opcodes, `NC_HOLY_PROMISE` Dept 37 — 48 opcodes) y decime si estamos al 100% respecto a `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/WorldManager.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn` del departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 6–8 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Agrupá todas las lecturas `read_file` y búsquedas en paralelo.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  *(Nota: `PartyBonusByLvDiff.shn`, `PartyBonusByMember.shn` y `PartyBonusLimit.shn` ya fueron verificadas en `drops.go` durante la auditoría de Mobs/Drops en `docs/shn_auditados.txt`; enfocá el esfuerzo nuevo en `FriendPointReward.shn`, `HolyPromiseReward.shn` y la coordinación `World <-> Zone` de Party/Raid/Friends/HolyPromise).*
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_PARTY,NC_RAID,NC_FRIEND,NC_HOLY --shns data/PartyBonusByLvDiff.shn,data/PartyBonusByMember.shn,data/PartyBonusLimit.shn,data/FriendPointReward.shn,data/HolyPromiseReward.shn --go pkg/server/world/party_manager.go,pkg/server/world/raid_manager.go,pkg/server/world/friend_manager.go,pkg/server/world/holy_promise_manager.go,pkg/database/mysql_character_social.go --max-pdb 40
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `docs/Servicios/WorldManager.md` (27.3k líneas), `database/procedures_character.sql` (16k líneas), `pkg/server/zone/handler.go` (5.7k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). En `drops.go`, `abstate_engine.go`, `casino.go`, `s2s_wms.go` y `procedures_character.sql` ubicá primero las líneas exactas con `rg -n` y leé solo esos rangos.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` solo para funciones específicas de Zone (`PartyState`, `BelongDice`, `wms_NC_PARTY_*`, `HolyPromise` summon/rewards).
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna (esquema binario, carga en RAM y uso real en runtime):**
-   - `data/PartyBonusByLvDiff.shn`
-   - `data/PartyBonusByMember.shn`
-   - `data/PartyBonusLimit.shn`
+   - `data/PartyBonusByLvDiff.shn` (confirmar integración ya auditada en `drops.go`)
+   - `data/PartyBonusByMember.shn` (confirmar integración ya auditada en `drops.go`)
+   - `data/PartyBonusLimit.shn` (confirmar integración ya auditada en `drops.go`)
    - `data/FriendPointReward.shn`
    - `data/HolyPromiseReward.shn`
 
 2. **Código Go y DB a auditar:**
-   - `pkg/server/world/party_manager.go`, `raid_manager.go`, `friend_manager.go`, `holy_promise_manager.go`, `s2s_coordinator.go`
-   - `pkg/server/zone/s2s_wms.go`, `drops.go` (reparto de EXP/loot en party y raid, modo de drop, bonus por nivel y miembros), `abstate_engine.go` (auras de party `PartyState1..5`), `casino.go` (BelongDice party), `handler_phase16.go`
-   - `pkg/database/` y `database/procedures_character.sql` (`tFriend`, `tHolyPromise`, etc.)
+   - `pkg/server/world/party_manager.go`, `raid_manager.go`, `friend_manager.go`, `holy_promise_manager.go`, `s2s_coordinator.go` (rangos Party/Raid/Friend/Holy vía `rg -n`)
+   - `pkg/server/zone/s2s_wms.go` (rangos sociales vía `rg -n`), `drops.go` (reparto de EXP/loot en party y raid, modo de drop, bonus por nivel y miembros), `abstate_engine.go` (solo auras de party `PartyState1..5`), `casino.go` (solo BelongDice party), `handler_phase16.go`
+   - `pkg/database/mysql_character_social.go` y `database/procedures_character.sql` (solo SPs `tFriend`, `tHolyPromise`, etc. vía `rg -n`)
 
 3. **Qué chequear sin omitir nada:**
    - **Party & Raid:** creación, invitación, expulsión, cambio de líder, conversión Party -> Raid, chat de party/raid, sincronización en tiempo real de HP/SP/mapa/coordenadas/AbStates de miembros (`Zone <-> World`), permisos `CanMapParty`, límites de miembros (5 en Party / 15-40 en Raid), y verificación de que `PartyBonusByLvDiff.shn`, `PartyBonusByMember.shn` y `PartyBonusLimit.shn` gobiernen realmente la EXP sin fórmulas hardcodeadas.
    - **Friends:** límite de slots (incluyendo `ChargedBonuses.ExtraFriendSlots` de `AddFriend_List`), solicitudes/rechazos, estado online/offline/mapa, puntos de amistad y recompensas reales desde `FriendPointReward.shn`.
    - **Holy Promise (Master/Apprentice):** registro, requisitos de nivel, nivel-up rewards desde `HolyPromiseReward.shn`, invocación/teleport entre maestro y aprendiz, desvinculación y penalidades.
-   - Paridad binaria de todos los opcodes C2S/S2C y flujos S2S `wms_NC_*` contra `WorldManager.pdb`, `Zone.pdb` y `Fiesta.bin.asm`.
+   - Paridad binaria de todos los opcodes C2S/S2C y flujos S2S `wms_NC_*` contra `WorldManager.pdb`, `Zone.pdb` y cliente (`Fiesta.bin.h` / `Fiesta.bin.c`).
 
 4. **Entregable (primero solo auditoría, NO toques código todavía):**
    - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, símbolo PDB/ASM y tabla de cobertura de los 5 SHNs.

@@ -1,2 +1,8 @@
-/goal Desensamblá <NombreHandler> en Zone.exe (python3 scripts/disasm_pdb_handler.py zone <símbolo>) y comparalo línea por línea contra nuestra implementación en <archivo.go>.
-Listá TODAS las diferencias de fórmulas, condiciones if/else, constantes o paquetes S2C emitidos. No inventes nada y no toques código todavía; mostrame solo la tabla de diferencias con direcciones 0x... del exe.
+Desensamblá `<NombreHandler>` en `re/XelZone.exe` y comparalo línea por línea contra nuestra implementación en `<archivo.go>` (rango exacto de líneas).
+
+REGLAS ESTRICTAS DE BAJO CONSUMO DE TOKENS (Máx. 2–3 turnos, NO usar `/goal`):
+1. En un solo turno paralelo ejecutá:
+   - `python3 scripts/disasm_pdb_handler.py zone <NombreHandler> 512` (subí a `1024` solo si la función no llegó al `ret`).
+   - Ubicá la función en `<archivo.go>` con `rg -n "func .*<FunciónGo>" <archivo.go>` y leé únicamente ese rango de líneas con `read_file` (`StartLine`/`EndLine`).
+2. Prohibido leer archivos completos (`handler.go`, `docs/Servicios/*.md`, `re/client/Fiesta.bin.asm`) o crear scripts Python descartables. Si necesitás validar el cliente, buscá primero en `re/client/Fiesta.bin.h` o `Fiesta.bin.c` con `rg -n -C 15`.
+3. No inventes nada y NO toques código todavía: entregá directamente la tabla de diferencias (fórmulas, condiciones `if/else`, constantes, códigos de error y paquetes S2C `PROTO_NC_*` emitidos) con direcciones `0x00......` exactas del `.exe`.

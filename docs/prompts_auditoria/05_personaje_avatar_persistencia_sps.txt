@@ -1,6 +1,19 @@
 Hacé una auditoría exhaustiva del departamento de **Personaje, Avatares, Opciones y Persistencia MySQL / SPs** (`NC_CHAR` Dept 04, `NC_AVATAR` Dept 05, `NC_CHARSAVE` Dept 16, `NC_CHAR_OPTION` Dept 28), incluyendo lo previsto para la **Fase 28** en `docs/plan/README.md` (saneamiento de SPs MySQL 8.4, `Character.Sync()` y contratos binarios C2S/S2C).
 
-Tenés que contrastar 1:1 contra `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/Character.md`, `docs/TablasLegacy.md`, `docs/ProcedimientosLegacy.md`, `re/client/Fiesta.bin.asm` y todas las columnas de los `.shn` y `.json` del departamento:
+Tenés que contrastar 1:1 contra `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/WorldManager.pdb`, `docs/Servicios/Character.md`, `docs/viejos/TablasLegacy.md` (o `database/schema_character.sql`), `docs/viejos/ProcedimientosLegacy.md`, cliente (`re/client/Fiesta.bin.h` / `Fiesta.bin.c` / `Fiesta.bin.asm`) y todas las columnas de los `.shn` y `.json` del departamento.
+
+### PROTOCOLO OBLIGATORIO DE BAJO CONSUMO DE TOKENS (Máx. 8–10 turnos de herramientas)
+- **NO uses `/goal` ni bucles exploratorios abiertos.** Agrupá todas las lecturas y verificaciones en paralelo.
+- **Turno 1 obligatorio (1 solo comando en terminal):**
+  ```bash
+  python3 scripts/audit_dept_fast.py --depts NC_CHAR,NC_AVATAR,NC_CHARSAVE,NC_CHAR_OPTION --shns data/ClassName.shn,data/RaceNameInfo.shn,data/FaceInfo.shn,data/HairInfo.shn,data/HairColorInfo.shn,data/ColorInfo.shn,data/BadNameFilter.shn,data/JobEquipInfo.shn,data/ErrorCodeTable.shn,data/MsgWorldManager.shn,data/Client/ChrBasicEquip.shn,data/Client/ChrCreateEquip.shn,data/Client/SlanderFilter.shn --go pkg/server/world/handler_avatar_options.go,pkg/server/world/static_data.go,pkg/server/zone/character.go,pkg/server/zone/stats_pvp.go --max-pdb 40 && python3 scripts/verify_c2s_s2c_pdb_contracts.py | tail -n 60
+  ```
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `database/procedures_character.sql` (16,057 líneas), `docs/Servicios/Character.md` (27,660 líneas), `pkg/server/zone/handler.go` (5,731 líneas), `re/client/Fiesta.bin.asm` (128 MB) ni los 27 archivos `data/World/ClassParam/*.json` uno por uno.
+  - Para auditar `ROW_COUNT()`, upserts y tipos MySQL 8.4 en `database/procedures_character.sql`, corré **1 script Python** que escanee los 425 SPs y liste únicamente los SPs con bugs potenciales (línea exacta + nombre del SP), y recién ahí leé esas líneas puntuales.
+  - Para auditar los 27 `ClassParam/*.json` + `ExpTable.json` + `FreeStatTable.json`, validalos con un one-liner Python contra `pkg/data/classparam/` y `pkg/data/combat/`.
+- **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` solo sobre handlers puntuales de `re/XelZone.exe` (level-up, stat points, `NC_CHARSAVE`, BeautyShop).
+
+---
 
 1. **Archivos `.shn` a verificar columna por columna:**
    - `data/ClassName.shn`, `data/RaceNameInfo.shn`
@@ -9,23 +22,23 @@ Tenés que contrastar 1:1 contra `re/XelZone.exe`, `re/pdo/Zone.pdb`, `re/pdo/Wo
    - `data/ErrorCodeTable.shn`, `data/MsgWorldManager.shn`
    - Referencia cliente: `data/Client/ChrBasicEquip.shn`, `data/Client/ChrCreateEquip.shn`, `data/Client/SlanderFilter.shn`
 
-2. **Archivos `.json` a verificar:**
+2. **Archivos `.json` a verificar (vía script Python determinístico):**
    - `data/World/ClassParam/*.json` (las 27 clases, niveles 1..150)
    - `data/World/Combat/ExpTable.json`, `ExpRecalculation.json`, `FreeStatTable.json`
    - `data/default_character_data.json`, `data/tutorial_character_data.json`
-   - Nota: preservar mis features custom ya implementadas: `charselect_info.go` (`0xFC01`/`0xFC02`), `attendance.go` (`data/World/Attendance/AttendanceReward.json`) y `shop.go` (Item Mall).
+   - Nota: preservar intactas mis features custom ya implementadas: `charselect_info.go` (`0xFC01`/`0xFC02`), `attendance.go` (`data/World/Attendance/AttendanceReward.json`) y `shop.go` (Item Mall).
 
 3. **Código Go y SQL a auditar:**
-   - `pkg/server/world/handler.go`, `handler_avatar_options.go`, `static_data.go`
-   - `pkg/server/zone/character.go`, `stats_pvp.go`, `handler.go` (In-Game Chunk, login/logout, autosave `NC_CHARSAVE`, cambio de clase, asignación de puntos libres, BeautyShop)
-   - `pkg/database/` y `database/procedures_character.sql`
+   - `pkg/server/world/handler.go` (rangos `NC_CHAR`/`NC_AVATAR` vía `rg -n`), `handler_avatar_options.go`, `static_data.go`
+   - `pkg/server/zone/character.go`, `stats_pvp.go`, `handler.go` (solo bloques In-Game Chunk, login/logout, autosave `NC_CHARSAVE`, cambio de clase, asignación de puntos libres y BeautyShop vía `rg -n`)
+   - `pkg/database/` (`character.go` — foco en `Sync()`, `mysql_character*.go`) y `database/procedures_character.sql` (escaneo programático)
 
 4. **Qué chequear sin omitir nada:**
    - Creación/borrado/renombrado de avatares (`NC_AVATAR`): validación contra `BadNameFilter.shn`, `FaceInfo.shn`, `HairInfo.shn`, `HairColorInfo.shn`, `JobEquipInfo.shn`, equipo/skills iniciales de `default_character_data.json` y `tutorial_character_data.json`.
    - `NC_CHAR_OPTION` (96 opcodes): guardado y restauración real de teclas, QuickBar, ventanas, macros y flags en DB sin truncamientos ni desalineos de bytes.
    - `NC_CHARSAVE` (48 opcodes): autosave periódico, logout, traspaso de zona (`tActiveZoneTransfer`) y `Character.Sync()` (verificar que no pise campos planos ni pierda EXP/HP/SP/Cen/posiciones/AbStates/cooldowns).
    - Revisar bugs de `ROW_COUNT()` / upserts / tipos en `database/procedures_character.sql` (MySQL 8.4).
-   - Fórmulas de level-up, `ExpTable.json`, `ExpRecalculation.json`, `FreeStatTable.json`, `ClassParam` (27 clases) y paquetes `0x1035` (`CHANGEPARAMCHANGE`) / `0x105B` (`STAT_REMAINPOINT`) / `0x1802`.
+   - Fórmulas de level-up, `ExpTable.json`, `ExpRecalculation.json`, `FreeStatTable.json`, `ClassParam` (27 clases) y paquetes `0x1035` (`PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD`) / `0x105B` (`PROTO_NC_CHAR_STAT_REMAINPOINT_CMD`) / `0x1802`.
 
 5. **Entregable (primero solo auditoría, NO toques código todavía):**
    - Reporte exhaustivo P0 / P1 / P2 con archivo, línea, dirección ASM / SP afectado y tabla de cobertura de los `.shn`/`.json`.
