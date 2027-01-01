@@ -15920,7 +15920,8 @@ CREATE PROCEDURE `usp_Mail_List`(
 )
 BEGIN
     SELECT nMailNo, nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
-           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift, dCreatedAt
+           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, nItemKey, IFNULL(sItemOptions, ''),
+           bIsRead, bIsGift, dCreatedAt
     FROM tMail
     WHERE nReceiverCharNo = in_nCharNo AND bIsGift = in_bIsGift
     ORDER BY nMailNo DESC
@@ -15936,7 +15937,8 @@ CREATE PROCEDURE `usp_Mail_Get`(
 )
 BEGIN
     SELECT nMailNo, nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
-           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift, dCreatedAt
+           sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, nItemKey, IFNULL(sItemOptions, ''),
+           bIsRead, bIsGift, dCreatedAt
     FROM tMail
     WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo
     LIMIT 1;
@@ -15956,15 +15958,17 @@ CREATE PROCEDURE `usp_Mail_Send`(
     IN in_nItemID SMALLINT UNSIGNED,
     IN in_nItemLot INT,
     IN in_nItemUpgrade TINYINT UNSIGNED,
+    IN in_nItemKey BIGINT,
+    IN in_sItemOptions TEXT,
     IN in_bIsGift TINYINT
 )
 BEGIN
     INSERT INTO tMail (
         nSenderCharNo, sSenderName, nReceiverCharNo, sReceiverName,
-        sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, bIsRead, bIsGift
+        sSubject, sBody, nMoney, nItemID, nItemLot, nItemUpgrade, nItemKey, sItemOptions, bIsRead, bIsGift
     ) VALUES (
         in_nSenderCharNo, in_sSenderName, in_nReceiverCharNo, in_sReceiverName,
-        in_sSubject, in_sBody, in_nMoney, in_nItemID, in_nItemLot, in_nItemUpgrade, 0, in_bIsGift
+        in_sSubject, in_sBody, in_nMoney, in_nItemID, in_nItemLot, in_nItemUpgrade, in_nItemKey, in_sItemOptions, 0, in_bIsGift
     );
     SELECT LAST_INSERT_ID() AS nMailNo;
 END$$
@@ -15997,8 +16001,13 @@ BEGIN
         nItemID      = IF(in_bClaimItem  <> 0, 0, nItemID),
         nItemLot     = IF(in_bClaimItem  <> 0, 0, nItemLot),
         nItemUpgrade = IF(in_bClaimItem  <> 0, 0, nItemUpgrade),
+        nItemKey     = IF(in_bClaimItem  <> 0, 0, nItemKey),
+        sItemOptions = IF(in_bClaimItem  <> 0, NULL, sItemOptions),
         bIsRead      = 1
-    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo;
+    WHERE nMailNo = in_nMailNo AND nReceiverCharNo = in_nReceiverCharNo
+      AND (in_bClaimMoney = 0 OR nMoney > 0)
+      AND (in_bClaimItem  = 0 OR nItemID > 0);
+    SELECT ROW_COUNT() AS nAffected;
 END$$
 DELIMITER ;
 

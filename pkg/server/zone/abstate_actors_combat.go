@@ -156,6 +156,9 @@ func ApplyPlayerDamageWithMinHP(p *ZonePlayer, dmg int) (restHP uint32, isDead b
 			isDead = true
 		}
 	}
+	if isDead && p.OnDeath != nil {
+		p.OnDeath(p)
+	}
 	return uint32(p.Char.CurHP), isDead
 }
 

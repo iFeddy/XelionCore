@@ -79,6 +79,9 @@ func (b *ZoneWorldBridge) KillObject(handle uint32) {
 	if p := b.zMap.GetPlayer(uint16(handle)); p != nil && p.Char != nil {
 		p.Char.CurHP = 0
 		p.State = 3
+		if p.OnDeath != nil {
+			p.OnDeath(p)
+		}
 		emitReallyKill(b.zMap, p.MapObjectID, p.MapObjectID)
 	}
 }

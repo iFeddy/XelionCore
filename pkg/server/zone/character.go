@@ -537,6 +537,8 @@ type ZonePlayer struct {
 	ActiveTrade          *SafeTradeSession
 	PendingTradeFrom     uint16
 	ActiveBooth          *PlayerBooth
+	LastBoothSearchAt    time.Time
+	OnDeath              func(*ZonePlayer)
 	MinimonNormalSlots   [12]uint16
 	MinimonChargedSlots  [12]uint16
 	LastMinimonUseAt     time.Time

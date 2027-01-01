@@ -1044,6 +1044,23 @@ func (h *Handler) isItemBound(it *database.Item) bool {
 	return false
 }
 
+// isChargedItemDuringUse porta ItemGroupClassifier::igc_ChargedDuringUse (Zone.exe @ 0x00490630):
+// devuelve true si un ítem Cash/Charged (ItemGradeType == 4) ya tiene temporizador activado en tItemOptions.
+func (h *Handler) isChargedItemDuringUse(it *database.Item) bool {
+	if h == nil || it == nil || it.ItemKey <= 0 || h.charRepo == nil || h.itemStore == nil {
+		return false
+	}
+	info, ok := h.itemStore.GetItemInfo(it.ItemID)
+	if !ok || info == nil || !h.isItemChargedGrade(info.InxName) {
+		return false
+	}
+	opts, err := h.charRepo.GetItemOptions(it.ItemKey)
+	if err != nil || len(opts) == 0 {
+		return false
+	}
+	return opts[iotUseableDateTime] != 0 || opts[iotDeleteDateTime] != 0 || opts[iotEndureEndTime] != 0
+}
+
 func (h *Handler) getShopBundleLot(inxName string) uint32 {
 	tbl := h.getSHN("ItemShop")
 	if tbl == nil || inxName == "" {

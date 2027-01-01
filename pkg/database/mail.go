@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -20,9 +21,44 @@ type Mail struct {
 	ItemID         uint16
 	ItemLot        int32
 	ItemUpgrade    uint8
+	ItemKey        int64
+	ItemOptions    map[int16]int64
 	IsRead         bool
 	IsGift         bool
 	CreatedAt      time.Time
+}
+
+func cloneMailOptions(src map[int16]int64) map[int16]int64 {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make(map[int16]int64, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
+}
+
+func encodeMailOptions(opts map[int16]int64) string {
+	if len(opts) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(opts)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func decodeMailOptions(raw string) map[int16]int64 {
+	if raw == "" {
+		return nil
+	}
+	var out map[int16]int64
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // -----------------------------------------------------------------------------
@@ -44,13 +80,16 @@ func (r *MySQLCharacterRepository) ListMails(charNo int, giftOnly bool) ([]*Mail
 	for rows.Next() {
 		m := &Mail{}
 		var isRead, isGift int
+		var optsRaw string
 		if err := rows.Scan(
 			&m.ID, &m.SenderCharNo, &m.SenderName, &m.ReceiverCharNo, &m.ReceiverName,
 			&m.Subject, &m.Body, &m.Money, &m.ItemID, &m.ItemLot, &m.ItemUpgrade,
+			&m.ItemKey, &optsRaw,
 			&isRead, &isGift, &m.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
+		m.ItemOptions = decodeMailOptions(optsRaw)
 		m.IsRead = isRead != 0
 		m.IsGift = isGift != 0
 		out = append(out, m)
@@ -61,9 +100,11 @@ func (r *MySQLCharacterRepository) ListMails(charNo int, giftOnly bool) ([]*Mail
 func (r *MySQLCharacterRepository) GetMail(mailID uint32, receiverCharNo int) (*Mail, error) {
 	m := &Mail{}
 	var isRead, isGift int
+	var optsRaw string
 	err := r.db.QueryRow("CALL usp_Mail_Get(?, ?)", mailID, receiverCharNo).Scan(
 		&m.ID, &m.SenderCharNo, &m.SenderName, &m.ReceiverCharNo, &m.ReceiverName,
 		&m.Subject, &m.Body, &m.Money, &m.ItemID, &m.ItemLot, &m.ItemUpgrade,
+		&m.ItemKey, &optsRaw,
 		&isRead, &isGift, &m.CreatedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -72,6 +113,7 @@ func (r *MySQLCharacterRepository) GetMail(mailID uint32, receiverCharNo int) (*
 	if err != nil {
 		return nil, fmt.Errorf("CALL usp_Mail_Get(%d): %w", mailID, err)
 	}
+	m.ItemOptions = decodeMailOptions(optsRaw)
 	m.IsRead = isRead != 0
 	m.IsGift = isGift != 0
 	return m, nil
@@ -85,11 +127,12 @@ func (r *MySQLCharacterRepository) SendMail(m *Mail) (uint32, error) {
 	if m.IsGift {
 		isGift = 1
 	}
+	optsRaw := encodeMailOptions(m.ItemOptions)
 	var id uint32
 	err := r.db.QueryRow(
-		"CALL usp_Mail_Send(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"CALL usp_Mail_Send(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 		m.SenderCharNo, m.SenderName, m.ReceiverCharNo, m.ReceiverName,
-		m.Subject, m.Body, m.Money, m.ItemID, m.ItemLot, m.ItemUpgrade, isGift,
+		m.Subject, m.Body, m.Money, m.ItemID, m.ItemLot, m.ItemUpgrade, m.ItemKey, optsRaw, isGift,
 	).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("CALL usp_Mail_Send: %w", err)
@@ -115,23 +158,12 @@ func (r *MySQLCharacterRepository) ClaimMailAttachments(mailID uint32, receiverC
 	if claimItem {
 		cItem = 1
 	}
-	// Actualización condicional atómica para impedir doble reclamo concurrente
-	res, err := r.db.Exec(
-		`UPDATE tMail
-		 SET nMoney       = IF(? <> 0, 0, nMoney),
-		     nItemID      = IF(? <> 0, 0, nItemID),
-		     nItemLot     = IF(? <> 0, 0, nItemLot),
-		     nItemUpgrade = IF(? <> 0, 0, nItemUpgrade),
-		     bIsRead      = 1
-		 WHERE nMailNo = ? AND nReceiverCharNo = ?
-		   AND (? = 0 OR nMoney > 0)
-		   AND (? = 0 OR nItemID > 0)`,
-		cMoney, cItem, cItem, cItem, mailID, receiverCharNo, cMoney, cItem,
-	)
-	if err != nil {
+	// Actualización condicional atómica vía SP usp_Mail_ClaimAttachments para impedir doble reclamo concurrente
+	var affected int64
+	if err := r.db.QueryRow("CALL usp_Mail_ClaimAttachments(?, ?, ?, ?)", mailID, receiverCharNo, cMoney, cItem).Scan(&affected); err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if affected == 0 {
 		return fmt.Errorf("mail attachments already claimed")
 	}
 	return nil
@@ -159,6 +191,7 @@ func (r *MemoryCharacterRepository) ListMails(charNo int, giftOnly bool) ([]*Mai
 	for _, m := range r.mails {
 		if m != nil && m.ReceiverCharNo == charNo && m.IsGift == giftOnly {
 			cp := *m
+			cp.ItemOptions = cloneMailOptions(m.ItemOptions)
 			out = append(out, &cp)
 		}
 	}
@@ -177,6 +210,7 @@ func (r *MemoryCharacterRepository) GetMail(mailID uint32, receiverCharNo int) (
 		return nil, nil
 	}
 	cp := *m
+	cp.ItemOptions = cloneMailOptions(m.ItemOptions)
 	return &cp, nil
 }
 
@@ -192,6 +226,7 @@ func (r *MemoryCharacterRepository) SendMail(m *Mail) (uint32, error) {
 	r.nextMailID++
 	cp := *m
 	cp.ID = r.nextMailID
+	cp.ItemOptions = cloneMailOptions(m.ItemOptions)
 	if cp.CreatedAt.IsZero() {
 		cp.CreatedAt = time.Now()
 	}
@@ -227,6 +262,8 @@ func (r *MemoryCharacterRepository) ClaimMailAttachments(mailID uint32, receiver
 		m.ItemID = 0
 		m.ItemLot = 0
 		m.ItemUpgrade = 0
+		m.ItemKey = 0
+		m.ItemOptions = nil
 	}
 	m.IsRead = true
 	return nil

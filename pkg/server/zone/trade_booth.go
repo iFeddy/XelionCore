@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
@@ -131,7 +132,7 @@ func sendTradeErrPacket(client *network.Client, op uint16, errCode uint16) {
 
 // 1. 0x4C01 PROTO_NC_TRADE_PROPOSE_REQ
 // Verificado en Zone.exe sp_NC_TRADE_PROPOSE_REQ (0x005925A0):
-// errores vía PROTO_NC_TRADE_PROPOSENO_ACK (0x4C04): estado inválido 0x06C2, distancia>1000 0x06C3, objetivo ocupado/booth/muerto 0x06CA, sin objetivo 0x06C8.
+// bitmask 0x46 -> 0x06C1, self/mapa/estado inválido -> 0x06C2, distancia>1000 -> 0x06C3, sin objetivo -> 0x06C8, objetivo ocupado/booth/muerto -> 0x06CA.
 func (h *Handler) handleTradeProposeReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
@@ -141,12 +142,20 @@ func (h *Handler) handleTradeProposeReq(client *network.Client, pkt *protocol.Pa
 	if err != nil {
 		return
 	}
-	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapTrade(player.CurrentMap) {
+	if !checkItemStateMask(player, 0x46) {
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C1)
+		return
+	}
+	if player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapTrade(player.CurrentMap) {
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C2)
+		return
+	}
+	if targetHandle == player.MapObjectID {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C2)
 		return
 	}
 	target := h.findPlayerByHandle(targetHandle)
-	if target == nil || target == player || target.Char == nil || target.Client == nil {
+	if target == nil || target.Char == nil || target.Client == nil {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C8)
 		return
 	}
@@ -154,7 +163,7 @@ func (h *Handler) handleTradeProposeReq(client *network.Client, pkt *protocol.Pa
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C3)
 		return
 	}
-	if target.ActiveTrade != nil || target.ActiveBooth != nil || target.State == 3 || target.State == 5 {
+	if target.ActiveTrade != nil || target.ActiveBooth != nil || target.PendingTradeFrom != 0 || !checkItemStateMask(target, 0x46) {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06CA)
 		return
 	}
@@ -185,8 +194,10 @@ func (h *Handler) handleTradeProposeYesAck(client *network.Client, pkt *protocol
 	}
 	proposer := h.findPlayerByHandle(player.PendingTradeFrom)
 	player.PendingTradeFrom = 0
-	if proposer == nil || proposer.Char == nil || proposer.Client == nil || proposer.ActiveTrade != nil || player.ActiveTrade != nil ||
-		player.State == 3 || player.State == 5 || proposer.State == 3 || proposer.State == 5 ||
+	if proposer == nil || proposer.Char == nil || proposer.Client == nil ||
+		proposer.ActiveTrade != nil || player.ActiveTrade != nil ||
+		proposer.ActiveBooth != nil || player.ActiveBooth != nil ||
+		!checkItemStateMask(player, 0x46) || !checkItemStateMask(proposer, 0x46) ||
 		!CanMapTrade(player.CurrentMap) || !CanMapTrade(proposer.CurrentMap) {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_PROPOSENO_ACK, 0x06C8)
 		return
@@ -202,6 +213,12 @@ func (h *Handler) handleTradeProposeYesAck(client *network.Client, pkt *protocol
 	}
 	proposer.ActiveTrade = sess
 	player.ActiveTrade = sess
+	if proposer.OnDeath == nil {
+		proposer.OnDeath = h.onPlayerDied
+	}
+	if player.OnDeath == nil {
+		player.OnDeath = h.onPlayerDied
+	}
 
 	_ = proposer.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_PROPOSE_ASKYES_ACK))
 
@@ -231,6 +248,32 @@ func (h *Handler) handleTradeProposeCancelCmd(client *network.Client, pkt *proto
 		}
 	}
 	h.mu.RUnlock()
+}
+
+func (h *Handler) clearPendingTradeProposals(player *ZonePlayer) {
+	if player == nil {
+		return
+	}
+	player.PendingTradeFrom = 0
+	h.mu.RLock()
+	for _, other := range h.players {
+		if other != nil && other.PendingTradeFrom == player.MapObjectID {
+			other.PendingTradeFrom = 0
+			if other.Client != nil {
+				_ = other.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_PROPOSE_CANCELED_CMD))
+			}
+		}
+	}
+	h.mu.RUnlock()
+}
+
+func (h *Handler) onPlayerDied(player *ZonePlayer) {
+	if player == nil {
+		return
+	}
+	h.clearPendingTradeProposals(player)
+	h.cancelTradeSession(player)
+	h.closePlayerBooth(player)
 }
 
 func (h *Handler) cancelTradeSession(player *ZonePlayer) {
@@ -307,6 +350,12 @@ func (h *Handler) handleTradeUpboardReq(client *network.Client, pkt *protocol.Pa
 		h.cancelTradeSession(player)
 		return
 	}
+	// Zone.exe sp_NC_TRADE_UPBOARD_REQ (0x005953A3..0x005953CB): prohibido modificar el tablero estando bloqueado -> 0x0843
+	if mine.Locked {
+		sess.mu.Unlock()
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_UPBOARDFAIL_ACK, 0x0843)
+		return
+	}
 
 	it := h.findItemAt(player.Char.ID, 9, int16(slotInven))
 	if it == nil {
@@ -314,7 +363,7 @@ func (h *Handler) handleTradeUpboardReq(client *network.Client, pkt *protocol.Pa
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_UPBOARDFAIL_ACK, 0x0843)
 		return
 	}
-	if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) {
+	if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) || h.isChargedItemDuringUse(it) {
 		sess.mu.Unlock()
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_UPBOARDFAIL_ACK, 0x0851)
 		return
@@ -393,6 +442,11 @@ func (h *Handler) handleTradeDownboardReq(client *network.Client, pkt *protocol.
 		h.cancelTradeSession(player)
 		return
 	}
+	if mine.Locked {
+		sess.mu.Unlock()
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_DOWNBOARDFAIL_ACK, 0x0843)
+		return
+	}
 	if int(slotBoard) >= maxTradeBoardSlots {
 		sess.mu.Unlock()
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_DOWNBOARDFAIL_ACK, 0x0843)
@@ -446,6 +500,12 @@ func (h *Handler) handleTradeCenBoardingReq(client *network.Client, pkt *protoco
 		h.cancelTradeSession(player)
 		return
 	}
+	// Zone.exe sp_NC_TRADE_CENBOARDING_REQ (0x005937DB..0x005937EA): prohibido modificar Cen estando bloqueado -> 0x0843
+	if mine.Locked {
+		sess.mu.Unlock()
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_CENBOARDINGFAIL_ACK, 0x0843)
+		return
+	}
 	if player.Char.TCharacterState.Money < 0 || uint64(player.Char.TCharacterState.Money) < cen {
 		sess.mu.Unlock()
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_CENBOARDINGFAIL_ACK, 0x0848)
@@ -490,6 +550,12 @@ func (h *Handler) handleTradeBoardLockReq(client *network.Client, pkt *protocol.
 		h.cancelTradeSession(player)
 		return
 	}
+	// Zone.exe sp_NC_TRADE_BOARDLOCK_REQ (0x00593A04..0x00593A20): rechazar si ya está bloqueado
+	if mine.Locked {
+		sess.mu.Unlock()
+		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_BOARDLOCKFAIL_ACK, 0x0842)
+		return
+	}
 	mine.Locked = true
 
 	_ = client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_BOARDLOCK_ACK))
@@ -516,6 +582,21 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 		return
 	}
 	mine, peerSide := sess.getSides(player.Char.ID)
+	peer := h.findPlayerByCharID(peerSide.CharID)
+	if !h.inRangeSq(player, peer, 1000000) {
+		sess.Finished = true
+		player.ActiveTrade = nil
+		if peer != nil {
+			peer.ActiveTrade = nil
+			if peer.Client != nil {
+				_ = peer.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_CANCEL_CMD))
+			}
+		}
+		if player.Client != nil {
+			_ = player.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_CANCEL_ACK))
+		}
+		return
+	}
 	if !mine.Locked {
 		sendTradeErrPacket(client, protocol.PROTO_NC_TRADE_DECIDEFAIL_ACK, 0x084A)
 		return
@@ -523,7 +604,6 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 	mine.Decided = true
 	_ = client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_DECIDE_ACK))
 
-	peer := h.findPlayerByCharID(peerSide.CharID)
 	if peer != nil && peer.Client != nil {
 		_ = peer.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_OPPOSITDECIDE_CMD))
 	}
@@ -558,8 +638,16 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 		return
 	}
 
-	itemsFromA := h.collectValidatedTradeItems(pA, &sess.SideA.Board)
-	itemsFromB := h.collectValidatedTradeItems(pB, &sess.SideB.Board)
+	itemsFromA, okA := h.collectValidatedTradeItems(pA, &sess.SideA.Board)
+	itemsFromB, okB := h.collectValidatedTradeItems(pB, &sess.SideB.Board)
+	if !okA || !okB {
+		sess.Finished = true
+		pA.ActiveTrade = nil
+		pB.ActiveTrade = nil
+		_ = pA.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+		_ = pB.Client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_TRADE_TRADEFAIL_CMD))
+		return
+	}
 	freeA := h.listFreeInvenSlots(pA.Char.ID, len(itemsFromB)+len(itemsFromA))
 	freeB := h.listFreeInvenSlots(pB.Char.ID, len(itemsFromA)+len(itemsFromB))
 
@@ -646,18 +734,29 @@ func (h *Handler) handleTradeDecideReq(client *network.Client, pkt *protocol.Pac
 	}
 }
 
-func (h *Handler) collectValidatedTradeItems(player *ZonePlayer, board *[maxTradeBoardSlots]TradeBoardSlot) []*database.Item {
+func (h *Handler) collectValidatedTradeItems(player *ZonePlayer, board *[maxTradeBoardSlots]TradeBoardSlot) ([]*database.Item, bool) {
 	var out []*database.Item
 	for _, slot := range board {
 		if !slot.Occupied {
 			continue
 		}
 		it := h.findItemAt(player.Char.ID, 9, int16(slot.InvenSlot))
-		if it != nil && it.ItemKey == slot.ItemKey {
-			out = append(out, it)
+		if it == nil || it.ItemKey != slot.ItemKey {
+			return nil, false
 		}
+		curLot := uint32(it.Flags)
+		if curLot == 0 {
+			curLot = 1
+		}
+		if curLot != slot.Lot {
+			return nil, false
+		}
+		if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) || h.isChargedItemDuringUse(it) {
+			return nil, false
+		}
+		out = append(out, it)
 	}
-	return out
+	return out, true
 }
 
 func (h *Handler) listFreeInvenSlots(charID int, limit int) []int16 {
@@ -712,7 +811,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 		ack.WriteUint16(errCode)
 		_ = client.SendPacket(ack)
 	}
-	if player.State == 3 || player.State == 5 || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapBooth(player.CurrentMap) {
+	if !checkItemStateMask(player, 0x26) || player.ActiveTrade != nil || player.ActiveBooth != nil || !CanMapBooth(player.CurrentMap) {
 		sendOpenAck(0x0A42)
 		return
 	}
@@ -724,14 +823,14 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 	if err != nil {
 		return
 	}
-	// Distancia mínima a NPCs y a otros kioscos/tiendas en el mismo mapa (Zone.exe 0x58EA8C..0x58EAA8 -> 0x0A53)
+	// Distancia mínima oficial a NPCs y a otros kioscos/tiendas en el mismo mapa (Zone.exe 0x58EA8C: push 0x190 = 400u -> 0x0A53)
 	tooClose := false
 	px, py := player.GetPosition()
 	player.CurrentMap.mu.RLock()
 	for _, npc := range player.CurrentMap.npcs {
 		dx := int64(px) - int64(npc.X)
 		dy := int64(py) - int64(npc.Y)
-		if dx*dx+dy*dy < 150*150 {
+		if dx*dx+dy*dy < 400*400 {
 			tooClose = true
 			break
 		}
@@ -741,7 +840,7 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 		h.mu.RLock()
 		for _, other := range h.players {
 			if other != nil && other != player && (other.ActiveBooth != nil || other.State == 4) && other.CurrentMap == player.CurrentMap {
-				if h.inRangeSq(player, other, 160*160) {
+				if h.inRangeSq(player, other, 400*400-1) {
 					tooClose = true
 					break
 				}
@@ -756,6 +855,10 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 
 	isSell := (flag & 0x01) != 0
 	numItems := int(flag >> 1)
+	if numItems == 0 || numItems > 18 {
+		sendOpenAck(0x0A43)
+		return
+	}
 
 	booth := &PlayerBooth{
 		OwnerHandle: player.MapObjectID,
@@ -766,14 +869,34 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 	copy(booth.Signboard[:], signBytes)
 
 	seenInvSlots := make(map[uint8]bool, numItems)
+	seenBoothSlots := make(map[uint8]bool, numItems)
+	var totalBuyCost uint64
 	for i := 0; i < numItems; i++ {
 		invSlot, err := pkt.Reader.ReadByte()
 		if err != nil {
-			break
+			sendOpenAck(0x0A43)
+			return
 		}
-		boothSlot, _ := pkt.Reader.ReadByte()
-		unitCost, _ := pkt.Reader.ReadUint64()
-		lot, _ := pkt.Reader.ReadUint16()
+		boothSlot, err := pkt.Reader.ReadByte()
+		if err != nil {
+			sendOpenAck(0x0A43)
+			return
+		}
+		unitCost, err := pkt.Reader.ReadUint64()
+		if err != nil {
+			sendOpenAck(0x0A43)
+			return
+		}
+		lot, err := pkt.Reader.ReadUint16()
+		if err != nil {
+			sendOpenAck(0x0A43)
+			return
+		}
+		if boothSlot >= 18 || seenBoothSlots[boothSlot] {
+			sendOpenAck(0x0A43)
+			return
+		}
+		seenBoothSlots[boothSlot] = true
 		if lot == 0 {
 			lot = 1
 		}
@@ -804,8 +927,11 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 			}
 			// En Zone.exe (0x0058EB6B), para tiendas de venta (isSell=true) el campo totallot del cliente
 			// no se usa (puede traer basura de stack); siempre se vende el stack completo del invSlot.
+			if curLot > math.MaxUint16 {
+				curLot = math.MaxUint16
+			}
 			entry.Lot = uint16(curLot)
-			if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) {
+			if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) || h.isChargedItemDuringUse(it) {
 				sendOpenAck(0x0A44)
 				return
 			}
@@ -813,14 +939,42 @@ func (h *Handler) handleBoothOpenReq(client *network.Client, pkt *protocol.Packe
 			entry.ItemKey = it.ItemKey
 			entry.ItemID = it.ItemID
 		} else {
-			// Modo Compra: InvenSlot lleva ID o lookup opcional
-			entry.ItemID = uint16(invSlot)
+			// Modo Compra: invSlot referencia el ítem muestra en inventario del comprador (Zone.exe StreetBoothBuy)
+			it := h.findItemAt(player.Char.ID, 9, int16(invSlot))
+			if it == nil {
+				sendOpenAck(0x0A43)
+				return
+			}
+			if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) {
+				sendOpenAck(0x0A44)
+				return
+			}
+			lineCost := unitCost * uint64(lot)
+			if totalBuyCost > uint64(math.MaxInt64)-lineCost {
+				sendOpenAck(0x0A42)
+				return
+			}
+			totalBuyCost += lineCost
+			entry.ItemID = it.ItemID
 		}
 		booth.Slots[boothSlot] = entry
+	}
+	if !isSell {
+		if player.Char.TCharacterState.Money < 0 || uint64(player.Char.TCharacterState.Money) < totalBuyCost {
+			sendOpenAck(0x0A59)
+			return
+		}
+		if len(h.listFreeInvenSlots(player.Char.ID, numItems)) < 1 {
+			sendOpenAck(0x0203)
+			return
+		}
 	}
 
 	player.ActiveBooth = booth
 	player.State = 5 // Vendor
+	if player.OnDeath == nil {
+		player.OnDeath = h.onPlayerDied
+	}
 
 	sendOpenAck(0x0A41)
 
@@ -850,8 +1004,12 @@ func (h *Handler) closePlayerBooth(player *ZonePlayer) {
 	if player.CurrentMap != nil {
 		closeBroad := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_SOMEONECLOSE_CMD)
 		closeBroad.WriteUint16(player.MapObjectID)
-		var shape [43]byte
-		closeBroad.WriteBytes(shape[:])
+		if player.Char != nil {
+			player.WriteEquipment(closeBroad)
+		} else {
+			var shape [43]byte
+			closeBroad.WriteBytes(shape[:])
+		}
 		player.CurrentMap.Broadcast(closeBroad, 0)
 
 		closedSearch := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_SEARCH_BOOTH_CLOSED_CMD)
@@ -988,7 +1146,7 @@ func (h *Handler) handleBoothItemTradeReq(client *network.Client, pkt *protocol.
 		_ = client.SendPacket(ack)
 	}
 
-	if buyer.State == 3 || buyer.State == 5 || buyer.ActiveTrade != nil {
+	if !checkItemStateMask(buyer, 0x46) || buyer.ActiveTrade != nil || buyer.ActiveBooth != nil {
 		sendAck(0x0A42)
 		return
 	}
@@ -1002,104 +1160,268 @@ func (h *Handler) handleBoothItemTradeReq(client *network.Client, pkt *protocol.
 		sendAck(0x0A5B)
 		return
 	}
-	if !h.inRangeSq(buyer, seller, 89999) {
+	if !h.inRangeSq(buyer, seller, 90000) {
 		sendAck(0x0A4C)
 		return
 	}
 
 	booth := seller.ActiveBooth
-	booth.mu.Lock()
-	defer booth.mu.Unlock()
+	autoCloseBooth := false
 
-	unlockMoney := lockTwoPlayersMoney(buyer, seller)
-	defer unlockMoney()
+	func() {
+		booth.mu.Lock()
+		defer booth.mu.Unlock()
 
-	entry, exists := booth.Slots[slot]
-	if !exists || entry == nil || reqNum > entry.Lot || !booth.IsSell {
-		sendAck(0x0A42)
-		return
-	}
-	// Anti-overflow: impedir wrap-around en UnitCost * reqNum o casteo negativo a int64
-	if entry.UnitCost > uint64(math.MaxInt64)/uint64(reqNum) {
-		sendAck(0x0A42)
-		return
-	}
-	totalCost := entry.UnitCost * uint64(reqNum)
-	if buyer.Char.TCharacterState.Money < 0 || uint64(buyer.Char.TCharacterState.Money) < totalCost {
-		sendAck(0x0A59) // Zone.exe StreetBoothSell::sb_Trade @ 0x00591AC0 ("No tienes suficiente dinero")
-		return
-	}
-	if seller.Char.TCharacterState.Money < 0 || seller.Char.TCharacterState.Money > math.MaxInt64-int64(totalCost) {
-		sendAck(0x0A42)
-		return
-	}
+		unlockMoney := lockTwoPlayersMoney(buyer, seller)
+		defer unlockMoney()
 
-	srcItem := h.findItemAt(seller.Char.ID, 9, int16(entry.InvenSlot))
-	srcLot := uint32(0)
-	if srcItem != nil {
-		srcLot = uint32(srcItem.Flags)
-		if srcLot == 0 {
-			srcLot = 1
-		}
-	}
-	if srcItem == nil || srcItem.ItemKey != entry.ItemKey || srcLot < uint32(reqNum) {
-		sendAck(0x0A43)
-		return
-	}
-
-	freeBuyerSlot, ok := h.findFreeInvenSlot(buyer.Char.ID)
-	if !ok {
-		sendAck(0x0203)
-		return
-	}
-
-	if srcLot == uint32(reqNum) {
-		if err := h.charRepo.SafeTradeAll(buyer.Char.ID, seller.Char.ID, 0, srcItem.ItemKey, 9, freeBuyerSlot); err != nil {
+		entry, exists := booth.Slots[slot]
+		if !exists || entry == nil || reqNum > entry.Lot {
 			sendAck(0x0A42)
 			return
 		}
-		h.sendCellChangeFull(seller.Client, 9, srcItem.Storage, nil, 0xFFFF)
-		srcItem.Owner = buyer.Char.ID
-		srcItem.Storage = freeBuyerSlot
-		h.sendCellChangeFull(buyer.Client, 9, freeBuyerSlot, srcItem, 0xFFFF)
-		delete(booth.Slots, slot)
-	} else {
-		if _, added := h.addItemToInventory(buyer, srcItem.ItemID, uint32(reqNum), nil); !added {
-			sendAck(0x0203)
+		// Anti-overflow: impedir wrap-around en UnitCost * reqNum o casteo negativo a int64
+		if entry.UnitCost > uint64(math.MaxInt64)/uint64(reqNum) {
+			sendAck(0x0A42)
 			return
 		}
-		h.consumeItemUnits(seller, srcItem, uint32(reqNum))
-		entry.Lot -= reqNum
+		totalCost := entry.UnitCost * uint64(reqNum)
+
+		var loggedItemKey int64
+		if booth.IsSell {
+			if buyer.Char.TCharacterState.Money < 0 || uint64(buyer.Char.TCharacterState.Money) < totalCost {
+				sendAck(0x0A59) // Zone.exe StreetBoothSell::sb_Trade @ 0x00591AC0
+				return
+			}
+			if seller.Char.TCharacterState.Money < 0 || seller.Char.TCharacterState.Money > math.MaxInt64-int64(totalCost) {
+				sendAck(0x0A42)
+				return
+			}
+
+			srcItem := h.findItemAt(seller.Char.ID, 9, int16(entry.InvenSlot))
+			srcLot := uint32(0)
+			if srcItem != nil {
+				srcLot = uint32(srcItem.Flags)
+				if srcLot == 0 {
+					srcLot = 1
+				}
+			}
+			if srcItem == nil || srcItem.ItemKey != entry.ItemKey || srcLot < uint32(reqNum) {
+				sendAck(0x0A43)
+				return
+			}
+			if h.getBelongRule(srcItem.ItemID).NoTrade || h.isItemBound(srcItem) || h.IsPetItemSummoned(seller, srcItem.ItemKey) || h.isChargedItemDuringUse(srcItem) {
+				sendAck(0x0A44)
+				return
+			}
+
+			transferredKey, okCode := h.transferStackAtomic(buyer, seller, srcItem, uint32(reqNum))
+			if okCode != 0 {
+				sendAck(okCode)
+				return
+			}
+			loggedItemKey = transferredKey
+			if srcLot == uint32(reqNum) {
+				delete(booth.Slots, slot)
+			} else {
+				entry.Lot -= reqNum
+			}
+
+			buyer.Char.TCharacterState.Money -= int64(totalCost)
+			seller.Char.TCharacterState.Money += int64(totalCost)
+			h.syncPlayerMoney(buyer)
+			h.syncPlayerMoney(seller)
+		} else {
+			// Modo Compra (StreetBoothBuy): visitor (`buyer`) vende `reqNum` unidades de `entry.ItemID` al dueño del kiosco (`seller`).
+			if seller.Char.TCharacterState.Money < 0 || uint64(seller.Char.TCharacterState.Money) < totalCost {
+				sendAck(0x0A59)
+				return
+			}
+			if buyer.Char.TCharacterState.Money < 0 || buyer.Char.TCharacterState.Money > math.MaxInt64-int64(totalCost) {
+				sendAck(0x0A42)
+				return
+			}
+			// Buscar un stack del visitor que cubra `reqNum` de `entry.ItemID` y sea transferible
+			visitorItems, _ := h.charRepo.GetCharacterItems(buyer.Char.ID)
+			var srcItem *database.Item
+			var srcLot uint32
+			for _, it := range visitorItems {
+				if it == nil || it.StorageType != 9 || it.ItemID != entry.ItemID {
+					continue
+				}
+				lot := uint32(it.Flags)
+				if lot == 0 {
+					lot = 1
+				}
+				if lot < uint32(reqNum) {
+					continue
+				}
+				if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(buyer, it.ItemKey) || h.isChargedItemDuringUse(it) {
+					continue
+				}
+				srcItem = it
+				srcLot = lot
+				break
+			}
+			if srcItem == nil || srcLot < uint32(reqNum) {
+				sendAck(0x0A43)
+				return
+			}
+
+			transferredKey, okCode := h.transferStackAtomic(seller, buyer, srcItem, uint32(reqNum))
+			if okCode != 0 {
+				sendAck(okCode)
+				return
+			}
+			loggedItemKey = transferredKey
+			if entry.Lot == reqNum {
+				delete(booth.Slots, slot)
+			} else {
+				entry.Lot -= reqNum
+			}
+
+			seller.Char.TCharacterState.Money -= int64(totalCost)
+			buyer.Char.TCharacterState.Money += int64(totalCost)
+			h.syncPlayerMoney(seller)
+			h.syncPlayerMoney(buyer)
+		}
+
+		rem := uint16(0)
+		if s2, ok := booth.Slots[slot]; ok {
+			rem = s2.Lot
+		}
+		ref := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_BUYREFRESH_CMD)
+		ref.WriteByte(slot)
+		ref.WriteUint16(rem)
+		if seller.Client != nil {
+			_ = seller.Client.SendPacket(ref)
+		}
+		_ = client.SendPacket(ref)
+
+		sendAck(0x0A41)
+
+		if h.gameLogDispatcher != nil && buyer.CurrentMap != nil {
+			h.gameLogDispatcher.EnqueueTypeC(1, buyer.Char.ID, buyer.CurrentMap.MapID, buyer.Char.XPos, buyer.Char.YPos, 0, seller.Char.ID, loggedItemKey, int(entry.ItemID), int(reqNum), int(totalCost))
+		}
+
+		if len(booth.Slots) == 0 {
+			autoCloseBooth = true
+		}
+	}()
+
+	if autoCloseBooth {
+		h.closePlayerBooth(seller)
+	}
+}
+
+// transferStackAtomic transfiere `qty` unidades de `srcItem` desde `from` hacia `to` usando
+// SafeTradeAll (stack completo), SafeTradeMerge (fusión en stack existente sin opciones) o
+// SafeTradeLot (división con copia íntegra de tItemOptions). Devuelve (itemKeyDestino, errCode=0 si OK).
+func (h *Handler) transferStackAtomic(to, from *ZonePlayer, srcItem *database.Item, qty uint32) (int64, uint16) {
+	srcLot := uint32(srcItem.Flags)
+	if srcLot == 0 {
+		srcLot = 1
+	}
+	if srcLot < qty {
+		return 0, 0x0A43
+	}
+	srcOpts, _ := h.charRepo.GetItemOptions(srcItem.ItemKey)
+
+	maxLot := uint32(1)
+	if h.itemStore != nil {
+		if info, ok := h.itemStore.GetItemInfo(srcItem.ItemID); ok && info != nil && info.MaxLot > 0 {
+			maxLot = info.MaxLot
+		}
 	}
 
-	buyer.Char.TCharacterState.Money -= int64(totalCost)
-	seller.Char.TCharacterState.Money += int64(totalCost)
-	h.syncPlayerMoney(buyer)
-	h.syncPlayerMoney(seller)
-
-	rem := uint16(0)
-	if s2, ok := booth.Slots[slot]; ok {
-		rem = s2.Lot
+	// 1. Intentar fusión atómica (SafeTradeMerge) si el ítem es apilable y no tiene opciones personalizadas
+	if maxLot > 1 && len(srcOpts) == 0 {
+		dstItems, err := h.charRepo.GetCharacterItems(to.Char.ID)
+		if err == nil {
+			for _, dst := range dstItems {
+				if dst == nil || dst.StorageType != 9 || dst.ItemID != srcItem.ItemID {
+					continue
+				}
+				dstLot := uint32(dst.Flags)
+				if dstLot == 0 {
+					dstLot = 1
+				}
+				if dstLot+qty > maxLot {
+					continue
+				}
+				isDel := byte(0)
+				if srcLot == qty {
+					isDel = 1
+				}
+				if err := h.charRepo.SafeTradeMerge(to.Char.ID, dst.ItemKey, 0, from.Char.ID, srcItem.ItemKey, 0, 0, int64(qty), isDel); err != nil {
+					return 0, 0x0A42
+				}
+				dst.Flags = int32(dstLot + qty)
+				if isDel == 1 {
+					h.sendCellChangeFull(from.Client, 9, srcItem.Storage, nil, 0xFFFF)
+				} else {
+					srcItem.Flags = int32(srcLot - qty)
+					h.sendCellChangeFull(from.Client, 9, srcItem.Storage, srcItem, 0xFFFF)
+				}
+				h.sendCellChangeFull(to.Client, 9, dst.Storage, dst, 0xFFFF)
+				return dst.ItemKey, 0
+			}
+		}
 	}
-	ref := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_BUYREFRESH_CMD)
-	ref.WriteByte(slot)
-	ref.WriteUint16(rem)
-	if seller.Client != nil {
-		_ = seller.Client.SendPacket(ref)
-	}
-	_ = client.SendPacket(ref)
 
-	sendAck(0x0A41)
-
-	if h.gameLogDispatcher != nil && buyer.CurrentMap != nil {
-		h.gameLogDispatcher.EnqueueTypeC(1, buyer.Char.ID, buyer.CurrentMap.MapID, buyer.Char.XPos, buyer.Char.YPos, 0, seller.Char.ID, entry.ItemKey, int(entry.ItemID), int(reqNum), int(totalCost))
+	freeSlot, ok := h.findFreeInvenSlot(to.Char.ID)
+	if !ok {
+		return 0, 0x0203
 	}
+
+	// 2. Stack completo -> SafeTradeAll (mueve ItemKey + todas las tItemOptions sin pérdida)
+	if srcLot == qty {
+		if err := h.charRepo.SafeTradeAll(to.Char.ID, from.Char.ID, 0, srcItem.ItemKey, 9, freeSlot); err != nil {
+			return 0, 0x0A42
+		}
+		h.sendCellChangeFull(from.Client, 9, srcItem.Storage, nil, 0xFFFF)
+		srcItem.Owner = to.Char.ID
+		srcItem.Storage = freeSlot
+		h.sendCellChangeFull(to.Client, 9, freeSlot, srcItem, 0xFFFF)
+		return srcItem.ItemKey, 0
+	}
+
+	// 3. Stack parcial hacia slot vacío -> SafeTradeLot + preservación de tItemOptions
+	newKey := time.Now().UnixNano()
+	if newKey == srcItem.ItemKey {
+		newKey++
+	}
+	if err := h.charRepo.SafeTradeLot(to.Char.ID, newKey, 9, freeSlot, int(srcItem.ItemID), int(qty), 0, from.Char.ID, srcItem.ItemKey, 0, 0, int64(qty)); err != nil {
+		return 0, 0x0A42
+	}
+	for k, v := range srcOpts {
+		_ = h.charRepo.SetItemOption(newKey, k, v)
+	}
+	srcItem.Flags = int32(srcLot - qty)
+	h.sendCellChangeFull(from.Client, 9, srcItem.Storage, srcItem, 0xFFFF)
+	newItem := &database.Item{
+		ItemKey:     newKey,
+		Owner:       to.Char.ID,
+		StorageType: 9,
+		Storage:     freeSlot,
+		ItemID:      srcItem.ItemID,
+		Flags:       int32(qty),
+	}
+	h.sendCellChangeFull(to.Client, 9, freeSlot, newItem, 0xFFFF)
+	return newKey, 0
 }
 
 // 6. 0x6810 PROTO_NC_BOOTH_INTERIORSTART_REQ
 func (h *Handler) handleBoothInteriorStartReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.CurrentMap == nil {
+		return
+	}
+	// Zone.exe sp_NC_BOOTH_INTERIORSTART_REQ (0x0058E702): requiere estado válido y permiso de mapa
+	if (!checkItemStateMask(player, 0x26) && player.ActiveBooth == nil) || player.ActiveTrade != nil || !CanMapBooth(player.CurrentMap) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_INTERIORSTART_ACK)
+		ack.WriteUint16(0x0A42)
+		_ = client.SendPacket(ack)
 		return
 	}
 	sign, _ := pkt.Reader.ReadBytes(30)
@@ -1115,7 +1437,7 @@ func (h *Handler) handleBoothInteriorStartReq(client *network.Client, pkt *proto
 	player.CurrentMap.Broadcast(broad, 0)
 }
 
-// 7. 0x6813 PROTO_NC_BOOTH_SEARCH_ITEM_LIST_CATEGORIZED_REQ (contra MarketSearchInfo.shn / ItemInfoServer.shn)
+// 7. 0x6813 PROTO_NC_BOOTH_SEARCH_ITEM_LIST_CATEGORIZED_REQ (contra MarketSearchInfo.shn / ItemInfo.shn)
 func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.CurrentMap == nil {
@@ -1126,7 +1448,19 @@ func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client
 		return
 	}
 	onlyMyClass, _ := pkt.Reader.ReadByte()
-	_, _ = pkt.Reader.ReadByte()
+	bIsFirst, _ := pkt.Reader.ReadByte()
+	_ = bIsFirst
+
+	// Zone.exe sp_NC_BOOTH_SEARCH_ITEM_LIST_CATEGORIZED_REQ (0x00439D18..0x00439D38): cooldown de 3s -> 0x31D8
+	now := time.Now()
+	if !player.LastBoothSearchAt.IsZero() && now.Sub(player.LastBoothSearchAt) < 3*time.Second {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_SEARCH_ITEM_LIST_CATEGORIZED_ACK)
+		ack.WriteUint16(0x31D8)
+		ack.WriteByte(0)
+		_ = client.SendPacket(ack)
+		return
+	}
+	player.LastBoothSearchAt = now
 
 	type searchMatch struct {
 		handle    uint32
@@ -1134,6 +1468,7 @@ func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client
 		unitPrice uint64
 		inform    []byte
 	}
+	const maxBoothSearchItems = 25 // Zone.exe @ 0x00439F35: mov ecx, 0x19
 	var matches []searchMatch
 
 	h.mu.RLock()
@@ -1144,16 +1479,20 @@ func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client
 		b := p.ActiveBooth
 		b.mu.Lock()
 		for _, s := range b.Slots {
-			if category != 0 && h.itemStore != nil {
+			if h.itemStore != nil {
 				if info, ok := h.itemStore.GetItemInfo(s.ItemID); ok && info != nil {
-					if cat := h.getMarketSearchType(info.InxName); cat != 0 && cat != category {
-						continue
+					if category != 0 {
+						if cat := h.getMarketSearchType(info.InxName); cat != category {
+							continue
+						}
 					}
-					if onlyMyClass != 0 {
+					if onlyMyClass != 0 && player.Char != nil {
 						if can, know := h.itemStore.CanUseItemByClassID(s.ItemID, player.Char.Job); know && !can {
 							continue
 						}
 					}
+				} else if category != 0 {
+					continue
 				}
 			}
 			it := h.findItemAt(p.Char.ID, 9, int16(s.InvenSlot))
@@ -1167,12 +1506,12 @@ func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client
 				unitPrice: s.UnitCost,
 				inform:    inform,
 			})
-			if len(matches) >= 50 {
+			if len(matches) >= maxBoothSearchItems {
 				break
 			}
 		}
 		b.mu.Unlock()
-		if len(matches) >= 50 {
+		if len(matches) >= maxBoothSearchItems {
 			break
 		}
 	}
@@ -1197,7 +1536,11 @@ func (h *Handler) handleBoothSearchItemListCategorizedReq(client *network.Client
 
 // 8. 0x6815 PROTO_NC_BOOTH_SEARCH_BOOTH_POSITION_REQ
 func (h *Handler) handleBoothSearchBoothPositionReq(client *network.Client, pkt *protocol.Packet) {
-	_, err := pkt.Reader.ReadUint32() // nBoothItemHandle
+	player, ok := h.getPlayer(client)
+	if !ok || player == nil {
+		return
+	}
+	itemHandle, err := pkt.Reader.ReadUint32() // nBoothItemHandle
 	if err != nil {
 		return
 	}
@@ -1205,9 +1548,41 @@ func (h *Handler) handleBoothSearchBoothPositionReq(client *network.Client, pkt 
 	if err != nil {
 		return
 	}
-	owner := h.findPlayerByHandle(ownerHandle)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_BOOTH_SEARCH_BOOTH_POSITION_ACK)
-	if owner == nil || owner.Char == nil || owner.ActiveBooth == nil {
+	// Zone.exe sp_NC_BOOTH_SEARCH_BOOTH_POSITION_REQ (0x0043A1BA..0x0043A1F6)
+	if ownerHandle == 0xFFFF {
+		ack.WriteUint16(0x31D1)
+		ack.WriteUint16(ownerHandle)
+		ack.WriteUint32(0)
+		ack.WriteUint32(0)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if itemHandle == 0xFFFFFFFF {
+		ack.WriteUint16(0x31D2)
+		ack.WriteUint16(ownerHandle)
+		ack.WriteUint32(0)
+		ack.WriteUint32(0)
+		_ = client.SendPacket(ack)
+		return
+	}
+	owner := h.findPlayerByHandle(ownerHandle)
+	itemStillExists := false
+	if owner != nil && owner.Char != nil && owner.ActiveBooth != nil && owner.CurrentMap == player.CurrentMap {
+		if itemHandle == 0 {
+			itemStillExists = true
+		} else {
+			owner.ActiveBooth.mu.Lock()
+			for _, s := range owner.ActiveBooth.Slots {
+				if s != nil && s.ItemHandle == itemHandle {
+					itemStillExists = true
+					break
+				}
+			}
+			owner.ActiveBooth.mu.Unlock()
+		}
+	}
+	if !itemStillExists {
 		ack.WriteUint16(0x31D3)
 		ack.WriteUint16(ownerHandle)
 		ack.WriteUint32(0)

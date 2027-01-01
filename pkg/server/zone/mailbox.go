@@ -2,6 +2,7 @@ package zone
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/iFeddy/XelionCore/pkg/database"
@@ -220,15 +221,24 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 	}
 
 	var attachedItem *database.Item
-	if itemSlotU32 != 0xFFFFFFFF && itemSlotU32 < 192 {
+	var attachedOpts map[int16]int64
+	if itemSlotU32 != 0xFFFFFFFF {
+		maxSlots := h.charBagMaxSlots(player.Char.ID, 9)
+		if itemSlotU32 >= uint32(maxSlots) {
+			sendAck(4) // slot fuera de rango
+			return
+		}
 		attachedItem = h.findItemAt(player.Char.ID, 9, int16(itemSlotU32))
 		if attachedItem == nil {
 			sendAck(4) // ítem no encontrado
 			return
 		}
-		if h.isItemBound(attachedItem) {
-			sendAck(5) // ítem ligado no transferible
+		if h.getBelongRule(attachedItem.ItemID).NoTrade || h.isItemBound(attachedItem) || h.IsPetItemSummoned(player, attachedItem.ItemKey) || h.isChargedItemDuringUse(attachedItem) {
+			sendAck(5) // ítem intransferible / ligado / mascota invocada / cash en uso
 			return
+		}
+		if opts, optErr := h.charRepo.GetItemOptions(attachedItem.ItemKey); optErr == nil && len(opts) > 0 {
+			attachedOpts = opts
 		}
 	}
 
@@ -248,8 +258,12 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 		if mail.ItemLot <= 0 {
 			mail.ItemLot = 1
 		}
-		mail.ItemUpgrade = 0
-		// Anti-duplicación: remover el ítem ANTES de crear el correo; si SendMail falla, revertir.
+		mail.ItemKey = attachedItem.ItemKey
+		mail.ItemOptions = attachedOpts
+		if upg, ok := attachedOpts[iotUpgradeGrade]; ok && upg > 0 {
+			mail.ItemUpgrade = uint8(upg)
+		}
+		// Anti-duplicación: remover el ítem ANTES de crear el correo; si SendMail falla, revertir con todas sus tItemOptions.
 		if err := h.charRepo.DeleteItem(attachedItem.ItemKey); err != nil {
 			sendAck(6)
 			return
@@ -258,7 +272,11 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 
 	if _, err := h.charRepo.SendMail(mail); err != nil {
 		if attachedItem != nil {
-			_ = h.charRepo.CreateItem(attachedItem)
+			if cErr := h.charRepo.CreateItem(attachedItem); cErr == nil {
+				for k, v := range attachedOpts {
+					_ = h.charRepo.SetItemOption(attachedItem.ItemKey, k, v)
+				}
+			}
 		}
 		sendAck(6)
 		return
@@ -270,10 +288,21 @@ func (h *Handler) handleMailSendReq(client *network.Client, pkt *protocol.Packet
 		h.syncPlayerMoney(player)
 	}
 	if attachedItem != nil {
-		h.sendCellChange(client, 9, attachedItem.Storage, nil, 0xFFFF)
+		h.sendCellChangeFull(client, 9, attachedItem.Storage, nil, 0xFFFF)
 	}
 
 	sendAck(0)
+
+	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
+		var itemKey int64
+		var itemID, itemLot int
+		if attachedItem != nil {
+			itemKey = attachedItem.ItemKey
+			itemID = int(attachedItem.ItemID)
+			itemLot = int(mail.ItemLot)
+		}
+		h.gameLogDispatcher.EnqueueTypeC(2, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, targetChar.ID, itemKey, itemID, itemLot, int(money))
+	}
 
 	// Notificar al destinatario si está conectado en esta zona
 	h.mu.RLock()
@@ -337,7 +366,13 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 		return
 	}
 
+	if wantMoney && (player.Char.TCharacterState.Money < 0 || player.Char.TCharacterState.Money > math.MaxInt64-m.Money) {
+		sendClaimAck(3) // overflow de Cen
+		return
+	}
+
 	var freeSlot int16 = -1
+	var newItem *database.Item
 	if wantItem {
 		slot, hasFree := h.findFreeInvenSlotExcluding(player.Char.ID, -1)
 		if !hasFree {
@@ -345,9 +380,41 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 			return
 		}
 		freeSlot = slot
+
+		lot := m.ItemLot
+		if lot <= 0 {
+			lot = 1
+		}
+		newItem = &database.Item{
+			ItemKey:     m.ItemKey,
+			Owner:       player.Char.ID,
+			ItemID:      m.ItemID,
+			StorageType: 9,
+			Storage:     freeSlot,
+			Flags:       lot,
+		}
+		// Crear ítem + restaurar 100% de tItemOptions antes de limpiar tMail;
+		// player.moneyMu serializa reclamos del mismo personaje y si ClaimMailAttachments falla hacemos rollback.
+		if err := h.charRepo.CreateItem(newItem); err != nil {
+			sendClaimAck(3)
+			return
+		}
+		if len(m.ItemOptions) > 0 {
+			for k, v := range m.ItemOptions {
+				_ = h.charRepo.SetItemOption(newItem.ItemKey, k, v)
+			}
+		} else {
+			h.initItemDefaultOptions(newItem)
+			if m.ItemUpgrade > 0 {
+				_ = h.charRepo.SetItemOption(newItem.ItemKey, iotUpgradeGrade, int64(m.ItemUpgrade))
+			}
+		}
 	}
 
 	if err := h.charRepo.ClaimMailAttachments(mailID, player.Char.ID, wantMoney, wantItem); err != nil {
+		if newItem != nil {
+			_ = h.charRepo.DeleteItem(newItem.ItemKey)
+		}
 		sendClaimAck(3)
 		return
 	}
@@ -356,26 +423,62 @@ func (h *Handler) handleMailClaimReq(client *network.Client, pkt *protocol.Packe
 		player.Char.TCharacterState.Money += m.Money
 		h.syncPlayerMoney(player)
 	}
-	if wantItem {
-		lot := m.ItemLot
-		if lot <= 0 {
-			lot = 1
-		}
-		newItem := &database.Item{
-			Owner:       player.Char.ID,
-			ItemID:      m.ItemID,
-			StorageType: 9,
-			Storage:     freeSlot,
-			Flags:       lot,
-		}
-		if err := h.charRepo.CreateItem(newItem); err == nil {
-			h.initItemDefaultOptions(newItem)
-			h.sendCellChangeFull(client, 9, freeSlot, newItem, 0xFFFF)
-		}
+	if newItem != nil {
+		h.sendCellChangeFull(client, 9, freeSlot, newItem, 0xFFFF)
 	}
 
 	sendClaimAck(0)
 	h.sendMailListAck(client, player.Char.ID, m.IsGift)
+
+	if h.gameLogDispatcher != nil && player.CurrentMap != nil {
+		var claimedMoney int
+		if wantMoney {
+			claimedMoney = int(m.Money)
+		}
+		var itemKey int64
+		var itemID, itemLot int
+		if newItem != nil {
+			itemKey = newItem.ItemKey
+			itemID = int(newItem.ItemID)
+			itemLot = int(newItem.Flags)
+		}
+		h.gameLogDispatcher.EnqueueTypeC(3, player.Char.ID, player.CurrentMap.MapID, player.Char.XPos, player.Char.YPos, 0, m.SenderCharNo, itemKey, itemID, itemLot, claimedMoney)
+	}
+}
+
+// handleMailAttachReq (0xD809): pre-validación de adjunto de inventario antes de enviar correo.
+func (h *Handler) handleMailAttachReq(client *network.Client, pkt *protocol.Packet) {
+	player, ok := h.getPlayer(client)
+	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
+		return
+	}
+	sendAck := func(errCode uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MAIL_SEND_ACK)
+		ack.WriteUint16(errCode)
+		_ = client.SendPacket(ack)
+	}
+	if !checkItemStateMask(player, 0x46) || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		sendAck(1)
+		return
+	}
+	slot, err := pkt.Reader.ReadByte()
+	if err != nil {
+		return
+	}
+	if int16(slot) >= h.charBagMaxSlots(player.Char.ID, 9) {
+		sendAck(4)
+		return
+	}
+	it := h.findItemAt(player.Char.ID, 9, int16(slot))
+	if it == nil {
+		sendAck(4)
+		return
+	}
+	if h.getBelongRule(it.ItemID).NoTrade || h.isItemBound(it) || h.IsPetItemSummoned(player, it.ItemKey) || h.isChargedItemDuringUse(it) {
+		sendAck(5)
+		return
+	}
+	sendAck(0)
 }
 
 // handleMailDeleteReq (0xD812): eliminar un correo (o todos los leídos sin adjuntos si deleteAll=1).

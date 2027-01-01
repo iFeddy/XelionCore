@@ -291,6 +291,8 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.handleMailReadReq(client, pkt)
 	case protocol.PROTO_NC_MAIL_SEND_REQ:
 		h.handleMailSendReq(client, pkt)
+	case protocol.PROTO_NC_MAIL_ATTACH_REQ:
+		h.handleMailAttachReq(client, pkt)
 	case protocol.PROTO_NC_MAIL_CLAIM_REQ:
 		h.handleMailClaimReq(client, pkt)
 	case protocol.PROTO_NC_MAIL_DELETE_REQ:
@@ -664,6 +666,7 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 	h.mu.Unlock()
 
 	if exists && player != nil {
+		h.clearPendingTradeProposals(player)
 		h.cancelTradeSession(player)
 		h.closePlayerBooth(player)
 		if player.CurrentMap != nil {
@@ -769,6 +772,9 @@ func (h *Handler) getPlayer(client *network.Client) (*ZonePlayer, bool) {
 func (h *Handler) RegisterPlayerForTest(p *ZonePlayer) {
 	if p == nil || p.Client == nil {
 		return
+	}
+	if p.OnDeath == nil {
+		p.OnDeath = h.onPlayerDied
 	}
 	h.mu.Lock()
 	h.players[p.Client] = p
