@@ -705,8 +705,11 @@ func TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine(t *testing.T) {
 	p, conn := newTestClientAndPlayer(t, repo, ds, zMap, h, 9541, "HighRoller", 60, 1000, 1000)
 	p.Char.TCharacterState.Money = 1000000
 
-	// 1. Dept 12: PROTO_NC_ITEM_DICE_GAME_START_REQ
-	diceBuf := []byte{11, 0, 1}
+	// 1. Dept 12: PROTO_NC_ITEM_DICE_GAME_START_REQ (requiere ZoneDroppedItem vivo en zMap, exe 0x00517D78)
+	dropItem := zMap.SpawnMonsterDrop(1001, 1, 0, 1000, 1000, 0, 0, 0, true, false, nil)
+	diceBuf := make([]byte, 3)
+	binary.LittleEndian.PutUint16(diceBuf[0:2], dropItem.Handle)
+	diceBuf[2] = 1
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_ITEM_DICE_GAME_START_REQ, diceBuf))
 	if len(conn.findByOpcode(protocol.PROTO_NC_ITEM_DICE_GAME_START_ACK)) == 0 || len(conn.findByOpcode(protocol.PROTO_NC_ITEM_DICE_GAME_RESULT_CMD)) == 0 {
 		t.Fatalf("expected PROTO_NC_ITEM_DICE_GAME_START_ACK and RESULT_CMD")
@@ -725,24 +728,23 @@ func TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine(t *testing.T) {
 		t.Fatalf("expected 500 CasinoCoins after COIN_BUY_REQ, got %d", p.CasinoCoins)
 	}
 
-	// 3. Dept 43: DICE_TAISAI
+	// 3. Dept 43: DICE_TAISAI (layout oficial 10B: uint32 betType + uint32 amount + uint16 betIdx)
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_GAME_JOIN_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_RANK_REQ, nil))
 	modeBuf := make([]byte, 4)
 	binary.LittleEndian.PutUint32(modeBuf, 1)
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_GAME_MODE_CHANGE_REQ, modeBuf))
 
-	betBuf := make([]byte, 19)
-	binary.LittleEndian.PutUint64(betBuf[0:8], 10)
-	binary.LittleEndian.PutUint16(betBuf[8:10], 1)
-	betBuf[10] = 0
-	binary.LittleEndian.PutUint64(betBuf[11:19], 20)
+	betBuf := make([]byte, 10)
+	binary.LittleEndian.PutUint32(betBuf[0:4], 0)  // Small
+	binary.LittleEndian.PutUint32(betBuf[4:8], 20) // 20 Cen/Coins
+	binary.LittleEndian.PutUint16(betBuf[8:10], 1) // betIdx = 1
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_BETTING_REQ, betBuf))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_DICE_ROLL_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_LARGE_AMOUNT_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_EXPECT_INCOME_MONEY_REQ, []byte{0, 0}))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_RECEIPT_INCOME_MONEY_REQ, []byte{0, 0}))
-	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_BETTING_CANCEL_REQ, betBuf[:10]))
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_BETTING_CANCEL_REQ, betBuf))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_DICE_TAISAI_GAME_LEAVE_REQ, nil))
 	if len(conn.findByOpcode(protocol.PROTO_NC_DICE_TAISAI_GAME_JOIN_ACK)) == 0 ||
 		len(conn.findByOpcode(protocol.PROTO_NC_DICE_TAISAI_DICE_ROLL_RESULT_CMD)) == 0 {
@@ -756,13 +758,13 @@ func TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine(t *testing.T) {
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_ALL_RANK_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_CURR_RANK_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_BETTING_REQ, betBuf))
-	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_BETTING_CANCEL_REQ, betBuf[:10]))
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_BETTING_CANCEL_REQ, betBuf))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_LARGE_AMOUNT_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_DICE_TAISAI_GAME_LEAVE_REQ, nil))
 
-	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_SLOTMACHINE_GAME_JOIN_REQ, nil))
+	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_SLOTMACHINE_GAME_JOIN_REQ, []byte{1, 0, 0, 0}))
 	slotStart := make([]byte, 4)
-	binary.LittleEndian.PutUint32(slotStart, 10)
+	binary.LittleEndian.PutUint32(slotStart, 1) // 1 línea activa
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_SLOTMACHINE_START_REQ, slotStart))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_SLOTMACHINE_STOPBUTTON_REQ, nil))
 	h.HandlePacket(p.Client, buildTestPacket(protocol.PROTO_NC_GAMBLE_SLOTMACHINE_WHEELSTOP_REQ, nil))

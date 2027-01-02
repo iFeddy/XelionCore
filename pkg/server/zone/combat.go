@@ -2706,6 +2706,7 @@ func (h *Handler) ExecuteAutoAttack(player *ZonePlayer, now time.Time) {
 	switch e := targetEntity.(type) {
 	case *ZoneMonster:
 		if dmg > 0 {
+			dmg = player.ApplyWeaponTitleDamageBonus(e.MobID, dmg)
 			BreakCaptivateOnDamage(player.CurrentMap, e)
 		}
 		restHP, isDead = player.CurrentMap.ApplyDamageToMonster(e, player, dmg)

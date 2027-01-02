@@ -230,3 +230,44 @@ data/MiniHouseFurniture.shn      # 101 filas   | 150B     (17/17 cols: Handle, I
 data/MiniHouseFurnitureObjEffect.shn # 13 filas | 212B    (18/18 cols: Handle, ItemID, EffectEnum, EffectIndex, ApplyRange[0..4], UseRange[0..4], NeedItem, NeedMoney, EffectName, EffectSound -> handleMiniHouseFurnitureEffectReq + DeleteMiniHouseEffectResource + AbState)
 data/MiniHouseObjAni.shn         # 200 filas   | 41B      (14/14 cols: Handle, ItemID, AniGroupIDMaxNum, AniGroupID, EventCode, NextAniHandle, ActorMaxNum, Actor01..03, ActeeMaxNum, Actee01..03 -> handleMiniHouseCharActionReq)
 data/Client/MHEmotion.shn        # 117 filas   | 63B      (8/8 cols | Referencia cliente: MHEmotionID, ActionViewInfo, ActionIndex, EventCode, LegEventCode, Name, IconIndex, IconFile -> ValidEmotes en handleMiniHouseFurnitureEmotionReq)
+
+## Departamento de Títulos de Arma, Títulos de Personaje y Álbum de Colección / Cartas (NC_WT Dept 23, NC_CT Dept 24, NC_COLLECT Dept 49)
+# Nota: Auditoría 1:1 contra re/XelZone.exe (0x0059E410, 0x005CB100, 0x00628560, 0x00628D60, 0x00628EF0) + re/pdo/Zone.pdb + docs/Servicios/Zone.md + database/procedures_character.sql (TestAudit09_WT_ItemInvenBitfield_3Slots_UserTitle_CombatBonus, TestAudit09_CT_Persistence_AbState_Permit_KilledByMob, TestAudit09_Collect_RewardType_MultiChoice_CardRegistValidation, TestFase13_TitlesDept24AndCardCollectionDept49).
+# Tablas compartidas ya listadas arriba (ampliadas al 100% en runtime): data/WeaponTitleData.shn (MinAdd/MaxAdd + SP1..3 en RecalculateEquipmentStatsWithDetails + ApplyWeaponTitleDamageBonus + 3 slots mobkills[3] + UserTitle p_Item_GetTitle), data/CharacterTitleStateServer.shn (ApplyCharacterTitleState en handleCTSetCurrentReq y login).
+
+data/CharacterTitleData.shn          # 150 filas   | 174B     (15/15 cols: Type, Permit, Refresh, Title0..3, Value0..3, Fame0..3 -> BuildTitleCatalog, handleCTSetCurrentReq, UnlockOrAdvanceTitle, OnMonsterKilledTitles, OnPlayerLevelUpTitles, OnPlayerKilledByMobTitles, persistencia equipada via TitleElementCurrentSentinel)
+data/View/CharacterTitleStateView.shn # 901 filas  | 263B     (3/3 cols | Referencia cliente: Type, TitleLV, Descript + ChecksumEngine)
+data/CollectCard.shn                 # 437 filas   | 44B      (4/4 cols: CC_CardID, CC_ItemInx, CC_CardGradeType, CC_CardMobGroup -> BuildCollectCatalog, CheckRewardCondition, handleCollectCardRegistReq)
+data/CollectCardDropRate.shn         # 437 filas   | 6B       (2/2 cols: CC_CardID, CC_CardGetRate -> drops.go + sorteo ponderado en grantRandomMobCard)
+data/CollectCardGroupDesc.shn        # 301 filas   | 70B      (2/2 cols | Referencia cliente: CC_CardMobGroup, CC_MobGroupName)
+data/CollectCardMobGroup.shn         # 1278 filas  | 38B      (2/2 cols: CC_MobInx, CC_CardMobGroup -> CardsForMob en drops.go)
+data/CollectCardReward.shn           # 32 filas    | 76B      (5/5 cols: CC_RewardID, CC_CardRewardType, CC_CardLot, CC_RewardItemInx, CC_RewardLot -> RewardChoicesByID multi-opción + CheckRewardCondition 0x00628D60 + códigos 0x2BA8..0x2BAC)
+data/CollectCardStarRate.shn         # 12 filas    | 9B       (3/3 cols: CC_CardGradeType, CC_StarLot, CC_StarRate -> RollStar en grantRandomMobCard y handleCollectCardRegistReq)
+data/CollectCardTitle.shn            # 65 filas    | 38B      (2/2 cols: Type, CC_ItemInx -> CardTitleByItemInx en handleCollectCardRegistReq)
+data/View/CollectCardView.shn        # 437 filas   | 389B     (6/6 cols | Referencia cliente: CC_CardID, CC_CardFileName, CC_CardName, CC_CardDesc, CC_MobInx, CC_CardSeason + ChecksumEngine)
+
+## Departamento de Casino, Dados (Dice / Taisai) y Máquinas de Apuestas (Gamble / Slot Machine) (NC_DICE_TAISAI Dept 43 — 46 opcodes, NC_GAMBLE Dept 47 — 80 opcodes)
+# Nota: Auditoría 1:1 contra re/XelZone.exe (so_mh_DiceTaiSai_CanBetting 0x00513020, sp_NC_GAMBLE_COIN_BUY/SELL_REQ 0x00616330/0x00616770, SMS_Start/StopButton/WheelStop 0x0061F540/0x0061F6E0/0x0061F930) + re/pdo/Zone.pdb + docs/Servicios/Zone.md + database/procedures_character.sql (TestAudit10_Casino22SHNs_ExactSchemaAndValues, TestAudit10_CasinoCoinExchangeTaxAndDailyLimit, TestAudit10_DiceTaiSaiBettingWireLayoutAnd52BetTypes, TestAudit10_SlotMachineStateMachineAndPacketLengthsAndDisconnectCleanup, TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine).
+# Tabla compartida ya listada arriba (ampliada con TickBelongDice1s en gameloop.go): data/BelongDice.shn.
+
+data/DiceGame.shn                    # 5 filas     | 46B      (14/14 cols: ItemID, UseMinLv, GetSysRate, GetMasterRate, MinGetMoney, MaxBetMoney, CastTime, DelayTime, WinCode[0..2], LoseCode[0..2] -> BuildCasinoCatalog, syncMiniHouseDiceConfigLocked, handleDiceTaisai*)
+data/DiceDividind.shn                # 1 fila      | 33B      (16/16 cols: DividendRate[0..14], AnyTriple -> evaluateDiceTaiSaiBet 52 tipos de apuesta)
+data/DiceRate.shn                    # 216 filas   | 6B       (1/1 cols: Rate -> rollWeightedThreeDice Dept 43)
+data/GBBanTime.shn                   # 1 fila      | 14B      (3/3 cols: GameType, GB_Ban, GB_BanTime -> casinoBanDuration en SlotMachine Join/Leave)
+data/GBDiceDividind.shn              # 1 fila      | 33B      (16/16 cols: DividendRate[0..14], AnyTriple -> evaluateDiceTaiSaiBet Dept 47)
+data/GBDiceGame.shn                  # 1 fila      | 10B      (3/3 cols: MaxBetMoney, CastTime, DelayTime -> handleGambleDiceTaisai* y TickGambleDice1s)
+data/GBDiceRate.shn                  # 216 filas   | 6B       (1/1 cols: Rate -> rollWeightedThreeDice Dept 47)
+data/GBEventCode.shn                 # 14 filas    | 14B      (3/3 cols: GameType, GB_ANI, GB_ECode -> casinoEventCode emociones victoria/derrota)
+data/GBExchangeMaxCoin.shn           # 125 filas   | 7B       (2/2 cols: Level, ExchangeMaxCoin -> casinoExchangeMaxForLevel en handleGambleCoinBuyReq)
+data/GBHouse.shn                     # 1 fila      | 13B      (5/5 cols: GB_GameMoney, GB_ExchangeTax, GB_ResetTimeHour/Min/Sec -> handleGambleCoinBuyReq/SellReq/VipCard)
+data/GBJoinGameMember.shn            # 2 filas     | 8B       (3/3 cols: GameType, MinJoinMember, MaxJoinMember -> casinoJoinLimits en DiceTaisai y SlotMachine)
+data/GBReward.shn                    # 1 fila      | 42B      (3/3 cols: GameType, RewardType, Item_INX -> recompensa extra en Jackpot de SlotMachine)
+data/GBTaxRate.shn                   # 2 filas     | 14B      (4/4 cols: GameType, GB_TaxRate, GB_JPSave, GB_JPSaveRate -> tasas de Taisai y ahorro Jackpot de SlotMachine)
+data/GBSMAll.shn                     # 9 filas     | 7B       (4/4 cols: GBSM_GroupID, GBSM_Num, GBSM_RatioAll, GBSM_IsJP -> computeSlotSpinResult)
+data/GBSMBetCoin.shn                 # 3 filas     | 8B       (2/2 cols: GBSMBet, GBSMCoin -> resolveSlotMachineNPCBetUnit)
+data/GBSMCardRate.shn                # 9 filas     | 8B       (2/2 cols: GBSMCard, GBSM_CardRate -> rollWeightedSlotCard)
+data/GBSMCenter.shn                  # 1 fila      | 5B       (2/2 cols: GBSM_GroupID, GBSM_RatioCenter -> computeSlotSpinResult)
+data/GBSMGroup.shn                   # 12 filas    | 7B       (2/2 cols: GBSM_GroupID, GBSMCard -> cardMatchesSlotGroup)
+data/GBSMJPRate.shn                  # 4 filas     | 14B      (3/3 cols: GBSM_MinCount, GBSM_MaxCount, GBSM_JPRate -> resolveSlotJPRate)
+data/GBSMLine.shn                    # 11 filas    | 6B       (3/3 cols: GBSM_GroupID, GBSM_Num, GBSM_RatioLine -> computeSlotSpinResult 8 líneas)
+data/GBSMNPC.shn                     # 24 filas    | 38B      (2/2 cols: GBSM_MobInx, GBSMBet -> resolveSlotMachineNPCBetUnit y handleGambleTypeAndWhereStandReq)

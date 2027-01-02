@@ -546,6 +546,7 @@ func (h *Handler) resolveSkillBlastOnEntityWithMult(caster *ZonePlayer, target G
 			dmg += extraDmg
 		}
 		if dmg > 0 {
+			dmg = caster.ApplyWeaponTitleDamageBonus(te.MobID, dmg)
 			BreakCaptivateOnDamage(caster.CurrentMap, te)
 		}
 		restHP, isDead = caster.CurrentMap.ApplyDamageToMonster(te, caster, dmg)

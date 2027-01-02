@@ -2871,6 +2871,10 @@ func (m *ZoneMap) applyMonsterDamageToPlayerROE(mob *ZoneMonster, target *ZonePl
 
 	emitSwingDamage(m, mob, target, attackerH, target.MapObjectID, uint16(dmg), restHP, isCrit, false, isDead, 1)
 
+	if isDead && mob != nil && m.handler != nil {
+		m.handler.OnPlayerKilledByMobTitles(target, mob)
+	}
+
 	// Reflejo de daño (SAA_REFLECTDAMAGE=61) y postura CrossCounter (SS_CROSSCOUNTER=34) contra el mob atacante
 	if dmg > 0 && mob != nil {
 		if target.AbReflectRate > 0 {

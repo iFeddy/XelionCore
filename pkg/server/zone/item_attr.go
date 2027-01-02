@@ -47,6 +47,11 @@ const (
 	iotCardStar            int16 = 539
 	iotCardSerial          int16 = 540
 	iotStrengthen          int16 = 541
+	iotWPLicenseMob1       int16 = 542
+	iotWPKillCount1        int16 = 543
+	iotWPLicenseMob2       int16 = 544
+	iotWPKillCount2        int16 = 545
+	iotWPTitleGrade        int16 = 546
 	iotRandomOptSlotBase   int16 = 600 // 600..607 -> (Type << 16) | Value
 	iotAccUpgOptBase       int16 = 620 // 620..627 -> (Type << 16) | Value (Class 4 Amulet UpgradeOption, Zone.pdb ShineItemAttr_Amulet)
 )
@@ -89,6 +94,11 @@ type ItemAttributeClass struct {
 	WPTitleID         uint16
 	WPLicenseMob      uint16
 	WPKillCount       uint32
+	WPMobKills        [3]struct {
+		MobID     uint16
+		KillCount uint32
+	}
+	WPTitleGrade      uint8
 	UserTitle         string // ShineItemAttr_Weapon::usertitle (+0x1B, 21B)
 	CardStar          uint8
 	CardSerial        uint32
@@ -176,15 +186,34 @@ func NewItemAttributeFromDB(it *database.Item, opts map[int16]int64, itemStore *
 	if v, ok := opts[iotWPTitleID]; ok {
 		iac.WPTitleID = uint16(v)
 	}
+	if v, ok := opts[iotWPTitleGrade]; ok && v >= 0 {
+		iac.WPTitleGrade = uint8(v)
+	}
 	if v, ok := opts[iotWPLicenseMob]; ok {
 		iac.WPLicenseMob = uint16(v)
+		iac.WPMobKills[0].MobID = uint16(v)
 	} else if v, ok := opts[200]; ok && v > 0 {
 		iac.WPLicenseMob = uint16(v)
+		iac.WPMobKills[0].MobID = uint16(v)
 	}
 	if v, ok := opts[iotWPKillCount]; ok {
 		iac.WPKillCount = uint32(v)
+		iac.WPMobKills[0].KillCount = uint32(v)
 	} else if v, ok := opts[201]; ok && v > 0 {
 		iac.WPKillCount = uint32(v)
+		iac.WPMobKills[0].KillCount = uint32(v)
+	}
+	if v, ok := opts[iotWPLicenseMob1]; ok && v > 0 {
+		iac.WPMobKills[1].MobID = uint16(v)
+	}
+	if v, ok := opts[iotWPKillCount1]; ok && v > 0 {
+		iac.WPMobKills[1].KillCount = uint32(v)
+	}
+	if v, ok := opts[iotWPLicenseMob2]; ok && v > 0 {
+		iac.WPMobKills[2].MobID = uint16(v)
+	}
+	if v, ok := opts[iotWPKillCount2]; ok && v > 0 {
+		iac.WPMobKills[2].KillCount = uint32(v)
 	}
 	if v, ok := opts[iotCardStar]; ok {
 		iac.CardStar = uint8(v)
@@ -401,9 +430,18 @@ func (c *ItemAttributeClass) iac_fill2buffer() []byte {
 		// Fiesta.bin.asm 0x00520ca0..0x00520ce7 / 0x00522cbb..0x00522cd8:
 		// 3 slots de WeaponTitle/License de 6B c/u en buf[7..12], buf[13..18], buf[19..24].
 		// Centinela de slot vacío = 0xFFFF (BuildItemAttrBuffer ya los inicializa en 0xFFFF).
-		if c.WPLicenseMob != 0 && c.WPLicenseMob != 0xFFFF {
-			binary.LittleEndian.PutUint16(buf[7:9], c.WPLicenseMob)
-			binary.LittleEndian.PutUint32(buf[9:13], c.WPKillCount)
+		for i := 0; i < 3; i++ {
+			slotMob := c.WPMobKills[i].MobID
+			slotKills := c.WPMobKills[i].KillCount
+			if i == 0 && slotMob == 0 && c.WPLicenseMob != 0 && c.WPLicenseMob != 0xFFFF {
+				slotMob = c.WPLicenseMob
+				slotKills = c.WPKillCount
+			}
+			if slotMob != 0 && slotMob != 0xFFFF {
+				off := 7 + i*6
+				binary.LittleEndian.PutUint16(buf[off:off+2], slotMob)
+				binary.LittleEndian.PutUint32(buf[off+2:off+6], slotKills)
+			}
 		}
 		binary.LittleEndian.PutUint16(buf[25:27], c.WPTitleID)
 		if c.UserTitle != "" {
@@ -752,6 +790,11 @@ func (h *Handler) buildItemAttrFromDB(it *database.Item) []byte {
 	if iac.ItemClass == 36 && iac.PetRegistNumber > 0 && iac.PetName == "" && h.charRepo != nil {
 		if pd, err := h.charRepo.GetPetInfo(int(iac.PetRegistNumber)); err == nil && pd != nil {
 			iac.PetName = pd.PetName
+		}
+	}
+	if iac.ItemClass == 5 && iac.UserTitle == "" && (iac.WPTitleID > 0 || iac.WPLicenseMob > 0) && h.charRepo != nil && it.ItemKey > 0 {
+		if txt, err := h.charRepo.GetWeaponTitleText(it.ItemKey); err == nil && txt != "" {
+			iac.UserTitle = txt
 		}
 	}
 	return iac.iac_fill2buffer()

@@ -777,6 +777,7 @@ func (r *MySQLCharacterRepository) SetCharacterState(charNo int, stateNo int16, 
 }
 
 // GetCharacterTitles recupera los títulos activos invocando p_Char_GetTitleAll.
+// Filtra el centinela TitleElementCurrentSentinel (nType=0, nElementNo=127) reservado para el título equipado.
 func (r *MySQLCharacterRepository) GetCharacterTitles(charNo int) ([]*CharacterTitleData, error) {
 	rows, err := r.db.Query("CALL p_Char_GetTitleAll(?)", charNo)
 	if err != nil {
@@ -790,6 +791,9 @@ func (r *MySQLCharacterRepository) GetCharacterTitles(charNo int) ([]*CharacterT
 		var elementNo byte
 		var elementValue int64
 		if err := rows.Scan(&titleType, &elementNo, &elementValue); err == nil {
+			if titleType == 0 && elementNo == TitleElementCurrentSentinel {
+				continue
+			}
 			titles = append(titles, &CharacterTitleData{
 				CharNo:       charNo,
 				TitleType:    titleType,
@@ -801,9 +805,46 @@ func (r *MySQLCharacterRepository) GetCharacterTitles(charNo int) ([]*CharacterT
 	return titles, nil
 }
 
-// SetCharacterTitle asigna un título de personaje invocando p_Char_SetTitle.
+// GetCurrentCharacterTitle recupera el título equipado actual desde el centinela (nType=0, nElementNo=127).
+func (r *MySQLCharacterRepository) GetCurrentCharacterTitle(charNo int) (byte, byte, uint16, error) {
+	rows, err := r.db.Query("CALL p_Char_GetTitleAll(?)", charNo)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("error calling p_Char_GetTitleAll(%d): %w", charNo, err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var titleType int16
+		var elementNo byte
+		var elementValue int64
+		if err := rows.Scan(&titleType, &elementNo, &elementValue); err == nil {
+			if titleType == 0 && elementNo == TitleElementCurrentSentinel {
+				v := uint64(elementValue)
+				return byte((v >> 24) & 0xFF), byte((v >> 16) & 0xFF), uint16(v & 0xFFFF), nil
+			}
+		}
+	}
+	return 0, 0, 0, nil
+}
+
+// SetCurrentCharacterTitle persiste el título equipado actual sin sobrescribir el progreso de títulos reales.
+func (r *MySQLCharacterRepository) SetCurrentCharacterTitle(charNo int, titleType byte, elementNo byte, mobID uint16) error {
+	packed := int64((uint64(titleType) << 24) | (uint64(elementNo) << 16) | uint64(mobID))
+	return r.SetCharacterTitleProgress(charNo, 0, TitleElementCurrentSentinel, packed)
+}
+
+// SetCharacterTitle asigna el título equipado actual ("elementNo:mobID") sin corromper el progreso.
 func (r *MySQLCharacterRepository) SetCharacterTitle(charNo int, titleType int16, title string) error {
-	return r.SetCharacterTitleProgress(charNo, byte(titleType), 0, 1)
+	var elem byte
+	var mobID uint16
+	if title != "" {
+		var e, m int
+		if _, err := fmt.Sscanf(title, "%d:%d", &e, &m); err == nil {
+			elem = byte(e)
+			mobID = uint16(m)
+		}
+	}
+	return r.SetCurrentCharacterTitle(charNo, byte(titleType), elem, mobID)
 }
 
 // SetCharacterTitleProgress actualiza o desbloquea el progreso de un título invocando p_Char_SetTitle.

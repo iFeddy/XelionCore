@@ -256,8 +256,32 @@ func (h *Handler) applySpecialItemUseEffect(
 	if info.Class == 16 && h.charRepo != nil {
 		if wpn := h.findItemAt(player.Char.ID, 8, int16(Slot_Weapon)); wpn != nil {
 			mobID := h.resolveWTLMobID(info)
-			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, int64(mobID))
-			_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPKillCount, 0)
+			opts, _ := h.charRepo.GetItemOptions(wpn.ItemKey)
+			targetSlot := -1
+			for i := 0; i < 3; i++ {
+				kMob, _ := wpLicenseSlotOptKeys(i)
+				curMob := uint16(opts[kMob])
+				if curMob == mobID {
+					targetSlot = i
+					break
+				}
+				if curMob == 0 && targetSlot < 0 {
+					targetSlot = i
+				}
+			}
+			if targetSlot < 0 {
+				res.skipConsume = true
+				return res
+			}
+			kMob, kKills := wpLicenseSlotOptKeys(targetSlot)
+			var licKey int64
+			if srcItem != nil {
+				licKey = srcItem.ItemKey
+			}
+			_ = h.charRepo.SetWeaponTitle(wpn.ItemKey, licKey, int16(mobID), player.Char.ID, player.Char.Name)
+			_ = h.charRepo.SetItemOption(wpn.ItemKey, kMob, int64(mobID))
+			_ = h.charRepo.SetItemOption(wpn.ItemKey, kKills, 0)
+			h.recalcPlayerEquipStatsFromDB(player)
 			if player.Client != nil {
 				h.sendCellChangeFull(player.Client, 8, int16(Slot_Weapon), wpn, 0xFFFF)
 			}
@@ -371,11 +395,21 @@ func (h *Handler) applySpecialItemUseEffect(
 		if addCoins == 0 {
 			addCoins = 100
 		}
+		player.moneyMu.Lock()
 		player.CasinoCoins += addCoins
+		curCoins := player.CasinoCoins
+		player.moneyMu.Unlock()
+		if h.charRepo != nil {
+			_ = h.charRepo.AddGambleCoin(player.Char.ID, srcItem.ItemKey, int64(addCoins))
+		}
 		if player.Client != nil {
 			coinCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_CHANGE_CMD)
-			coinCmd.WriteUint64(player.CasinoCoins)
+			coinCmd.WriteUint64(curCoins)
 			_ = player.Client.SendPacket(coinCmd)
+
+			msgCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GAMBLE_COIN_USE_COINITEM_MESSAGE_CMD)
+			msgCmd.WriteUint64(addCoins)
+			_ = player.Client.SendPacket(msgCmd)
 		}
 		return res
 	}
@@ -547,32 +581,41 @@ func (h *Handler) grantRandomMobCard(player *ZonePlayer, srcItem *database.Item)
 		_ = player.Client.SendPacket(pw)
 	}
 
-	// Seleccionar carta Class 31 oficial desde CollectCatalog (CollectCard.shn) para que el cliente
-	// la encuentre en 0x4c2f80 (Fiesta.bin.asm 0x004b373d) y reproduzca la animación completa.
+	// Seleccionar carta Class 31 oficial desde CollectCatalog (CollectCard.shn + CollectCardDropRate.shn)
+	// ponderada por DropRate para que el cliente la encuentre en 0x4c2f80 (Fiesta.bin.asm 0x004b373d).
 	type cardCandidate struct {
 		itemID    uint16
 		cardID    uint16
 		gradeType int
+		weight    int
 	}
 	var candidates []cardCandidate
+	totalWeight := 0
 	if h.dataStore != nil && h.dataStore.CollectCatalog != nil {
 		for _, cd := range h.dataStore.CollectCatalog.CardsByID {
 			if cd == nil || cd.ItemInx == "" {
 				continue
 			}
 			if info, ok := h.itemStore.GetItemInfoByName(cd.ItemInx); ok && info != nil && info.Class == 31 {
+				w := int(cd.DropRate)
+				if w <= 0 {
+					w = 1
+				}
 				candidates = append(candidates, cardCandidate{
 					itemID:    info.ID,
 					cardID:    cd.CardID,
 					gradeType: cd.CardGradeType,
+					weight:    w,
 				})
+				totalWeight += w
 			}
 		}
 	}
 	if len(candidates) == 0 {
 		for id := uint16(1); id < 65000; id++ {
 			if info, ok := h.itemStore.GetItemInfo(id); ok && info != nil && info.Class == 31 {
-				candidates = append(candidates, cardCandidate{itemID: id, gradeType: 1})
+				candidates = append(candidates, cardCandidate{itemID: id, gradeType: 1, weight: 1})
+				totalWeight++
 				if len(candidates) >= 64 {
 					break
 				}
@@ -584,7 +627,18 @@ func (h *Handler) grantRandomMobCard(player *ZonePlayer, srcItem *database.Item)
 		return false, false
 	}
 
-	chosen := candidates[rand.Intn(len(candidates))]
+	chosen := candidates[0]
+	if totalWeight > 0 {
+		roll := rand.Intn(totalWeight)
+		acc := 0
+		for _, cand := range candidates {
+			acc += cand.weight
+			if roll < acc {
+				chosen = cand
+				break
+			}
+		}
+	}
 	replacedInPlace := false
 	newCard, ok := h.addItemToInventory(player, chosen.itemID, 1, nil)
 	if (!ok || newCard == nil) && srcItem != nil && srcItem.Flags <= 1 && srcItem.StorageType == 9 && srcItem.Storage >= 0 && srcItem.Storage < playerBagMaxSlots(player, 9) && h.charRepo != nil {
@@ -649,9 +703,18 @@ func (h *Handler) clearEquippedWeaponTitle(player *ZonePlayer) {
 	if wpn == nil {
 		return
 	}
+	opts, _ := h.charRepo.GetItemOptions(wpn.ItemKey)
+	for i := 0; i < 3; i++ {
+		kMob, kKills := wpLicenseSlotOptKeys(i)
+		if m := uint16(opts[kMob]); m > 0 {
+			_ = h.charRepo.ClearWeaponTitle(wpn.ItemKey, int16(m), 0, 0, 0, 0)
+		}
+		_ = h.charRepo.SetItemOption(wpn.ItemKey, kMob, 0)
+		_ = h.charRepo.SetItemOption(wpn.ItemKey, kKills, 0)
+	}
 	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPTitleID, 0)
-	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPLicenseMob, 0)
-	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPKillCount, 0)
+	_ = h.charRepo.SetItemOption(wpn.ItemKey, iotWPTitleGrade, 0)
+	h.recalcPlayerEquipStatsFromDB(player)
 	if player.Client != nil {
 		h.sendCellChangeFull(player.Client, 8, int16(Slot_Weapon), wpn, 0xFFFF)
 		delCmd := protocol.NewPacketWriter(protocol.PROTO_NC_CHARGED_DELETEWEAPONTITLE_CMD)

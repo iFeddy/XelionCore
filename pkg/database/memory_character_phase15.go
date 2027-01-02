@@ -25,6 +25,19 @@ func (r *MemoryCharacterRepository) ClearWeaponTitle(weaponItemKey int64, mobID 
 	return nil
 }
 
+func (r *MemoryCharacterRepository) GetWeaponTitleText(weaponItemKey int64) (string, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if m, ok := r.weaponTitles[weaponItemKey]; ok {
+		for _, title := range m {
+			if title != "" {
+				return title, nil
+			}
+		}
+	}
+	return "", nil
+}
+
 func (r *MemoryCharacterRepository) DeleteMiniHouseEffectResource(owner int, itemKey, demandMoney int64, optType int16, remainLot int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

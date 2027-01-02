@@ -2,6 +2,7 @@ package zone
 
 import (
 	"math"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -526,11 +527,24 @@ type ZonePlayer struct {
 	HouseSPTickMs         uint32
 
 	// Campos de subsistemas de la Fase 13 (AutoPick, Títulos, RestExp)
-	IsAutoPick          bool
-	CurrentTitleType    byte
-	CurrentTitleElement byte
-	CurrentTitleMobID   uint16
-	RestExpBonusRate    int
+	IsAutoPick               bool
+	CurrentTitleType         byte
+	CurrentTitleElement      byte
+	CurrentTitleMobID        uint16
+	ActiveTitleAbStateID     uint16    // AbState aplicado actualmente por CharacterTitleStateServer.shn
+	LastTitleChangeAt        time.Time // Cooldown oficial sp_CharTitleChangeAvailable (Zone.exe @ 0x005608E0)
+	RestExpBonusRate         int
+
+	// Bonos activos del WeaponTitle equipado (WeaponTitleData.shn: MinAdd, MaxAdd, SP1..3)
+	EquipWTMobID             uint16
+	EquipWTGrade             uint8
+	EquipWTMinAdd            uint16
+	EquipWTMaxAdd            uint16
+	EquipWTSP                [3]struct {
+		Ref   uint8
+		Type  uint16
+		Value uint32
+	}
 
 	// Campos de subsistemas de la Fase 14 (Economía, Comercio, Booth, Forja & Crafting)
 	OpenNPCMobID         uint16
@@ -578,6 +592,20 @@ type ZonePlayer struct {
 	MiniHouseMaxGuests       uint8
 	CasinoCoins              uint64
 	CasinoDiceJoined         bool
+	CasinoGambleDiceJoined   bool
+	CasinoPrevMap            string
+	CasinoPrevX              int
+	CasinoPrevY              int
+	CasinoBanUntil           time.Time
+	CasinoSlotNPCHandle      uint16
+	CasinoSlotBetUnit        uint16
+	CasinoSlotState          uint8 // 0=Idle, 1=Spinning (START), 2=Stopped (STOPBUTTON -> ready for WHEELSTOP)
+	CasinoSlotBettingMask    uint32
+	CasinoSlotTotalBet       uint16
+	CasinoSlotPendingWin     uint32
+	CasinoSlotPendingWinLine uint16
+	CasinoSlotPendingScreen  [9]byte
+	CasinoSlotPendingJP      bool
 	KQTeam                   byte
 	KQRewardIdx              string
 	KQReturnMap              string
@@ -1549,6 +1577,15 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	p.EquipDemandLvDown = 0
 	p.EquipMoveSpdRate = 0
 	p.EquipAbsoluteAttack = 0
+	p.EquipWTMobID = 0
+	p.EquipWTGrade = 0
+	p.EquipWTMinAdd = 0
+	p.EquipWTMaxAdd = 0
+	p.EquipWTSP = [3]struct {
+		Ref   uint8
+		Type  uint16
+		Value uint32
+	}{}
 
 	if p.Char == nil || itemStore == nil {
 		return
@@ -1629,6 +1666,11 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 			for _, accOpt := range iac.AccUpgradeOptions {
 				p.applyItemStatOption(accOpt)
 			}
+			// WeaponTitleData.shn (so_weapontitle @ 0x004A9C90):
+			// aplica MinAdd/MaxAdd y SP1..3 del título activo en el arma equipada (Class 5).
+			if ok && info != nil && info.Class == 5 && ds != nil && ds.WeaponTitleCatalog != nil {
+				p.applyWeaponTitleBonus(ds.WeaponTitleCatalog, iac)
+			}
 		}
 		p.RecalculateBaseVitals(ds)
 		return
@@ -1665,6 +1707,113 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 		}
 	}
 	p.RecalculateBaseVitals(ds)
+}
+
+// applyWeaponTitleBonus resuelve y almacena los bonos de WeaponTitleData.shn
+// (MinAdd, MaxAdd, SP1..3_Reference/Type/Value) del arma equipada (so_weapontitle @ 0x004A9C90).
+func (p *ZonePlayer) applyWeaponTitleBonus(wtCat *WeaponTitleCatalog, iac *ItemAttributeClass) {
+	if p == nil || wtCat == nil || iac == nil {
+		return
+	}
+	mobID := iac.WPTitleID
+	if mobID == 0 || mobID == 0xFFFF {
+		return
+	}
+	var bestDef *WeaponTitleDef
+	// Determinar el grado real alcanzado a partir de los 3 slots mobkills[3] si existe coincidencia
+	var matchedKills uint32
+	foundKills := false
+	for i := 0; i < 3; i++ {
+		if iac.WPMobKills[i].MobID == mobID {
+			matchedKills = iac.WPMobKills[i].KillCount
+			foundKills = true
+			break
+		}
+	}
+	if foundKills {
+		for _, def := range wtCat.Rows {
+			if def != nil && def.MobID == mobID && matchedKills >= def.MobKillCount {
+				if bestDef == nil || def.Level >= bestDef.Level {
+					bestDef = def
+				}
+			}
+		}
+	}
+	if bestDef == nil {
+		key := (uint32(mobID) << 8) | uint32(iac.WPTitleGrade)
+		bestDef = wtCat.ByKey[key]
+	}
+	if bestDef == nil {
+		// Fallback al nivel 0 si existe para ese MobID
+		bestDef = wtCat.ByKey[(uint32(mobID) << 8)]
+	}
+	if bestDef == nil {
+		return
+	}
+	p.EquipWTMobID = bestDef.MobID
+	p.EquipWTGrade = bestDef.Level
+	p.EquipWTMinAdd = bestDef.MinAdd
+	p.EquipWTMaxAdd = bestDef.MaxAdd
+	p.EquipWTSP[0] = struct {
+		Ref   uint8
+		Type  uint16
+		Value uint32
+	}{Ref: bestDef.SP1Ref, Type: bestDef.SP1Type, Value: bestDef.SP1Value}
+	p.EquipWTSP[1] = struct {
+		Ref   uint8
+		Type  uint16
+		Value uint32
+	}{Ref: bestDef.SP2Ref, Type: bestDef.SP2Type, Value: bestDef.SP2Value}
+	p.EquipWTSP[2] = struct {
+		Ref   uint8
+		Type  uint16
+		Value uint32
+	}{Ref: bestDef.SP3Ref, Type: bestDef.SP3Type, Value: bestDef.SP3Value}
+
+	// Efectos SP con Reference == 0 aplican de forma pasiva global al equipar el arma
+	for _, sp := range p.EquipWTSP {
+		if sp.Ref == 0 && sp.Value > 0 && sp.Type == 1 {
+			p.EquipCriRate += sp.Value
+		}
+	}
+}
+
+// ApplyWeaponTitleDamageBonus aplica MinAdd/MaxAdd (permille) y SP1..3 (Reference==1)
+// de WeaponTitleData.shn al daño infligido contra el MobID del título activo del arma.
+func (p *ZonePlayer) ApplyWeaponTitleDamageBonus(targetMobID uint16, dmg int) int {
+	if p == nil || dmg <= 0 || targetMobID == 0 || p.EquipWTMobID != targetMobID {
+		return dmg
+	}
+	out := dmg
+	minAdd := int(p.EquipWTMinAdd)
+	maxAdd := int(p.EquipWTMaxAdd)
+	if maxAdd < minAdd {
+		maxAdd = minAdd
+	}
+	if maxAdd >= 1000 {
+		mult := minAdd
+		if maxAdd > minAdd {
+			mult = minAdd + rand.Intn(maxAdd-minAdd+1)
+		}
+		if mult > 0 {
+			out = (out * mult) / 1000
+		}
+	} else if maxAdd > 0 {
+		add := minAdd
+		if maxAdd > minAdd {
+			add = minAdd + rand.Intn(maxAdd-minAdd+1)
+		}
+		out += add
+	}
+	for _, sp := range p.EquipWTSP {
+		if sp.Ref == 1 && sp.Value > 0 && sp.Type == 1 {
+			out += int(sp.Value)
+		}
+	}
+	if out < 1 {
+		out = 1
+	}
+	return out
 }
 
 // clampHP16 acota un valor entero de HP/SP al rango no-negativo de int16 [0..32767]

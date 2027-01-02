@@ -636,12 +636,23 @@ func TestFase13_TitlesDept24AndCardCollectionDept49(t *testing.T) {
 		}
 	}
 	if targetReward != nil {
-		// Poblar cartas faltantes hasta alcanzar CardLot
+		// Poblar cartas faltantes del grado requerido (CardRewardType) hasta alcanzar CardLot
 		cards, _ := repo.GetCollectionCards(p1.Char.ID)
+		matched := 0
+		for _, cur := range cards {
+			if cd := ds.CollectCatalog.CardsByID[uint16(cur.CardID)]; cd != nil {
+				if targetReward.CardRewardType == 4 || cd.CardGradeType == targetReward.CardRewardType {
+					matched++
+				}
+			}
+		}
 		idx := len(cards)
 		for _, cd := range ds.CollectCatalog.CardsByID {
-			if idx >= int(targetReward.CardLot) {
+			if matched >= int(targetReward.CardLot) {
 				break
+			}
+			if targetReward.CardRewardType < 4 && cd.CardGradeType != targetReward.CardRewardType {
+				continue
 			}
 			already := false
 			for _, cur := range cards {
@@ -653,6 +664,7 @@ func TestFase13_TitlesDept24AndCardCollectionDept49(t *testing.T) {
 			if !already {
 				_ = repo.RegisterCollectionCard(p1.Char.ID, int(cd.CardID), int64(idx+100), 1, 0)
 				idx++
+				matched++
 			}
 		}
 

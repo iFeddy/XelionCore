@@ -1406,105 +1406,434 @@ func BuildWeaponTitleCatalog(ds *DataStore, dataDir string) *WeaponTitleCatalog 
 	return cat
 }
 
-// DiceGameDef define una regla de apuesta de DiceGame / GBDiceGame.
+// DiceGameDef define una fila oficial de DiceGame.shn (14 columnas).
 type DiceGameDef struct {
-	BetType  uint8
-	MinBet   uint32
-	MaxBet   uint32
-	RateMult float64
+	ItemID        uint16
+	UseMinLv      uint16
+	GetSysRate    uint16
+	GetMasterRate uint16
+	MinGetMoney   uint32
+	MaxBetMoney   uint32
+	CastTime      uint16
+	DelayTime     uint16
+	WinCode       [3]uint32
+	LoseCode      [3]uint32
 }
 
-// SlotBetCoinDef define las monedas permitidas en GBSMBetCoin.shn.
+// GBDiceGameDef define la configuración oficial de GBDiceGame.shn (3 columnas).
+type GBDiceGameDef struct {
+	MaxBetMoney uint32
+	CastTime    uint16
+	DelayTime   uint16
+}
+
+// DiceDividendDef define las 16 columnas de DiceDividind.shn / GBDiceDividind.shn.
+type DiceDividendDef struct {
+	Rates     [15]uint16 // DividendRate[0..14] en centésimas (100 = 1x, 800 = 8x, 15000 = 150x)
+	AnyTriple uint8      // col #15: AnyTriple flag
+}
+
+// DiceRateTable almacena las 216 probabilidades ponderadas de DiceRate.shn / GBDiceRate.shn.
+type DiceRateTable struct {
+	Weights     [216]uint32
+	TotalWeight uint32
+}
+
+// GBHouseDef almacena las 5 columnas de GBHouse.shn.
+type GBHouseDef struct {
+	GameMoney     uint32 // Copper por 1 CasinoCoin (ej. 10)
+	ExchangeTax   uint32 // Impuesto en milésimas al vender coins (ej. 20 = 2.0%)
+	ResetTimeHour uint8
+	ResetTimeMin  uint8
+	ResetTimeSec  uint8
+}
+
+// GBTaxRateDef almacena una fila de GBTaxRate.shn (GameType 23=Taisai, 26=SlotMachine).
+type GBTaxRateDef struct {
+	GameType   uint32
+	TaxRate    uint16
+	JPSave     uint32
+	JPSaveRate uint16
+}
+
+// GBJoinMemberDef almacena una fila de GBJoinGameMember.shn.
+type GBJoinMemberDef struct {
+	GameType      uint32
+	MinJoinMember uint8
+	MaxJoinMember uint8
+}
+
+// GBBanTimeDef almacena una fila de GBBanTime.shn.
+type GBBanTimeDef struct {
+	GameType  uint32
+	BanType   uint32
+	BanTimeMs uint32
+}
+
+// GBRewardDef almacena una fila de GBReward.shn.
+type GBRewardDef struct {
+	GameType   uint32
+	RewardType uint32
+	ItemInx    string
+}
+
+// SlotBetCoinDef define una fila de GBSMBetCoin.shn.
 type SlotBetCoinDef struct {
-	CoinTier uint8
-	Coins    uint32
-	Mult     uint32
+	BetTier uint32
+	Coins   uint16
 }
 
-// CasinoCatalog almacena Dice*.shn, BelongDice.shn y todas las tablas GB*.shn (Taisai + SlotMachine).
+// SlotCardRateDef define una fila de GBSMCardRate.shn.
+type SlotCardRateDef struct {
+	Card uint32
+	Rate uint16
+}
+
+// SlotAllDef define una fila de GBSMAll.shn.
+type SlotAllDef struct {
+	GroupID  uint8
+	Num      uint8
+	RatioAll uint16
+	IsJP     uint8
+}
+
+// SlotLineDef define una fila de GBSMLine.shn.
+type SlotLineDef struct {
+	GroupID   uint8
+	Num       uint8
+	RatioLine uint16
+}
+
+// SlotCenterDef define una fila de GBSMCenter.shn.
+type SlotCenterDef struct {
+	GroupID     uint8
+	RatioCenter uint16
+}
+
+// SlotJPRateDef define una fila de GBSMJPRate.shn.
+type SlotJPRateDef struct {
+	MinCount uint32
+	MaxCount uint32
+	JPRate   uint32
+}
+
+// CasinoCatalog almacena las 22 tablas oficiales de Dice/Taisai, GambleHouse y SlotMachine.
 type CasinoCatalog struct {
-	DiceGames      []DiceGameDef
-	TaxRatePct     int
-	MaxExchange    uint32
-	SlotBetCoins   []SlotBetCoinDef
-	SlotAllRate    uint32
-	SlotLineRate   uint32
-	SlotCenterRate uint32
-	JackpotBasePct uint32
+	BelongDiceTimeLimitSec int
+	DiceGames              []DiceGameDef
+	DiceGameByItemID       map[uint16]DiceGameDef
+	DiceDividend           DiceDividendDef
+	DiceRate               DiceRateTable
+	GBDiceGame             GBDiceGameDef
+	GBDiceDividend         DiceDividendDef
+	GBDiceRate             DiceRateTable
+	House                  GBHouseDef
+	ExchangeMaxByLevel     map[uint8]uint32
+	TaxByGameType          map[uint32]GBTaxRateDef
+	JoinMemberByGameType   map[uint32]GBJoinMemberDef
+	BanTimeByGameType      map[uint32]GBBanTimeDef
+	EventCodes             map[uint32]map[uint32]uint32 // GameType -> GB_ANI -> GB_ECode
+	RewardsByGameType      map[uint32][]GBRewardDef
+	SlotBetCoins           []SlotBetCoinDef
+	SlotBetCoinByTier      map[uint32]uint16
+	SlotNPCBetTier         map[string]uint32
+	SlotCardRates          []SlotCardRateDef
+	SlotCardTotalWeight    uint32
+	SlotGroupCards         map[uint8][]uint8
+	SlotAllRules           []SlotAllDef
+	SlotLineRules          []SlotLineDef
+	SlotCenterRules        []SlotCenterDef
+	SlotJPRates            []SlotJPRateDef
 }
 
-// BuildCasinoCatalog carga DiceGame.shn, BelongDice.shn y GB*.shn.
+// BuildCasinoCatalog carga las 22 tablas oficiales (BelongDice, Dice*, GB*, GBSM*) con mapeo 1:1.
 func BuildCasinoCatalog(ds *DataStore, dataDir string) *CasinoCatalog {
 	cat := &CasinoCatalog{
-		TaxRatePct:     5,
-		MaxExchange:    100000,
-		SlotAllRate:    50,
-		SlotLineRate:   10,
-		SlotCenterRate: 25,
-		JackpotBasePct: 5,
+		BelongDiceTimeLimitSec: 15,
+		DiceGameByItemID:       make(map[uint16]DiceGameDef),
+		GBDiceGame: GBDiceGameDef{
+			MaxBetMoney: 150000,
+			CastTime:    30000,
+			DelayTime:   15000,
+		},
+		House: GBHouseDef{
+			GameMoney:     10,
+			ExchangeTax:   20,
+			ResetTimeHour: 6,
+		},
+		ExchangeMaxByLevel:   make(map[uint8]uint32),
+		TaxByGameType:        make(map[uint32]GBTaxRateDef),
+		JoinMemberByGameType: make(map[uint32]GBJoinMemberDef),
+		BanTimeByGameType:    make(map[uint32]GBBanTimeDef),
+		EventCodes:           make(map[uint32]map[uint32]uint32),
+		RewardsByGameType:    make(map[uint32][]GBRewardDef),
+		SlotBetCoinByTier:    make(map[uint32]uint16),
+		SlotNPCBetTier:       make(map[string]uint32),
+		SlotGroupCards:       make(map[uint8][]uint8),
 	}
-	if fd := ds.loadSHNWithFallback(dataDir, "DiceGame", "GBDiceGame"); fd != nil {
-		for _, r := range fd.Rows {
-			betType := uint8(r.GetIntAt(0))
-			minB := uint32(r.GetIntAt(1))
-			maxB := uint32(r.GetIntAt(2))
-			mult := float64(r.GetIntAt(3))
-			if mult <= 0 {
-				mult = 2.0
+
+	// 1. BelongDice.shn (1 col: DiceTimeLimit)
+	if f := ds.loadSHNWithFallback(dataDir, "BelongDice"); f != nil && len(f.Rows) > 0 {
+		if lim := int(f.Rows[0].GetByte("DiceTimeLimit")); lim > 0 {
+			cat.BelongDiceTimeLimitSec = lim
+		}
+	}
+
+	// 2. DiceGame.shn (14 cols)
+	if f := ds.loadSHNWithFallback(dataDir, "DiceGame"); f != nil {
+		for _, r := range f.Rows {
+			def := DiceGameDef{
+				ItemID:        r.GetUint16("ItemID"),
+				UseMinLv:      r.GetUint16("UseMinLv"),
+				GetSysRate:    r.GetUint16("GetSysRate"),
+				GetMasterRate: r.GetUint16("GetMasterRate"),
+				MinGetMoney:   r.GetUint32("MinGetMoney"),
+				MaxBetMoney:   r.GetUint32("MaxBetMoney"),
+				CastTime:      r.GetUint16("CastTime"),
+				DelayTime:     r.GetUint16("DelayTime"),
+				WinCode: [3]uint32{
+					uint32(r.GetIntAt(8)),
+					uint32(r.GetIntAt(9)),
+					uint32(r.GetIntAt(10)),
+				},
+				LoseCode: [3]uint32{
+					uint32(r.GetIntAt(11)),
+					uint32(r.GetIntAt(12)),
+					uint32(r.GetIntAt(13)),
+				},
 			}
-			cat.DiceGames = append(cat.DiceGames, DiceGameDef{
-				BetType:  betType,
-				MinBet:   minB,
-				MaxBet:   maxB,
-				RateMult: mult,
+			cat.DiceGames = append(cat.DiceGames, def)
+			if def.ItemID > 0 {
+				cat.DiceGameByItemID[def.ItemID] = def
+			}
+		}
+	}
+
+	// 3. DiceDividind.shn (16 cols: DividendRate[0..14], AnyTriple)
+	if f := ds.loadSHNWithFallback(dataDir, "DiceDividind"); f != nil && len(f.Rows) > 0 {
+		r := f.Rows[0]
+		for i := 0; i < 15; i++ {
+			cat.DiceDividend.Rates[i] = uint16(r.GetIntAt(i))
+		}
+		cat.DiceDividend.AnyTriple = uint8(r.GetIntAt(15))
+	}
+
+	// 4. DiceRate.shn (216 filas: Rate)
+	if f := ds.loadSHNWithFallback(dataDir, "DiceRate"); f != nil {
+		for i := 0; i < len(f.Rows) && i < 216; i++ {
+			w := f.Rows[i].GetUint32("Rate")
+			cat.DiceRate.Weights[i] = w
+			cat.DiceRate.TotalWeight += w
+		}
+	}
+
+	// 5. GBDiceGame.shn (3 cols: MaxBetMoney, CastTime, DelayTime)
+	if f := ds.loadSHNWithFallback(dataDir, "GBDiceGame"); f != nil && len(f.Rows) > 0 {
+		r := f.Rows[0]
+		if v := r.GetUint32("MaxBetMoney"); v > 0 {
+			cat.GBDiceGame.MaxBetMoney = v
+		}
+		if v := r.GetUint16("CastTime"); v > 0 {
+			cat.GBDiceGame.CastTime = v
+		}
+		if v := r.GetUint16("DelayTime"); v > 0 {
+			cat.GBDiceGame.DelayTime = v
+		}
+	}
+
+	// 6. GBDiceDividind.shn (16 cols: DividendRate[0..14], AnyTriple)
+	if f := ds.loadSHNWithFallback(dataDir, "GBDiceDividind"); f != nil && len(f.Rows) > 0 {
+		r := f.Rows[0]
+		for i := 0; i < 15; i++ {
+			cat.GBDiceDividend.Rates[i] = uint16(r.GetIntAt(i))
+		}
+		cat.GBDiceDividend.AnyTriple = uint8(r.GetIntAt(15))
+	}
+
+	// 7. GBDiceRate.shn (216 filas: Rate)
+	if f := ds.loadSHNWithFallback(dataDir, "GBDiceRate"); f != nil {
+		for i := 0; i < len(f.Rows) && i < 216; i++ {
+			w := f.Rows[i].GetUint32("Rate")
+			cat.GBDiceRate.Weights[i] = w
+			cat.GBDiceRate.TotalWeight += w
+		}
+	}
+
+	// 8. GBHouse.shn (5 cols)
+	if f := ds.loadSHNWithFallback(dataDir, "GBHouse"); f != nil && len(f.Rows) > 0 {
+		r := f.Rows[0]
+		if gm := r.GetUint32("GB_GameMoney"); gm > 0 {
+			cat.House.GameMoney = gm
+		}
+		cat.House.ExchangeTax = r.GetUint32("GB_ExchangeTax")
+		cat.House.ResetTimeHour = r.GetByte("GB_ResetTimeHour")
+		cat.House.ResetTimeMin = r.GetByte("GB_ResetTimeMin")
+		cat.House.ResetTimeSec = r.GetByte("GB_ResetTimeSec")
+	}
+
+	// 9. GBExchangeMaxCoin.shn (125 filas: Level, ExchangeMaxCoin)
+	if f := ds.loadSHNWithFallback(dataDir, "GBExchangeMaxCoin"); f != nil {
+		for _, r := range f.Rows {
+			lv := r.GetByte("Level")
+			maxC := r.GetUint32("ExchangeMaxCoin")
+			if lv > 0 {
+				cat.ExchangeMaxByLevel[lv] = maxC
+			}
+		}
+	}
+
+	// 10. GBTaxRate.shn (4 cols: GameType, GB_TaxRate, GB_JPSave, GB_JPSaveRate)
+	if f := ds.loadSHNWithFallback(dataDir, "GBTaxRate"); f != nil {
+		for _, r := range f.Rows {
+			gt := r.GetUint32("GameType")
+			cat.TaxByGameType[gt] = GBTaxRateDef{
+				GameType:   gt,
+				TaxRate:    r.GetUint16("GB_TaxRate"),
+				JPSave:     r.GetUint32("GB_JPSave"),
+				JPSaveRate: r.GetUint16("GB_JPSaveRate"),
+			}
+		}
+	}
+
+	// 11. GBJoinGameMember.shn (3 cols: GameType, MinJoinMember, MaxJoinMember)
+	if f := ds.loadSHNWithFallback(dataDir, "GBJoinGameMember"); f != nil {
+		for _, r := range f.Rows {
+			gt := r.GetUint32("GameType")
+			cat.JoinMemberByGameType[gt] = GBJoinMemberDef{
+				GameType:      gt,
+				MinJoinMember: r.GetByte("MinJoinMember"),
+				MaxJoinMember: r.GetByte("MaxJoinMember"),
+			}
+		}
+	}
+
+	// 12. GBBanTime.shn (3 cols: GameType, GB_Ban, GB_BanTime)
+	if f := ds.loadSHNWithFallback(dataDir, "GBBanTime"); f != nil {
+		for _, r := range f.Rows {
+			gt := r.GetUint32("GameType")
+			cat.BanTimeByGameType[gt] = GBBanTimeDef{
+				GameType:  gt,
+				BanType:   r.GetUint32("GB_Ban"),
+				BanTimeMs: r.GetUint32("GB_BanTime"),
+			}
+		}
+	}
+
+	// 13. GBEventCode.shn (14 filas: GameType, GB_ANI, GB_ECode)
+	if f := ds.loadSHNWithFallback(dataDir, "GBEventCode"); f != nil {
+		for _, r := range f.Rows {
+			gt := r.GetUint32("GameType")
+			ani := r.GetUint32("GB_ANI")
+			ec := r.GetUint32("GB_ECode")
+			if cat.EventCodes[gt] == nil {
+				cat.EventCodes[gt] = make(map[uint32]uint32)
+			}
+			cat.EventCodes[gt][ani] = ec
+		}
+	}
+
+	// 14. GBReward.shn (3 cols: GameType, RewardType, Item_INX)
+	if f := ds.loadSHNWithFallback(dataDir, "GBReward"); f != nil {
+		for _, r := range f.Rows {
+			gt := r.GetUint32("GameType")
+			cat.RewardsByGameType[gt] = append(cat.RewardsByGameType[gt], GBRewardDef{
+				GameType:   gt,
+				RewardType: r.GetUint32("RewardType"),
+				ItemInx:    strings.TrimSpace(r.GetString("Item_INX")),
 			})
 		}
 	}
-	if ft := ds.loadSHNWithFallback(dataDir, "GBTaxRate"); ft != nil && len(ft.Rows) > 0 {
-		if v := ft.Rows[0].GetIntAt(0); v >= 0 && v <= 50 {
-			cat.TaxRatePct = v
-		}
-	}
-	if fm := ds.loadSHNWithFallback(dataDir, "GBExchangeMaxCoin"); fm != nil && len(fm.Rows) > 0 {
-		if v := uint32(fm.Rows[0].GetIntAt(0)); v > 0 {
-			cat.MaxExchange = v
-		}
-	}
-	if fb := ds.loadSHNWithFallback(dataDir, "GBSMBetCoin"); fb != nil {
-		for _, r := range fb.Rows {
-			c := uint32(r.GetIntAt(1))
-			if c == 0 {
-				c = uint32(r.GetIntAt(0))
-			}
-			if c > 0 {
+
+	// 15. GBSMBetCoin.shn (3 filas: GBSMBet, GBSMCoin)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMBetCoin"); f != nil {
+		for _, r := range f.Rows {
+			tier := r.GetUint32("GBSMBet")
+			coins := r.GetUint16("GBSMCoin")
+			if coins > 0 {
 				cat.SlotBetCoins = append(cat.SlotBetCoins, SlotBetCoinDef{
-					CoinTier: uint8(len(cat.SlotBetCoins)),
-					Coins:    c,
-					Mult:     uint32(len(cat.SlotBetCoins) + 1),
+					BetTier: tier,
+					Coins:   coins,
 				})
+				cat.SlotBetCoinByTier[tier] = coins
 			}
 		}
 	}
-	if fa := ds.loadSHNWithFallback(dataDir, "GBSMAll"); fa != nil && len(fa.Rows) > 0 {
-		if v := uint32(fa.Rows[0].GetIntAt(1)); v > 0 {
-			cat.SlotAllRate = v
+
+	// 16. GBSMNPC.shn (24 filas: GBSM_MobInx, GBSMBet)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMNPC"); f != nil {
+		for _, r := range f.Rows {
+			mobInx := strings.TrimSpace(r.GetString("GBSM_MobInx"))
+			if mobInx != "" {
+				cat.SlotNPCBetTier[mobInx] = r.GetUint32("GBSMBet")
+			}
 		}
 	}
-	if fl := ds.loadSHNWithFallback(dataDir, "GBSMLine"); fl != nil && len(fl.Rows) > 0 {
-		if v := uint32(fl.Rows[0].GetIntAt(1)); v > 0 {
-			cat.SlotLineRate = v
+
+	// 17. GBSMCardRate.shn (9 filas: GBSMCard, GBSM_CardRate)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMCardRate"); f != nil {
+		for _, r := range f.Rows {
+			def := SlotCardRateDef{
+				Card: r.GetUint32("GBSMCard"),
+				Rate: r.GetUint16("GBSM_CardRate"),
+			}
+			cat.SlotCardRates = append(cat.SlotCardRates, def)
+			cat.SlotCardTotalWeight += uint32(def.Rate)
 		}
 	}
-	if fc := ds.loadSHNWithFallback(dataDir, "GBSMCenter"); fc != nil && len(fc.Rows) > 0 {
-		if v := uint32(fc.Rows[0].GetIntAt(1)); v > 0 {
-			cat.SlotCenterRate = v
+
+	// 18. GBSMGroup.shn (12 filas: GBSM_GroupID, GBSMCard)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMGroup"); f != nil {
+		for _, r := range f.Rows {
+			gid := r.GetByte("GBSM_GroupID")
+			card := uint8(r.GetUint32("GBSMCard"))
+			cat.SlotGroupCards[gid] = append(cat.SlotGroupCards[gid], card)
 		}
 	}
-	if fj := ds.loadSHNWithFallback(dataDir, "GBSMJPRate"); fj != nil && len(fj.Rows) > 0 {
-		if v := uint32(fj.Rows[0].GetIntAt(0)); v > 0 {
-			cat.JackpotBasePct = v
+
+	// 19. GBSMAll.shn (9 filas: GBSM_GroupID, GBSM_Num, GBSM_RatioAll, GBSM_IsJP)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMAll"); f != nil {
+		for _, r := range f.Rows {
+			cat.SlotAllRules = append(cat.SlotAllRules, SlotAllDef{
+				GroupID:  r.GetByte("GBSM_GroupID"),
+				Num:      r.GetByte("GBSM_Num"),
+				RatioAll: r.GetUint16("GBSM_RatioAll"),
+				IsJP:     r.GetByte("GBSM_IsJP"),
+			})
 		}
 	}
+
+	// 20. GBSMLine.shn (11 filas: GBSM_GroupID, GBSM_Num, GBSM_RatioLine)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMLine"); f != nil {
+		for _, r := range f.Rows {
+			cat.SlotLineRules = append(cat.SlotLineRules, SlotLineDef{
+				GroupID:   r.GetByte("GBSM_GroupID"),
+				Num:       r.GetByte("GBSM_Num"),
+				RatioLine: r.GetUint16("GBSM_RatioLine"),
+			})
+		}
+	}
+
+	// 21. GBSMCenter.shn (1 fila: GBSM_GroupID, GBSM_RatioCenter)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMCenter"); f != nil {
+		for _, r := range f.Rows {
+			cat.SlotCenterRules = append(cat.SlotCenterRules, SlotCenterDef{
+				GroupID:     r.GetByte("GBSM_GroupID"),
+				RatioCenter: r.GetUint16("GBSM_RatioCenter"),
+			})
+		}
+	}
+
+	// 22. GBSMJPRate.shn (4 filas: GBSM_MinCount, GBSM_MaxCount, GBSM_JPRate)
+	if f := ds.loadSHNWithFallback(dataDir, "GBSMJPRate"); f != nil {
+		for _, r := range f.Rows {
+			cat.SlotJPRates = append(cat.SlotJPRates, SlotJPRateDef{
+				MinCount: r.GetUint32("GBSM_MinCount"),
+				MaxCount: r.GetUint32("GBSM_MaxCount"),
+				JPRate:   r.GetUint32("GBSM_JPRate"),
+			})
+		}
+	}
+
 	return cat
 }
 

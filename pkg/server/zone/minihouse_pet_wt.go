@@ -2296,7 +2296,21 @@ func (m *ZoneMap) bridgePetSaveTendency(petHandle uint32) bool {
 // Dept 23: NC_WT (Weapon Title - Títulos de Armas y Conteo de Mobs)
 // ============================================================================
 
-// handleWTLicenseReq maneja PROTO_NC_WT_LICENSE_REQ (0x5C01).
+// wpLicenseSlotOptKeys devuelve los pares (optMob, optKills) para los 3 slots oficiales de ShineItemAttr_Weapon::mobkills[3].
+func wpLicenseSlotOptKeys(slot int) (int16, int16) {
+	switch slot {
+	case 1:
+		return iotWPLicenseMob1, iotWPKillCount1
+	case 2:
+		return iotWPLicenseMob2, iotWPKillCount2
+	default:
+		return iotWPLicenseMob, iotWPKillCount
+	}
+}
+
+// handleWTLicenseReq maneja PROTO_NC_WT_LICENSE_REQ (0x5C01, 7B):
+// ITEM_INVEN licenseitem (2B: storage>>10, slot&0x3FF), ITEM_INVEN weaponitem (2B), mobid (2B), bSet (1B).
+// Verificado contra ShinePlayer::sp_NC_WT_LICENSE_REQ (re/XelZone.exe @ 0x0059E410..0x0059E53E).
 func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 7 {
@@ -2307,47 +2321,98 @@ func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packe
 	mobID, _ := pkt.Reader.ReadUint16()
 	bSet, _ := pkt.Reader.ReadByte()
 
-	licStorage := byte(licInv >> 8)
-	licSlot := int16(licInv & 0xFF)
-	wepStorage := byte(wepInv >> 8)
-	wepSlot := int16(wepInv & 0xFF)
+	// ITEM_INVEN oficial (Zone.exe 0x0059E4E7: shr ecx, 0xa; and eax, 0x3ff)
+	licStorage := byte(licInv >> 10)
+	licSlot := int16(licInv & 0x3FF)
+	wepStorage := byte(wepInv >> 10)
+	wepSlot := int16(wepInv & 0x3FF)
 
 	var errCode uint16
+	var wepItem, licItem *database.Item
 	if h.charRepo != nil {
-		var wepItem, licItem *database.Item
-		itemsWep, _ := h.charRepo.GetItemsByStorage(player.Char.ID, wepStorage)
-		for _, it := range itemsWep {
-			if it.Storage == wepSlot {
-				wepItem = it
-				break
-			}
+		if wepStorage == 8 || wepStorage == 9 {
+			wepItem = h.findItemAt(player.Char.ID, wepStorage, wepSlot)
 		}
-		itemsLic, _ := h.charRepo.GetItemsByStorage(player.Char.ID, licStorage)
-		for _, it := range itemsLic {
-			if it.Storage == licSlot {
-				licItem = it
-				break
-			}
+		if licStorage == 8 || licStorage == 9 {
+			licItem = h.findItemAt(player.Char.ID, licStorage, licSlot)
 		}
+
 		if wepItem == nil {
-			errCode = 1
-		} else if bSet != 0 {
-			if licItem == nil {
-				errCode = 2
-			} else {
-				_ = h.charRepo.SetWeaponTitle(wepItem.ItemKey, licItem.ItemKey, int16(mobID), player.Char.ID, player.Char.Name)
-				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPLicenseMob, int64(mobID))
-				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPKillCount, 0)
+			errCode = 0x09BE
+		} else if h.itemStore != nil {
+			if wInfo, okW := h.itemStore.GetItemInfo(wepItem.ItemID); !okW || wInfo == nil || wInfo.Class != 5 {
+				errCode = 0x09BE
 			}
-		} else {
+		}
+
+		if errCode == 0 && bSet != 0 {
+			if licItem == nil {
+				errCode = 0x09BE
+			} else if h.itemStore != nil {
+				if lInfo, okL := h.itemStore.GetItemInfo(licItem.ItemID); !okL || lInfo == nil || lInfo.Class != 16 {
+					errCode = 0x09BE
+				}
+			}
+			if errCode == 0 {
+				opts, _ := h.charRepo.GetItemOptions(wepItem.ItemKey)
+				targetSlot := -1
+				for i := 0; i < 3; i++ {
+					kMob, _ := wpLicenseSlotOptKeys(i)
+					curMob := uint16(opts[kMob])
+					if curMob == mobID {
+						targetSlot = i
+						break
+					}
+					if curMob == 0 && targetSlot < 0 {
+						targetSlot = i
+					}
+				}
+				if targetSlot < 0 {
+					errCode = 0x09BE // Los 3 slots mobkills[3] están llenos
+				} else {
+					kMob, kKills := wpLicenseSlotOptKeys(targetSlot)
+					_ = h.charRepo.SetWeaponTitle(wepItem.ItemKey, licItem.ItemKey, int16(mobID), player.Char.ID, player.Char.Name)
+					_ = h.charRepo.SetItemOption(wepItem.ItemKey, kMob, int64(mobID))
+					_ = h.charRepo.SetItemOption(wepItem.ItemKey, kKills, 0)
+					// Consumir 1 licencia del inventario
+					if licItem.Flags > 1 {
+						licItem.Flags--
+						_ = h.charRepo.UpdateItemFlags(licItem.ItemKey, int(licItem.Flags))
+						h.sendCellChange(client, licStorage, licSlot, licItem, 0xFFFF)
+					} else {
+						_ = h.charRepo.DeleteItem(licItem.ItemKey)
+						h.sendCellChange(client, licStorage, licSlot, nil, 0xFFFF)
+					}
+				}
+			}
+		} else if errCode == 0 {
 			var clearKey int64
 			if licItem != nil {
 				clearKey = licItem.ItemKey
 			}
 			_ = h.charRepo.ClearWeaponTitle(wepItem.ItemKey, int16(mobID), clearKey, 1, 0, 0)
-			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPLicenseMob, 0)
-			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPKillCount, 0)
-			_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPTitleID, 0)
+			opts, _ := h.charRepo.GetItemOptions(wepItem.ItemKey)
+			for i := 0; i < 3; i++ {
+				kMob, kKills := wpLicenseSlotOptKeys(i)
+				if mobID == 0 || uint16(opts[kMob]) == mobID {
+					_ = h.charRepo.SetItemOption(wepItem.ItemKey, kMob, 0)
+					_ = h.charRepo.SetItemOption(wepItem.ItemKey, kKills, 0)
+				}
+			}
+			if mobID == 0 || uint16(opts[iotWPTitleID]) == mobID {
+				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPTitleID, 0)
+				_ = h.charRepo.SetItemOption(wepItem.ItemKey, iotWPTitleGrade, 0)
+			}
+			if licItem != nil {
+				if licItem.Flags > 1 {
+					licItem.Flags--
+					_ = h.charRepo.UpdateItemFlags(licItem.ItemKey, int(licItem.Flags))
+					h.sendCellChange(client, licStorage, licSlot, licItem, 0xFFFF)
+				} else {
+					_ = h.charRepo.DeleteItem(licItem.ItemKey)
+					h.sendCellChange(client, licStorage, licSlot, nil, 0xFFFF)
+				}
+			}
 		}
 	}
 
@@ -2358,7 +2423,11 @@ func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packe
 	ack.WriteUint16(errCode)
 	_ = client.SendPacket(ack)
 
-	if errCode == 0 {
+	if errCode == 0 && wepItem != nil {
+		h.sendCellChangeFull(client, wepStorage, wepSlot, wepItem, 0xFFFF)
+		if wepStorage == 8 {
+			h.recalcPlayerEquipStatsFromDB(player)
+		}
 		titleCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_TITLE_CMD)
 		titleCmd.WriteUint16(player.MapObjectID)
 		titleCmd.WriteUint16(mobID)
@@ -2367,7 +2436,8 @@ func (h *Handler) handleWTLicenseReq(client *network.Client, pkt *protocol.Packe
 	}
 }
 
-// OnWeaponTitleMobKilled incrementa el contador de bajas del arma equipada contra WeaponTitleData.shn.
+// OnWeaponTitleMobKilled incrementa el contador de bajas del arma equipada contra WeaponTitleData.shn
+// evaluando los 3 slots oficiales mobkills[3] y emitiendo PROTO_NC_WT_GRADE_CMD solo al subir de grado.
 func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 	if h == nil || player == nil || player.Char == nil || h.charRepo == nil || mobID == 0 {
 		return
@@ -2387,20 +2457,30 @@ func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 		if len(opts) == 0 {
 			continue
 		}
-		targetMob := uint16(opts[iotWPLicenseMob])
-		if targetMob == 0 {
-			targetMob = uint16(opts[200])
+		matchedSlot := -1
+		var prevKills int64
+		for i := 0; i < 3; i++ {
+			kMob, kKills := wpLicenseSlotOptKeys(i)
+			targetMob := uint16(opts[kMob])
+			if i == 0 && targetMob == 0 {
+				targetMob = uint16(opts[200])
+			}
+			if targetMob == mobID {
+				matchedSlot = i
+				prevKills = opts[kKills]
+				if i == 0 && prevKills == 0 && opts[201] > 0 {
+					prevKills = opts[201]
+				}
+				break
+			}
 		}
-		if targetMob != mobID {
+		if matchedSlot < 0 {
 			continue
 		}
-		prevKills := opts[iotWPKillCount]
-		if prevKills == 0 && opts[201] > 0 {
-			prevKills = opts[201]
-		}
+		kMob, kKills := wpLicenseSlotOptKeys(matchedSlot)
 		newKills := prevKills + 1
-		_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPLicenseMob, int64(mobID))
-		_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPKillCount, newKills)
+		_ = h.charRepo.SetItemOption(eq.ItemKey, kMob, int64(mobID))
+		_ = h.charRepo.SetItemOption(eq.ItemKey, kKills, newKills)
 
 		if player.Client != nil {
 			incCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_MOBINC_CMD)
@@ -2408,7 +2488,7 @@ func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 			_ = player.Client.SendPacket(incCmd)
 		}
 
-		// Evaluar grado alcanzado según WeaponTitleData.shn
+		// Evaluar grado alcanzado según WeaponTitleData.shn y notificar solo al subir de grado
 		if h.dataStore != nil && h.dataStore.WeaponTitleCatalog != nil {
 			var bestGrade uint8
 			var reached bool
@@ -2419,12 +2499,20 @@ func (h *Handler) OnWeaponTitleMobKilled(player *ZonePlayer, mobID uint16) {
 				}
 			}
 			if reached {
-				_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPTitleID, int64(mobID))
-				if player.Client != nil {
-					grCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_GRADE_CMD)
-					grCmd.WriteUint16(uint16(eq.Storage))
-					grCmd.WriteByte(bestGrade)
-					_ = player.Client.SendPacket(grCmd)
+				prevTitleMob := uint16(opts[iotWPTitleID])
+				prevGrade := uint8(opts[iotWPTitleGrade])
+				gradeUp := prevTitleMob != mobID || bestGrade > prevGrade
+				if gradeUp {
+					_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPTitleID, int64(mobID))
+					_ = h.charRepo.SetItemOption(eq.ItemKey, iotWPTitleGrade, int64(bestGrade))
+					h.recalcPlayerEquipStatsFromDB(player)
+					if player.Client != nil {
+						packedInven := (uint16(eq.StorageType) << 10) | (uint16(eq.Storage) & 0x3FF)
+						grCmd := protocol.NewPacketWriter(protocol.PROTO_NC_WT_GRADE_CMD)
+						grCmd.WriteUint16(packedInven)
+						grCmd.WriteByte(bestGrade)
+						_ = player.Client.SendPacket(grCmd)
+					}
 				}
 			}
 		}

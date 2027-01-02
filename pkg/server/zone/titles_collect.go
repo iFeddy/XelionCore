@@ -1,12 +1,12 @@
 package zone
 
 import (
-	"fmt"
 	"log"
 	"math/rand"
 	"strings"
 	"time"
 
+	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/network"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -177,23 +177,25 @@ type CollectStarRule struct {
 
 // CollectCatalog indexa todas las tablas CollectCard*.shn oficiales.
 type CollectCatalog struct {
-	CardsByID      map[uint16]*CollectCardDef
-	CardsByItemInx map[string]*CollectCardDef
-	MobGroupByMob  map[string][]int
-	CardsByMobGrp  map[int][]*CollectCardDef
-	RewardsByID    map[uint16]*CollectRewardDef
-	StarRatesByGrd map[int][]CollectStarRule
+	CardsByID         map[uint16]*CollectCardDef
+	CardsByItemInx    map[string]*CollectCardDef
+	MobGroupByMob     map[string][]int
+	CardsByMobGrp     map[int][]*CollectCardDef
+	RewardsByID       map[uint16]*CollectRewardDef
+	RewardChoicesByID map[uint16][]*CollectRewardDef // Múltiples ítems elegibles para un mismo CC_RewardID (ej. ID 8)
+	StarRatesByGrd    map[int][]CollectStarRule
 }
 
 // BuildCollectCatalog construye el índice completo de cartas de colección desde DataStore.
 func BuildCollectCatalog(ds *DataStore) *CollectCatalog {
 	cat := &CollectCatalog{
-		CardsByID:      make(map[uint16]*CollectCardDef),
-		CardsByItemInx: make(map[string]*CollectCardDef),
-		MobGroupByMob:  make(map[string][]int),
-		CardsByMobGrp:  make(map[int][]*CollectCardDef),
-		RewardsByID:    make(map[uint16]*CollectRewardDef),
-		StarRatesByGrd: make(map[int][]CollectStarRule),
+		CardsByID:         make(map[uint16]*CollectCardDef),
+		CardsByItemInx:    make(map[string]*CollectCardDef),
+		MobGroupByMob:     make(map[string][]int),
+		CardsByMobGrp:     make(map[int][]*CollectCardDef),
+		RewardsByID:       make(map[uint16]*CollectRewardDef),
+		RewardChoicesByID: make(map[uint16][]*CollectRewardDef),
+		StarRatesByGrd:    make(map[int][]CollectStarRule),
 	}
 	if ds == nil {
 		return cat
@@ -247,13 +249,17 @@ func BuildCollectCatalog(ds *DataStore) *CollectCatalog {
 			if rwID == 0 {
 				continue
 			}
-			cat.RewardsByID[rwID] = &CollectRewardDef{
+			rw := &CollectRewardDef{
 				RewardID:       rwID,
 				CardRewardType: row.GetInt("CC_CardRewardType"),
 				CardLot:        row.GetUint16("CC_CardLot"),
 				RewardItemInx:  strings.TrimSpace(row.GetString("CC_RewardItemInx")),
 				RewardLot:      row.GetUint16("CC_RewardLot"),
 			}
+			if _, exists := cat.RewardsByID[rwID]; !exists {
+				cat.RewardsByID[rwID] = rw
+			}
+			cat.RewardChoicesByID[rwID] = append(cat.RewardChoicesByID[rwID], rw)
 		}
 	}
 
@@ -317,6 +323,38 @@ func (c *CollectCatalog) RollStar(gradeType int) byte {
 	return 1
 }
 
+// CheckRewardCondition replica CardCollectionAlbum::cca_IsRewardCondition (re/XelZone.exe @ 0x00628D60):
+// cuenta las cartas registradas por CC_CardGradeType (0..3) y evalúa CC_CardRewardType:
+//   - 0..3: cantidad de cartas de grado == CardRewardType >= CardLot
+//   - 4:    total de cartas registradas (grados 0..3) >= CardLot
+func (c *CollectCatalog) CheckRewardCondition(rwDef *CollectRewardDef, ownedCards []*database.CollectionCardData) bool {
+	if c == nil || rwDef == nil {
+		return false
+	}
+	var counts [4]int
+	for _, card := range ownedCards {
+		if card == nil {
+			continue
+		}
+		def := c.CardsByID[uint16(card.CardID)]
+		if def == nil {
+			continue
+		}
+		if def.CardGradeType >= 0 && def.CardGradeType < 4 {
+			counts[def.CardGradeType]++
+		}
+	}
+	switch rwDef.CardRewardType {
+	case 0, 1, 2, 3:
+		return counts[rwDef.CardRewardType] >= int(rwDef.CardLot)
+	case 4:
+		total := counts[0] + counts[1] + counts[2] + counts[3]
+		return total >= int(rwDef.CardLot)
+	default:
+		return false
+	}
+}
+
 // Constantes oficiales de tipos de títulos de CCharacterTitleZone en re/Zone.exe.
 const (
 	TitleTypeKilledByDiffMob uint8 = 8   // CT_KilledByMob @ 0x005CBDD0 ("Joker Punchline")
@@ -335,8 +373,81 @@ const (
 
 // ---------- Dept 24: Títulos de Personaje (PROTO_NC_CT_*) ----------
 
+// ApplyCharacterTitleState aplica (o remueve) el AbState oficial de CharacterTitleStateServer.shn
+// asociado al título equipado (CurrentTitleType, CurrentTitleElement).
+func (h *Handler) ApplyCharacterTitleState(p *ZonePlayer) {
+	if h == nil || p == nil || p.Char == nil {
+		return
+	}
+	// 1. Remover el AbState del título anterior si había uno activo
+	if p.ActiveTitleAbStateID > 0 {
+		oldID := p.ActiveTitleAbStateID
+		p.RemoveAbState(oldID)
+		p.ActiveTitleAbStateID = 0
+		if p.Client != nil {
+			rst := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATERESET_CMD)
+			rst.WriteUint16(oldID)
+			_ = p.Client.SendPacket(rst)
+		}
+	}
+	if p.CurrentTitleType == 0 && p.CurrentTitleElement == 0 {
+		return
+	}
+	if h.dataStore == nil || h.dataStore.TitleCatalog == nil {
+		return
+	}
+	def := h.dataStore.TitleCatalog.ByType[p.CurrentTitleType]
+	if def == nil || len(def.States) == 0 {
+		return
+	}
+	stDef, ok := def.States[p.CurrentTitleElement]
+	if !ok {
+		stDef, ok = def.States[p.CurrentTitleElement+1]
+	}
+	if !ok || stDef.StateName == "" || stDef.StateName == "-" {
+		return
+	}
+	strength := int(stDef.Strength)
+	if strength <= 0 {
+		strength = 1
+	}
+	abID, dur, abDef, sub, resolved := h.resolveAbStateInfo(stDef.StateName, strength)
+	if !resolved || abID == 0 {
+		return
+	}
+	if dur <= 0 {
+		dur = 24 * time.Hour
+	}
+	st := &ActiveAbState{
+		ID:        abID,
+		Name:      stDef.StateName,
+		Level:     strength,
+		Duration:  dur,
+		ExpiresAt: time.Now().Add(dur),
+		IsBuff:    true,
+	}
+	if abDef != nil {
+		st.StateGrade = int(abDef.StateGrade)
+	}
+	if sub != nil {
+		st.StateType = uint16(sub.Type)
+		st.SubType = uint16(sub.SubType)
+		st.Actions = sub.Actions
+		applySubAbStateActions(st, sub.Actions, int(p.EffectiveMaxHP()))
+	}
+	p.AddAbState(st)
+	p.ActiveTitleAbStateID = abID
+	if p.Client != nil {
+		setPkt := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_ABSTATESET_CMD)
+		setPkt.WriteUint16(abID)
+		setPkt.WriteUint32(uint32(dur / time.Millisecond))
+		_ = p.Client.SendPacket(setPkt)
+	}
+}
+
 // handleCTSetCurrentReq implementa PROTO_NC_CT_SET_CURRENT_REQ (0x6001):
-// Cambia el título equipado activo del jugador y difunde PROTO_NC_CT_SET_SOMEONECHANGE_CMD (0x6003).
+// Cambia el título equipado activo del jugador, aplica su AbState de CharacterTitleStateServer.shn
+// y difunde PROTO_NC_CT_SET_SOMEONECHANGE_CMD (0x6003).
 func (h *Handler) handleCTSetCurrentReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil {
@@ -358,16 +469,20 @@ func (h *Handler) handleCTSetCurrentReq(client *network.Client, pkt *protocol.Pa
 
 	var errCode uint16
 	if titleType != 0 || elementNo != 0 {
-		// Validar título oficial y posesión en DB
+		// Validar título oficial, Permit (Permit==1: siempre equipable; Permit==0: requiere desbloqueo en DB)
+		autoPermit := false
 		if h.dataStore != nil && h.dataStore.TitleCatalog != nil {
-			if def := h.dataStore.TitleCatalog.ByType[titleType]; def == nil {
-				errCode = 1
+			def := h.dataStore.TitleCatalog.ByType[titleType]
+			if def == nil {
+				errCode = 0x0A03
+			} else if def.Permit == 1 {
+				autoPermit = true
 			}
 		}
-		if errCode == 0 && h.charRepo != nil {
+		if errCode == 0 && !autoPermit && h.charRepo != nil {
 			titles, err := h.charRepo.GetCharacterTitles(player.Char.ID)
 			if err != nil {
-				errCode = 1
+				errCode = 0x0A03
 			} else {
 				found := false
 				for _, t := range titles {
@@ -379,7 +494,7 @@ func (h *Handler) handleCTSetCurrentReq(client *network.Client, pkt *protocol.Pa
 					}
 				}
 				if !found {
-					errCode = 1
+					errCode = 0x0A03
 				}
 			}
 		}
@@ -389,9 +504,11 @@ func (h *Handler) handleCTSetCurrentReq(client *network.Client, pkt *protocol.Pa
 		player.CurrentTitleType = titleType
 		player.CurrentTitleElement = elementNo
 		player.CurrentTitleMobID = mobID
+		player.LastTitleChangeAt = time.Now()
 		if h.charRepo != nil {
-			_ = h.charRepo.SetCharacterTitle(player.Char.ID, int16(titleType), fmt.Sprintf("%d:%d", elementNo, mobID))
+			_ = h.charRepo.SetCurrentCharacterTitle(player.Char.ID, titleType, elementNo, mobID)
 		}
+		h.ApplyCharacterTitleState(player)
 	}
 
 	// PROTO_NC_CT_SET_CURRENT_ACK (0x6002, 6B): Type(1), ElementNo(1), MobID(2), Error(2)
@@ -478,7 +595,7 @@ func (h *Handler) UnlockOrAdvanceTitle(p *ZonePlayer, titleType uint8, deltaOrAb
 		unlockedNewStage = true
 	}
 
-	if !hasExisting && !unlockedNewStage && newVal <= curVal {
+	if !hasExisting && !unlockedNewStage && newVal <= curVal && (def == nil || def.Refresh == 0) {
 		return
 	}
 
@@ -525,6 +642,22 @@ func (h *Handler) OnMonsterKilledTitles(p *ZonePlayer, mob *ZoneMonster) {
 		return
 	}
 	h.UnlockOrAdvanceTitle(p, TitleTypeKillMob, 1, false)
+}
+
+// OnPlayerKilledByMobTitles replica CCharacterTitleZone::CT_KilledByMob (Zone.exe @ 0x005CBDD0):
+// avanza Type 9 ("Tough Cookie") siempre y Type 8 ("Joker Punchline") si el mob es de nivel menor al jugador.
+func (h *Handler) OnPlayerKilledByMobTitles(p *ZonePlayer, mob *ZoneMonster) {
+	if h == nil || p == nil || p.Char == nil || mob == nil || h.dataStore == nil || h.dataStore.TitleCatalog == nil {
+		return
+	}
+	if _, ok := h.dataStore.TitleCatalog.ByType[TitleTypeKilledByMob]; ok {
+		h.UnlockOrAdvanceTitle(p, TitleTypeKilledByMob, 1, false)
+	}
+	if int(mob.Level) < int(p.Char.Level) {
+		if _, ok := h.dataStore.TitleCatalog.ByType[TitleTypeKilledByDiffMob]; ok {
+			h.UnlockOrAdvanceTitle(p, TitleTypeKilledByDiffMob, 1, false)
+		}
+	}
 }
 
 // OnPlayerLevelUpTitles replica CCharacterTitleZone::CT_LevelUp (Zone.exe @ 0x005CC2F0):
@@ -696,22 +829,27 @@ func (h *Handler) handleCollectCardRegistReq(client *network.Client, pkt *protoc
 
 	srcItem := h.findItemAt(player.Char.ID, 9, int16(invenSlot))
 	if srcItem == nil {
-		sendAck(0, 0, 0, 1)
+		sendAck(0, 0, 0, 0x2B91)
 		return
 	}
 
 	if h.dataStore == nil || h.dataStore.CollectCatalog == nil || h.itemStore == nil {
-		sendAck(0, 0, 0, 1)
+		sendAck(0, 0, 0, 0x2B91)
 		return
 	}
 	info, ok := h.itemStore.GetItemInfo(srcItem.ItemID)
 	if !ok || info == nil {
-		sendAck(0, 0, 0, 1)
+		sendAck(0, 0, 0, 0x2B91)
+		return
+	}
+	// sp_NC_COLLECT_CARDREGIST_REQ @ 0x0062862B: exige ItemClass == 31 (0x1F), si no err = 0x2B92
+	if info.Class != 31 {
+		sendAck(0, 0, 0, 0x2B92)
 		return
 	}
 	cardDef := h.dataStore.CollectCatalog.CardsByItemInx[strings.ToLower(info.InxName)]
 	if cardDef == nil {
-		sendAck(0, 0, 0, 1)
+		sendAck(0, 0, 0, 0x2B92)
 		return
 	}
 
@@ -728,6 +866,15 @@ func (h *Handler) handleCollectCardRegistReq(client *network.Client, pkt *protoc
 	}
 	if star == 0 {
 		star = h.dataStore.CollectCatalog.RollStar(cardDef.CardGradeType)
+	}
+	// Anti-downgrade: si la carta ya está registrada en el álbum con >= estrellas, rechazar
+	if existingCards, err := h.charRepo.GetCollectionCards(player.Char.ID); err == nil {
+		for _, ec := range existingCards {
+			if ec != nil && uint16(ec.CardID) == cardDef.CardID && ec.StarNumber >= star {
+				sendAck(cardDef.CardID, star, uint32(nextSerial), 0x2B91)
+				return
+			}
+		}
 	}
 	if nextSerial == 0 {
 		nextSerial = 1
@@ -824,7 +971,7 @@ func (h *Handler) handleCollectRewardReq(client *network.Client, pkt *protocol.P
 	if err != nil {
 		return
 	}
-	_, _ = pkt.Reader.ReadUint16() // RewardItem solicitado por cliente (validado contra CollectCardReward.shn)
+	rewardItemID, _ := pkt.Reader.ReadUint16() // RewardItem elegido por cliente (para RewardID con múltiples opciones, ej. ID 8)
 
 	sendAck := func(errCode uint16) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_COLLECT_REWARD_ACK)
@@ -834,40 +981,57 @@ func (h *Handler) handleCollectRewardReq(client *network.Client, pkt *protocol.P
 	}
 
 	if h.dataStore == nil || h.dataStore.CollectCatalog == nil || h.itemStore == nil {
-		sendAck(1)
-		return
-	}
-	rwDef := h.dataStore.CollectCatalog.RewardsByID[rewardID]
-	if rwDef == nil {
-		sendAck(1)
+		sendAck(0x2BAB)
 		return
 	}
 
-	// Verificar que no haya sido reclamada antes
+	// Verificar que no haya sido reclamada antes (Zone.exe 0x00628F94 -> 0x2BA9)
 	claimed, _ := h.charRepo.GetCollectionRewards(player.Char.ID)
 	for _, cid := range claimed {
 		if uint16(cid) == rewardID {
-			sendAck(1)
+			sendAck(0x2BA9)
 			return
 		}
 	}
 
-	// Verificar requisito mínimo de cartas registradas
-	cards, _ := h.charRepo.GetCollectionCards(player.Char.ID)
-	if len(cards) < int(rwDef.CardLot) {
-		sendAck(1)
+	// Resolver CollectCardReward.shn respetando múltiples opciones por RewardID (Zone.exe 0x00628FD8 -> 0x2BAB)
+	choices := h.dataStore.CollectCatalog.RewardChoicesByID[rewardID]
+	var rwDef *CollectRewardDef
+	var rewardItemInfo *item.ItemInfo
+	if len(choices) > 0 {
+		if rewardItemID > 0 {
+			if reqInfo, okReq := h.itemStore.GetItemInfo(rewardItemID); okReq && reqInfo != nil {
+				for _, ch := range choices {
+					if strings.EqualFold(ch.RewardItemInx, reqInfo.InxName) {
+						rwDef = ch
+						rewardItemInfo = reqInfo
+						break
+					}
+				}
+			}
+		}
+		if rwDef == nil && (rewardItemID == 0 || len(choices) == 1) {
+			rwDef = choices[0]
+			if info, ok := h.itemStore.GetItemInfoByName(rwDef.RewardItemInx); ok {
+				rewardItemInfo = info
+			}
+		}
+	}
+	if rwDef == nil || rewardItemInfo == nil {
+		sendAck(0x2BAB)
 		return
 	}
 
-	rewardItemInfo, ok := h.itemStore.GetItemInfoByName(rwDef.RewardItemInx)
-	if !ok || rewardItemInfo == nil {
-		sendAck(1)
+	// Evaluar CC_CardRewardType y CC_CardLot (cca_IsRewardCondition @ 0x00628D60 -> 0x2BAC)
+	cards, _ := h.charRepo.GetCollectionCards(player.Char.ID)
+	if !h.dataStore.CollectCatalog.CheckRewardCondition(rwDef, cards) {
+		sendAck(0x2BAC)
 		return
 	}
 
 	freeSlot, hasSlot := h.findFreeInvenSlot(player.Char.ID)
 	if !hasSlot {
-		sendAck(1)
+		sendAck(0x2BAA)
 		return
 	}
 
@@ -877,7 +1041,7 @@ func (h *Handler) handleCollectRewardReq(client *network.Client, pkt *protocol.P
 	}
 
 	if err := h.charRepo.SetCollectionReward(player.Char.ID, int(rewardID)); err != nil {
-		sendAck(1)
+		sendAck(0x2BA9)
 		return
 	}
 
@@ -889,7 +1053,7 @@ func (h *Handler) handleCollectRewardReq(client *network.Client, pkt *protocol.P
 		Flags:       lot,
 	}
 	if err := h.charRepo.CreateItem(newItem); err != nil {
-		sendAck(1)
+		sendAck(0x2BAA)
 		return
 	}
 	h.initItemDefaultOptions(newItem)

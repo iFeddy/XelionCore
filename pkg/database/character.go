@@ -627,6 +627,8 @@ type CharacterAvatarRepository interface {
 	GetCharacterTitles(charNo int) ([]*CharacterTitleData, error)
 	SetCharacterTitle(charNo int, titleType int16, title string) error
 	SetCharacterTitleProgress(charNo int, titleType byte, elementNo byte, elementValue int64) error
+	GetCurrentCharacterTitle(charNo int) (titleType byte, elementNo byte, mobID uint16, err error)
+	SetCurrentCharacterTitle(charNo int, titleType byte, elementNo byte, mobID uint16) error
 	GetChargedBuffs(charNo int) ([]*ChargedBuffData, error)
 	SetChargedBuff(charNo int, key int, id int16, useDate, endDate time.Time) error
 	DelChargedBuff(charNo int, key int) error
@@ -687,6 +689,7 @@ type CharacterItemRepository interface {
 	SafeTradeMerge(buyer int, buyerItemKey int64, buyerOptType int16, seller int, sellerItemKey int64, sellerOptType int16, moveMoney, splitLot int64, isDelete byte) error
 	SetWeaponTitle(weaponItemKey, licenseItemKey int64, mobID int16, titleCharNo int, title string) error
 	ClearWeaponTitle(weaponItemKey int64, mobID int16, clearItemKey int64, delFlag byte, optType int16, optData int64) error
+	GetWeaponTitleText(weaponItemKey int64) (string, error)
 	DeleteMiniHouseEffectResource(owner int, itemKey, demandMoney int64, optType int16, remainLot int) error
 }
 
@@ -1667,20 +1670,54 @@ func (r *MemoryCharacterRepository) SetCharacterState(charNo int, stateNo int16,
 	return nil
 }
 
+// TitleElementCurrentSentinel es el centinela seguro (TINYINT válido = 127) usado en tCharacterTitle
+// bajo (nType=0, nElementNo=127) para persistir el título equipado actual (Type<<24 | ElementNo<<16 | MobID)
+// sin sobrescribir el progreso de ningún título real (ElementNo 0..3).
+const TitleElementCurrentSentinel byte = 127
+
 func (r *MemoryCharacterRepository) GetCharacterTitles(charNo int) ([]*CharacterTitleData, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	src := r.titles[charNo]
 	out := make([]*CharacterTitleData, 0, len(src))
 	for _, t := range src {
+		if t == nil || (t.TitleType == 0 && t.ElementNo == TitleElementCurrentSentinel) {
+			continue
+		}
 		cp := *t
 		out = append(out, &cp)
 	}
 	return out, nil
 }
 
+func (r *MemoryCharacterRepository) GetCurrentCharacterTitle(charNo int) (byte, byte, uint16, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, t := range r.titles[charNo] {
+		if t != nil && t.TitleType == 0 && t.ElementNo == TitleElementCurrentSentinel {
+			v := uint64(t.ElementValue)
+			return byte((v >> 24) & 0xFF), byte((v >> 16) & 0xFF), uint16(v & 0xFFFF), nil
+		}
+	}
+	return 0, 0, 0, nil
+}
+
+func (r *MemoryCharacterRepository) SetCurrentCharacterTitle(charNo int, titleType byte, elementNo byte, mobID uint16) error {
+	packed := int64((uint64(titleType) << 24) | (uint64(elementNo) << 16) | uint64(mobID))
+	return r.SetCharacterTitleProgress(charNo, 0, TitleElementCurrentSentinel, packed)
+}
+
 func (r *MemoryCharacterRepository) SetCharacterTitle(charNo int, titleType int16, title string) error {
-	return r.SetCharacterTitleProgress(charNo, byte(titleType), 0, 1)
+	var elem byte
+	var mobID uint16
+	if title != "" {
+		var e, m int
+		if _, err := fmt.Sscanf(title, "%d:%d", &e, &m); err == nil {
+			elem = byte(e)
+			mobID = uint16(m)
+		}
+	}
+	return r.SetCurrentCharacterTitle(charNo, byte(titleType), elem, mobID)
 }
 
 func (r *MemoryCharacterRepository) SetCharacterTitleProgress(charNo int, titleType byte, elementNo byte, elementValue int64) error {

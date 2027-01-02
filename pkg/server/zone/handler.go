@@ -670,6 +670,7 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 		h.cancelTradeSession(player)
 		h.closePlayerBooth(player)
 		h.cleanupPlayerMiniHouseOnDisconnect(player)
+		h.CleanupPlayerCasinoOnDisconnect(player)
 		if player.CurrentMap != nil {
 			// exe: 0x005589D1 (ShinePlayer::so_Unmark -> sp_KQItemDrop)
 			h.sp_KQItemDrop(player)
@@ -893,14 +894,10 @@ func (h *Handler) handleTransferKey(client *network.Client, pkt *protocol.Packet
 		if ap, err := h.charRepo.GetAutoPick(char.ID); err == nil {
 			player.IsAutoPick = ap
 		}
-		if titles, err := h.charRepo.GetCharacterTitles(char.ID); err == nil {
-			for _, t := range titles {
-				if t != nil && t.Title != "" && strings.Contains(t.Title, ":") {
-					player.CurrentTitleType = byte(t.TitleType)
-					player.CurrentTitleElement = t.ElementNo
-					break
-				}
-			}
+		if tType, tElem, tMob, err := h.charRepo.GetCurrentCharacterTitle(char.ID); err == nil && (tType != 0 || tElem != 0 || tMob != 0) {
+			player.CurrentTitleType = tType
+			player.CurrentTitleElement = tElem
+			player.CurrentTitleMobID = tMob
 		}
 	}
 	mapID := transfer.TargetMap
@@ -1358,6 +1355,7 @@ func (h *Handler) handleClientReady(client *network.Client, pkt *protocol.Packet
 	// Fiesta.bin.asm 0x0049cbb0 / 0x0049cc30 / 0x0049cc90: enviar 0x10E4/0x10E7/0x10EA
 	// una vez que el cliente inicializó CardCollectUI ([EBX + 0x1314] != NULL tras 0x1802).
 	h.sendPlayerCollectionOnLogin(player)
+	h.ApplyCharacterTitleState(player)
 
 	// Zone.exe aeo_InformAfterLogin (VA 0x00409A20): notificar buffs persistidos (0x242A) tras LOGINCOMPLETE
 	h.sendAbStateInformAfterLogin(player)
@@ -2766,6 +2764,19 @@ func (h *Handler) WarpPlayerForce(player *ZonePlayer, targetMapID string, x, y i
 func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, y int, rotation byte, force bool) bool {
 	if player == nil || player.Client == nil {
 		return false
+	}
+	h.CleanupPlayerCasinoOnWarp(player)
+	// Recordar mapa previo al entrar a una sala de Casino (GBHouse / Gamble) para PROTO_NC_GAMBLE_GAMBLEHOUSE_EXIT_REQ (0xBC02)
+	if player.CurrentMap != nil && targetMapID != "" && !strings.EqualFold(player.CurrentMap.MapID, targetMapID) {
+		lowTarget := strings.ToLower(targetMapID)
+		lowCur := strings.ToLower(player.CurrentMap.MapID)
+		if (strings.Contains(lowTarget, "gamble") || strings.Contains(lowTarget, "casino") || strings.HasPrefix(lowTarget, "gb")) &&
+			!(strings.Contains(lowCur, "gamble") || strings.Contains(lowCur, "casino") || strings.HasPrefix(lowCur, "gb")) {
+			px, py := player.GetPosition()
+			player.CasinoPrevMap = player.CurrentMap.MapID
+			player.CasinoPrevX = int(px)
+			player.CasinoPrevY = int(py)
+		}
 	}
 
 	targetMapID = strings.TrimSpace(targetMapID)

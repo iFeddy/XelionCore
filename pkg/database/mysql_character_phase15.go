@@ -34,6 +34,23 @@ func (r *MySQLCharacterRepository) ClearWeaponTitle(weaponItemKey int64, mobID i
 	return nil
 }
 
+func (r *MySQLCharacterRepository) GetWeaponTitleText(weaponItemKey int64) (string, error) {
+	var titleType int16
+	var titleCharNo int
+	var title sql.NullString
+	var ret int
+	if err := r.db.QueryRow(
+		"CALL p_Item_GetTitle(?, @out_nTitleType, @out_nTitleCharNo, @out_sTitle, @out_nRet)",
+		weaponItemKey,
+	).Scan(&titleType, &titleCharNo, &title, &ret); err != nil {
+		return "", err
+	}
+	if ret == 0 || !title.Valid {
+		return "", nil
+	}
+	return title.String, nil
+}
+
 func (r *MySQLCharacterRepository) DeleteMiniHouseEffectResource(owner int, itemKey, demandMoney int64, optType int16, remainLot int) error {
 	var ret int
 	if err := r.db.QueryRow(
