@@ -444,7 +444,8 @@ func (km *KQManager) getOrCreateSessionLocked(client *network.Client) *kqSession
 	return st
 }
 
-// RegisterOnline registra una sesión activa y sincroniza su nivel/clase/género/prisión si existe DB.
+// RegisterOnline registra una sesión activa, sincroniza stats y ejecuta
+// JoinerInfoUpdateByLogin (exe: 0x00454C90) + CheckCharBannedInLogin (exe: 0x00454ED0).
 func (km *KQManager) RegisterOnline(client *network.Client, charID int) {
 	if client == nil || charID <= 0 {
 		return
@@ -452,6 +453,8 @@ func (km *KQManager) RegisterOnline(client *network.Client, charID int) {
 	km.mu.Lock()
 	km.onlineByCharID[charID] = client
 	st := km.getOrCreateSessionLocked(client)
+	km.joinerInfoUpdateByLoginLocked(client, st, charID)
+	km.checkCharBannedInLoginLocked(st, charID)
 	km.mu.Unlock()
 
 	if km.charRepo != nil {
@@ -461,6 +464,53 @@ func (km *KQManager) RegisterOnline(client *network.Client, charID int) {
 			st.Class = ch.Job
 			st.Gender = ch.TCharacterShape.Gender
 			km.mu.Unlock()
+		}
+	}
+}
+
+// joinerInfoUpdateByLoginLocked porta CKQServer::JoinerInfoUpdateByLogin (WorldManager.exe @ 0x00454C90):
+// restaura st.HKQ si el personaje reconectado sigue inscrito en una KQ activa y aplica KQVote_LoginCoolTime.
+func (km *KQManager) joinerInfoUpdateByLoginLocked(client *network.Client, st *kqSessionState, charID int) {
+	if st == nil || charID <= 0 {
+		return
+	}
+	charRegNo := uint32(charID)
+	now := km.nowTime()
+	loginCoolSec := km.getSingleDataValue("KQVote_LoginCoolTime", kqVoteLoginCoolTimeDefault) // exe: 0x00454F31
+	for _, r := range km.rooms {
+		if r.Info.Status > kq.KQStatusRunning {
+			continue
+		}
+		for _, j := range r.Joiners {
+			if j.CharRegNo == charRegNo {
+				st.HKQ = r.Info.Handle
+				if client != nil && client.CharName != "" {
+					j.CharName = client.CharName
+				}
+				nextVoteAt := now.Add(time.Duration(loginCoolSec) * time.Second)
+				if nextVoteAt.After(st.VoteSuggestNextAt) {
+					st.VoteSuggestNextAt = nextVoteAt
+				}
+				return
+			}
+		}
+	}
+}
+
+// checkCharBannedInLoginLocked porta CKQServer::CheckCharBannedInLogin (WorldManager.exe @ 0x00454ED0):
+// si el personaje fue expulsado por votación (IsBan) mientras estuvo offline o en curso,
+// marca st.BannedInLogin = true para que LinkEndProcessing emita PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD (0x5830).
+func (km *KQManager) checkCharBannedInLoginLocked(st *kqSessionState, charID int) {
+	if st == nil || charID <= 0 {
+		return
+	}
+	charRegNo := uint32(charID)
+	for _, r := range km.rooms {
+		for _, j := range r.Joiners {
+			if j.CharRegNo == charRegNo && j.IsBan {
+				st.BannedInLogin = true // exe: 0x00454F1A ([session+0x1DF74] = 1)
+				return
+			}
 		}
 	}
 }
@@ -760,9 +810,9 @@ func (km *KQManager) doSetStartLocked(now time.Time) int {
 						msg := fmt.Sprintf(msgFmt, r.Info.TitleString(), int(r.Info.RunCounter))
 						km.sendNotifyToJoinersLocked(r, msg) // exe: 0x00456031
 					}
+					km.sendJoiningAlarmEndLocked(r) // exe: 0x00456039 (solo al cerrar inscripción)
 				}
-				km.sendJoiningAlarmEndLocked(r) // exe: 0x00456039
-				r.Info.RunCounter--             // exe: 0x0045603E
+				r.Info.RunCounter-- // exe: 0x0045603E
 				changed++
 			}
 

@@ -990,6 +990,11 @@ func ROEEvaluate(kind ROERuleKind, arg ROEArg, ds *DataStore) ROEResult {
 		dmgInt = ApplyTargetHPDownDmgUpRate(arg.Skill, arg.Defender, dmgInt)
 	}
 
+	// KQItem.shn AbsoluteAttack (re/XelZone.exe @ 0x004CB172: [ebx+0x10C8], ej. KQ_InvincibleHammer = +30000)
+	if attP, ok := arg.Attacker.(*ZonePlayer); ok && attP != nil && attP.EquipAbsoluteAttack > 0 {
+		dmgInt += attP.EquipAbsoluteAttack
+	}
+
 	// Paso 8: defender.so_ply_DecreaseDmgPassiveSkill (0x005651E0)
 	if defP, ok := arg.Defender.(*ZonePlayer); ok && defP != nil {
 		if !defP.PassiveStats.Computed && ds != nil && ds.SkillCatalog != nil && len(defP.LearnedSkills) > 0 {

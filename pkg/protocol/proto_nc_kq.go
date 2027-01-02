@@ -10,7 +10,7 @@ import (
 // ProtoKQInfoClient modela PROTO_KQ_INFO_CLIENT (141 bytes).
 type ProtoKQInfoClient struct {
 	Handle             uint32
-	Status             byte   // 0=Scheduled, 1=Recruiting, 2=Running, 3=Ended
+	Status             byte   // 0x00=Scheduled, 0x01=MakingRoom, 0x02=Joining, 0x03=Countdown, 0x04=Running, 0x05..0x0B=Done/Skip/NoMap/Timeout/NotFound/Deleting
 	NumOfJoiner        uint16
 	ID                 uint16
 	Title              string // char[64]

@@ -345,9 +345,11 @@ type ZonePlayer struct {
 	EquipResistPoison  uint32
 	EquipResistDisease uint32
 	EquipResistCurse   uint32
-	EquipResistSpeed   uint32
-	EquipDemandLvDown  uint32
-	ItemActions        *ItemActionObserveManager
+	EquipResistSpeed    uint32
+	EquipDemandLvDown   uint32
+	EquipMoveSpdRate    int // KQItem.shn MoveSpdRate acumulado en base 1000 (Zone.exe @ 0x004CB168, [ebx+0x133C])
+	EquipAbsoluteAttack int // KQItem.shn AbsoluteAttack acumulado plano (Zone.exe @ 0x004CB172, [ebx+0x10C8])
+	ItemActions         *ItemActionObserveManager
 	// Bonificadores dinámicos acumulados por AbStates activos (SubAbstate.shn SAA_* oficial de Zone.pdb)
 	AbStr           int
 	AbStrRate       int
@@ -823,12 +825,15 @@ func (p *ZonePlayer) GetMoveSpeed(walk bool) uint16 {
 			base = 127
 		}
 	}
-	if p != nil && p.AbSpeedRate != 0 {
-		scaled := int(base) + (int(base)*p.AbSpeedRate)/1000
-		if scaled < 10 {
-			scaled = 10
+	if p != nil {
+		speedRate := p.AbSpeedRate + p.EquipMoveSpdRate
+		if speedRate != 0 {
+			scaled := int(base) + (int(base)*speedRate)/1000
+			if scaled < 10 {
+				scaled = 10
+			}
+			return uint16(scaled)
 		}
-		return uint16(scaled)
 	}
 	return base
 }
@@ -1534,6 +1539,8 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	p.EquipResistCurse = 0
 	p.EquipResistSpeed = 0
 	p.EquipDemandLvDown = 0
+	p.EquipMoveSpdRate = 0
+	p.EquipAbsoluteAttack = 0
 
 	if p.Char == nil || itemStore == nil {
 		return
@@ -1586,6 +1593,14 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 				applyBaseItemInfo(info)
 				p.applyGradeItemOptionsToPlayer(ds, info)
 			}
+			// KQItemDataBox::kqidb_GetData (Zone.exe @ 0x004CB15B..0x004CB172):
+			// suma MoveSpdRate (+0x20 -> [ebx+0x133C]) y AbsoluteAttack (+0x22 -> [ebx+0x10C8]).
+			if ds != nil && ds.KQItemBox != nil {
+				if kqIt, okKQ := ds.KQItemBox.kqidb_GetData(eq.ItemID); okKQ && kqIt != nil {
+					p.EquipMoveSpdRate += int(kqIt.MoveSpdRate)
+					p.EquipAbsoluteAttack += int(kqIt.AbsoluteAttack)
+				}
+			}
 			var opts map[int16]int64
 			if itemOpts != nil {
 				opts = itemOpts[eq.ItemKey]
@@ -1623,6 +1638,12 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 		if info, ok := itemStore.GetItemInfo(itemID); ok && info != nil {
 			applyBaseItemInfo(info)
 			p.applyGradeItemOptionsToPlayer(ds, info)
+			if ds != nil && ds.KQItemBox != nil {
+				if kqIt, okKQ := ds.KQItemBox.kqidb_GetData(itemID); okKQ && kqIt != nil {
+					p.EquipMoveSpdRate += int(kqIt.MoveSpdRate)
+					p.EquipAbsoluteAttack += int(kqIt.AbsoluteAttack)
+				}
+			}
 			var upg byte
 			if p.Char.EquipUpgrades != nil {
 				upg = p.Char.EquipUpgrades[slot]

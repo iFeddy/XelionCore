@@ -806,7 +806,8 @@ func (km *KQManager) HandleVoteCastType(client *network.Client, voteType uint32)
 func (km *KQManager) voteProcessingLocked(now time.Time) {
 	for _, r := range km.rooms {
 		for _, j := range r.Joiners {
-			if j.BanForce { // exe: 0x00454FF5
+			// Solo reenviar expulsión S2S si el jugador está actualmente online (exe: 0x00454FF5)
+			if j.BanForce && km.onlineByCharID[int(j.CharRegNo)] != nil {
 				km.sendLinkToForceByBanLocked(r, j)
 			}
 		}
@@ -822,8 +823,13 @@ func (km *KQManager) voteProcessingLocked(now time.Time) {
 		}
 		target := r.Joiners[r.Vote.Target]
 		reqRate := byte(0)
-		if km.store != nil {
-			if rate, ok := km.store.GetVoteAgreeRate(int(target.VoteCount)); ok {
+		if km.store != nil && len(km.store.VoteMajorityRates) > 0 {
+			// exe: 0x0045508C: clampear índice de KQVoteMajorityRate.shn al último umbral (50%) para VoteCount >= len
+			rateIdx := int(target.VoteCount)
+			if rateIdx >= len(km.store.VoteMajorityRates) {
+				rateIdx = len(km.store.VoteMajorityRates) - 1
+			}
+			if rate, ok := km.store.GetVoteAgreeRate(rateIdx); ok {
 				reqRate = rate
 			}
 		}
@@ -834,7 +840,7 @@ func (km *KQManager) voteProcessingLocked(now time.Time) {
 		}
 		target.VoteCount++ // exe: 0x004550E8
 
-		passed := agreePct >= reqRate // exe: 0x004550DA
+		passed := r.Vote.YesNum > 0 && reqRate > 0 && agreePct >= reqRate // exe: 0x004550DA
 		var resultPkt *protocol.PacketWriter
 		if passed {
 			resultPkt = protocol.New_PROTO_NC_KQ_VOTE_RESULT_SUC_CMD(target.CharName, reqRate, r.Vote.YesNum, r.Vote.NoNum, r.Vote.CancelNum)
@@ -1000,10 +1006,12 @@ func (km *KQManager) sendNotifyToJoinersLocked(r *kqRoom, msg string) {
 }
 
 func (km *KQManager) sendJoiningAlarmEndLocked(r *kqRoom) {
-	// exe: 0x00452A70 (Send_NC_KQ_JOINING_ALARM_END_CMD)
+	// exe: 0x00452A70 (Send_NC_KQ_JOINING_ALARM_END_CMD: broadcast GetFirstCharSession/GetNextCharSession)
 	pkt := protocol.New_PROTO_NC_KQ_JOINING_ALARM_END_CMD(r.Info.Handle, r.Info.ID)
-	for _, j := range r.Joiners {
-		km.sendToJoinerLocked(j, pkt)
+	for _, c := range km.onlineByCharID {
+		if c != nil && c.CharacterID > 0 {
+			_ = c.SendPacket(pkt)
+		}
 	}
 }
 

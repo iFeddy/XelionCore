@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/iFeddy/XelionCore/pkg/data/item"
 	"github.com/iFeddy/XelionCore/pkg/data/kq"
 	"github.com/iFeddy/XelionCore/pkg/database"
 	"github.com/iFeddy/XelionCore/pkg/protocol"
@@ -119,7 +120,8 @@ func (h *Handler) RecordKQMobKillWithMob(zMap *ZoneMap, mob *ZoneMonster, killer
 	if h.charRepo != nil {
 		if partyNo, _, _, err := h.charRepo.GetPartyByChar(killer.Char.ID); err == nil && partyNo > 0 && mob != nil {
 			mx, my := mob.GetPosition()
-			members := h.resolvePartyMembersInRange(zMap, partyNo, int32(mx), int32(my), 1000)
+			const kqPartyKillRange = 1000 // exe: 0x00432940 (dist^2 < 0xF4240 -> 1000 units)
+			members := h.resolvePartyMembersInRange(zMap, partyNo, int32(mx), int32(my), kqPartyKillRange)
 			if len(members) > 0 {
 				for _, mPlayer := range members {
 					if mPlayer != nil && mPlayer.Char != nil {
@@ -139,10 +141,14 @@ func (h *Handler) RecordKQMobKillWithMob(zMap *ZoneMap, mob *ZoneMonster, killer
 
 // KQRewardItemSpec describe un ítem generado por TreasureChestMaker::tcm_ItemMake (exe: 0x00595D00).
 type KQRewardItemSpec struct {
-	ItemID   uint16
-	ItemInx  string
-	Quantity uint32
-	ItemKey  int64 // clave asignada al persistir (para rollback si falla Money/Fame)
+	ItemID       uint16
+	ItemInx      string
+	Quantity     uint32
+	Upgrade      [10]uint16 // ShineReward.shn Upgrade[0..9] (exe: 0x00595E69)
+	OptionDegree uint16     // ShineReward.shn OptionDegree (exe: 0x00595EEF rot_FillOption)
+	TitleDegree  uint32     // ShineReward.shn TitleDegree
+	AppliedUpg   int        // nivel de mejora sorteado y aplicado (diagnóstico/tests)
+	ItemKey      int64      // clave asignada al persistir (para rollback si falla Money/Fame)
 }
 
 // KQRewardOrder representa una orden de recompensa KQ enviada vía PROTO_NC_KQ_REWARD_REQ (0x5815).
@@ -439,9 +445,12 @@ func (h *Handler) sp_KQReward(player *ZonePlayer, rew *kq.KINGDOM_QUEST_REW) *KQ
 				qty = 1
 			}
 			items = append(items, KQRewardItemSpec{
-				ItemID:   itemID,
-				ItemInx:  itemInx,
-				Quantity: qty,
+				ItemID:       itemID,
+				ItemInx:      itemInx,
+				Quantity:     qty,
+				Upgrade:      sr.Upgrade,
+				OptionDegree: sr.OptionDegree,
+				TitleDegree:  sr.TitleDegree,
 			})
 		case kq.ShineRewardTypeExp: // exe: 0x0052DFA3
 			totalExp += sr.Quantity
@@ -501,15 +510,44 @@ func (h *Handler) fc_NC_KQ_REWARD_REQ(player *ZonePlayer, order *KQRewardOrder) 
 	charNo := int(order.CharNo)
 
 	// Paso 1: Crear ítems de recompensa (exe: 0x00432215..0x00432232)
+	// Aplica RandomOptionTable::rot_FillOption (exe: 0x00595EEF) cuando OptionDegree > 0
+	// y ponderación ShineReward.Upgrade[0..9] vía iotUpgradeGrade.
+	rt := h.kqRewardTracker()
 	createdKeys := make([]int64, 0, len(order.Items))
 	for i := range order.Items {
 		spec := &order.Items[i]
-		added, okAdd := h.addItemToInventory(player, spec.ItemID, spec.Quantity, nil)
+		var opts []item.ItemStatOption
+		if spec.OptionDegree > 0 && spec.ItemInx != "" {
+			opts = h.RollItemRandomOptions(spec.ItemInx) // exe: 0x00595EEF (rot_FillOption)
+		}
+		added, okAdd := h.addItemToInventory(player, spec.ItemID, spec.Quantity, opts)
 		if !okAdd || added == nil {
 			// Rollback de ítems ya creados (exe: 0x004322B5..0x00432337)
 			h.rollbackKQRewardItems(player, createdKeys)
 			h.gds_NC_KQ_REWARDFAIL_ACK(order.Handle, order.CharNo, order.OrderIndex, kqErrRewardItemCreate)
 			return
+		}
+		// Aplicar Upgrade[0..9] ponderado de ShineReward.shn (exe: 0x00595E69)
+		totalUpgRate := 0
+		for _, ur := range spec.Upgrade {
+			totalUpgRate += int(ur)
+		}
+		if totalUpgRate > 0 && h.charRepo != nil {
+			roll := rt.roll(totalUpgRate)
+			acc := 0
+			for lv, ur := range spec.Upgrade {
+				acc += int(ur)
+				if roll < acc {
+					if lv > 0 {
+						spec.AppliedUpg = lv
+						_ = h.charRepo.SetItemOption(added.ItemKey, iotUpgradeGrade, int64(lv))
+						if player.Client != nil {
+							h.sendCellChangeFull(player.Client, kqRemoveBoxInven, added.Storage, added, kqInvalidID)
+						}
+					}
+					break
+				}
+			}
 		}
 		spec.ItemKey = added.ItemKey
 		createdKeys = append(createdKeys, added.ItemKey)

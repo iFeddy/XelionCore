@@ -81,9 +81,9 @@ data/Riding.shn                  # 2 filas     | 348B (24 cols: Coll/Claude -> l
 data/MinimonInfo.shn             # 534 filas   | 42B  (3 cols -> Minimon auto-use)
 data/MinimonAutoUseItem.shn      # 296 filas   | 38B  (2 cols -> isAllowedMinimonAutoUseItem / tickMinimonAutoUse)
 data/MiniHouseEndure.shn         # 4 filas     | 12B  (5 cols -> handleMHFurnitureEndureKitUseReq con EncodeShineDateTime)
-data/KingdomQuestRew.shn         # 93 filas    | 130B (33 cols posicionales Reward[0..14]/RewardRate[0..14] -> BuildKQCatalog + openTreasureChestItem)
-data/ShineReward.shn             # 437 filas   | 68B  (16 cols: RewardHandle, RewardType, Argument, Quantity, Upgrade[0..9], OptionDegree, TitleDegree -> openTreasureChestItem)
-data/KQItem.shn                  # 2 filas     | 40B  (4 cols -> kqidb_CanPickUp / KQ items)
+data/KingdomQuestRew.shn         # 93 filas    | 130B (33 cols posicionales Reward[0..14]/RewardRate[0..14] -> pkg/data/kq + sp_KQReward + openTreasureChestItem)
+data/ShineReward.shn             # 437 filas   | 68B  (16 cols: RewardHandle, RewardType, Argument, Quantity, Upgrade[0..9], OptionDegree, TitleDegree -> sp_KQReward/fc_NC_KQ_REWARD_REQ + openTreasureChestItem)
+data/KQItem.shn                  # 2 filas     | 40B  (4/4 cols: ItemIndex, MoveSpdRate [0x004CB168 -> GetMoveSpeed], AbsoluteAttack [0x004CB172 -> ROEEvaluate], PickupLimit [kqidb_CanPickUp])
 
 ## Fase 29 — Skills Activas, Pasivas, AbStates y Combate RulesOfEngagement (docs/plan/PLAN_SKILLS_ABSTATES_COMBATE_PARIDAD_100.md + docs/plan/plan_skills.md)
 # Nota: Validado por TestFase29H_Control1..7 (28/28 SHNs, 70/70 SkillSpecial, 113/113 SubAbstateAction, 0 hardcodes).
@@ -154,3 +154,16 @@ data/QuestDialog.shn             # 25222 filas | 7B var   (2/2 cols: ID, Dialog 
 data/QuestScript.shn             # 106 filas   | 5B var   (2/2 cols: ID, Script -> QuestCatalog.Scripts)
 data/QuestSpecies.shn            # 2878 filas  | 169B     (6/6 cols posicionales: ID, MobGroupName[1..5] -> QuestCatalog.SpeciesMobs/MobToSpecies en OnQuestMobKilled)
 data/Client/ScriptMsg.shn        # 325 filas   | 560B     (9 cols | Referencia cliente cScriptMsg Fiesta.bin.c:7577; SM_Inx alineado en bridgeScriptMsg 0x2079 y SendScenarioScriptMessage 0x6C15)
+
+## Departamento de Kingdom Quests (FASE 27 — NC_KQ Dept 22: CKQServer WorldService + KingdomQuest ZoneService + Lua)
+# Nota: Auditoría 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + re/pdo/WorldManager.pdb + TestFase27_KQ_NoInvention.
+# Recursos JSON/Lua verificados: data/Script/KQ*.json (16 archivos), data/MobRegen/ (KingdomQuest.json, KDHBat1.json), data/LuaScript/KQ/ (23 dirs, 158 scripts, 141/141 c* APIs).
+# Tablas compartidas ya listadas arriba (sin duplicar): data/KingdomQuestRew.shn, data/ShineReward.shn, data/KQItem.shn.
+
+data/KingdomQuest.shn            # 57 filas    | 182B     (35/35 cols posicionales -> pkg/data/kq LoadKingdomQuest + CKQServer + PROTO_KQ_INFO 377B / PROTO_KQ_INFO_CLIENT 141B)
+data/KingdomQuestMap.shn         # 38 filas    | 365B     (22/22 cols posicionales: NumOfMap, BaseMap, Map[0..9], Clear[0..9] -> initMapTable/allocMapLink/wms_NC_KQ_W2Z_MAKE_REQ)
+data/KQIsVote.shn                # 30 filas    | 5B       (2/2 cols: ID, IsVote -> Store.GetIsVote en HandleVoteStartCheck / HandleVoteStartFull)
+data/KQTeam.shn                  # 8 filas     | 24B      (8/8 cols: ID, MaxMemberGap, IsTeamPVP, KQTeamDivideType, RegenX/YRed, RegenX/YBlue -> TeamSelect/DivideRandom/so_IsTeamPVPKQ)
+data/KQVoteMajorityRate.shn      # 2 filas     | 3B       (1/1 col: VoteAgreeRate [70, 50] con clamp seguro para VoteCount >= len en VoteProcessing)
+data/Client/KQVoteDesc.shn       # 4 filas     | 323B     (3 cols | Referencia cliente: ID, KQVoteTitle, KQVoteDescription para nVoteType en 0x5829)
+data/Client/KingdomQuestDesc.shn # 39 filas    | 3B var   (1 col | Referencia cliente: Desc VARSTR indexada localmente por KQ ID)

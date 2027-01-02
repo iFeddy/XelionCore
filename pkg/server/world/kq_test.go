@@ -707,3 +707,134 @@ func TestCKQServer_KQMapSaveRestoreAndProtoCharKQMapCmd(t *testing.T) {
 		t.Fatalf("expected fallback to pre-KQ (Rou, 5100, 6200) after KQ end, got (%s, %d, %d, restored=%v)", destMap2, dx2, dy2, restored2)
 	}
 }
+
+func TestCKQServer_VoteMajorityClamp_AlarmEndBroadcast_And_BannedInLogin(t *testing.T) {
+	ds, err := world.LoadWorldDataStore("../../../data")
+	if err != nil {
+		t.Fatalf("LoadWorldDataStore: %v", err)
+	}
+	km := world.NewKQManager(ds, nil)
+	sink := &recordingS2SSink{}
+	km.SetS2SSink(sink, 0)
+
+	p1 := newCapturedClient(t, 901, "Starter9")
+	p2 := newCapturedClient(t, 902, "Voter9")
+	p3 := newCapturedClient(t, 903, "Target9")
+	bystander := newCapturedClient(t, 904, "Bystander9")
+	km.RegisterOnline(p1.client, 901)
+	km.RegisterOnline(p2.client, 902)
+	km.RegisterOnline(p3.client, 903)
+	km.RegisterOnline(bystander.client, 904)
+
+	kqDataStore, err := kq.LoadDir("../../../data")
+	if err != nil {
+		t.Fatalf("kq.LoadDir: %v", err)
+	}
+	km.HandleSchedule(p1.client)
+	schedAck := findPacket(p1.drain(t), protocol.PROTO_NC_KQ_SCHEDULE_ACK)[0]
+	cnt := int(binary.LittleEndian.Uint16(schedAck.Raw[10:12]))
+
+	var kqHandle uint32
+	var foundKQ bool
+	var testLv byte = 20
+	var startUnix int64
+	var startWait uint16
+	var minPlayers uint16 = 0xFFFF
+	for i := 0; i < cnt; i++ {
+		off := 12 + i*141
+		id := binary.LittleEndian.Uint16(schedAck.Raw[off+7 : off+9])
+		minP := binary.LittleEndian.Uint16(schedAck.Raw[off+0x77 : off+0x79])
+		if kqDataStore.GetIsVote(id) && minP < minPlayers {
+			kqHandle = binary.LittleEndian.Uint32(schedAck.Raw[off : off+4])
+			testLv = schedAck.Raw[off+0x75]
+			startUnix = int64(int32(binary.LittleEndian.Uint32(schedAck.Raw[off+0x4B : off+0x4F])))
+			startWait = binary.LittleEndian.Uint16(schedAck.Raw[off+0x73 : off+0x75])
+			minPlayers = minP
+			foundKQ = true
+		}
+	}
+	if !foundKQ {
+		t.Fatalf("failed to find vote-enabled KQ")
+	}
+
+	km.HandleZ2WMakeAck(kqHandle, 0x0981)
+	_ = p1.drain(t)
+	_ = p2.drain(t)
+	_ = p3.drain(t)
+	_ = bystander.drain(t)
+
+	for _, c := range []*capturedClient{p1, p2, p3} {
+		km.SetSessionCharacterStats(c.client, testLv, 1, 1, 0)
+		km.HandleJoin(c.client, kqHandle, testLv, 1)
+	}
+	// Completar hasta minPlayers si la KQ exige > 3 participantes
+	for extra := 4; extra <= int(minPlayers); extra++ {
+		ex := newCapturedClient(t, 910+extra, "ExtraJoiner"+string(rune('A'+extra)))
+		km.RegisterOnline(ex.client, 910+extra)
+		km.SetSessionCharacterStats(ex.client, testLv, 1, 1, 0)
+		km.HandleJoin(ex.client, kqHandle, testLv, 1)
+		_ = ex.drain(t)
+	}
+	_ = p1.drain(t)
+	_ = p2.drain(t)
+	_ = p3.drain(t)
+	_ = bystander.drain(t)
+
+	// 1. Verificar que JOINING_ALARM_END_CMD (0x5825) llega al no-joiner (bystander) exactamente 1 vez durante countdown
+	simNow := time.Unix(startUnix, 0).Add(time.Duration(startWait+1) * time.Second)
+	km.SetClock(func() time.Time { return simNow })
+	for sec := 0; sec <= 12; sec++ {
+		simNow = simNow.Add(time.Second)
+		km.DoKingdomQuest(simNow)
+	}
+	if got := len(findPacket(bystander.drain(t), protocol.PROTO_NC_KQ_JOINING_ALARM_END_CMD)); got != 1 {
+		t.Fatalf("expected bystander to receive PROTO_NC_KQ_JOINING_ALARM_END_CMD once, got %d", got)
+	}
+	_ = p1.drain(t)
+	_ = p2.drain(t)
+	_ = p3.drain(t)
+
+	// 2. 3 votaciones fallidas consecutivas (0 YES / 1 NO): en la 3ª (target.VoteCount == 2 >= len(KQVoteMajorityRate))
+	// debe clampear al 50% y emitir FAIL (nunca banear con 0%).
+	for round := 0; round < 3; round++ {
+		km.HandleVoteStartFull(p1.client, "Target9", 1, "AFK")
+		if e := binary.LittleEndian.Uint16(findPacket(p1.drain(t), protocol.PROTO_NC_KQ_VOTE_START_ACK)[0].Raw[2:4]); e != 0x3100 {
+			t.Fatalf("round %d: expected vote start 0x3100, got 0x%04X", round, e)
+		}
+		_ = p2.drain(t)
+		km.HandleVoteCastType(p2.client, 2) // NO
+		_ = p2.drain(t)
+
+		simNow = simNow.Add(65 * time.Second)
+		km.DoKingdomQuest(simNow)
+		if len(findPacket(p1.drain(t), protocol.PROTO_NC_KQ_VOTE_RESULT_FAIL_CMD)) != 1 {
+			t.Fatalf("round %d (VoteCount=%d): expected VOTE_RESULT_FAIL_CMD, not ban", round, round)
+		}
+		_ = p2.drain(t)
+		_ = p3.drain(t)
+		// Avanzar cooldown de sugerencia (300s) para la siguiente ronda
+		simNow = simNow.Add(305 * time.Second)
+	}
+
+	// 3. 4ª votación con YES -> banea a Target9 -> Target9 desconecta y reconecta -> 0x5830 en OnLinkEnd
+	km.HandleVoteStartFull(p1.client, "Target9", 1, "AFK")
+	_ = p1.drain(t)
+	_ = p2.drain(t)
+	km.HandleVoteCastType(p2.client, 1) // YES (100% >= 50%)
+	_ = p2.drain(t)
+
+	simNow = simNow.Add(65 * time.Second)
+	km.DoKingdomQuest(simNow)
+	if len(findPacket(p3.drain(t), protocol.PROTO_NC_KQ_VOTE_BAN_MSG_CMD)) != 1 {
+		t.Fatalf("expected Target9 to receive VOTE_BAN_MSG_CMD on passed vote")
+	}
+
+	// Desconectar y reconectar Target9 -> CheckCharBannedInLogin marca BannedInLogin -> OnLinkEnd emite 0x5830
+	km.UnregisterOnline(903)
+	p3Re := newCapturedClient(t, 903, "Target9")
+	km.RegisterOnline(p3Re.client, 903)
+	km.OnLinkEnd(p3Re.client, "Rou")
+	if len(findPacket(p3Re.drain(t), protocol.PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD)) != 1 {
+		t.Fatalf("expected reconnected banned player to receive PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD (0x5830)")
+	}
+}

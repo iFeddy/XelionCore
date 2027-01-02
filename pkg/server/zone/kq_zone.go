@@ -42,10 +42,10 @@ const (
 	kqInvalidID              = uint16(0xFFFF)     // exe: 0x00497386 (FieldMap+0x40 = 0xFFFF when unbound)
 	kqTeamMax                = uint8(2)           // exe: 0x004966C6 / 0x0055D75D (KQTT_MAX = 2)
 
-	// Official Roumen fallback destination for ban/escape (NA2026 Rou spawn).
-	kqRoumenFallbackMap = "Rou"
-	kqRoumenFallbackX   = 7597
-	kqRoumenFallbackY   = 4492
+	// Official Roumen fallback destination for ban/escape (exe: 0x004971C2 / 0x004546CE; NA2026 Rou spawn coords).
+	kqRoumenFallbackMap = "Rou" // exe: 0x004971C2 (RouN en cliente clásico -> Rou en NA2026)
+	kqRoumenFallbackX   = 7597  // exe: 0x004971C2 (NA2026 Rou safe spawn X)
+	kqRoumenFallbackY   = 4492  // exe: 0x004971C2 (NA2026 Rou safe spawn Y)
 
 	// Official Z2W_MAKE_ACK error codes (PROTO_NC_KQ_Z2W_MAKE_ACK = 0x580E).
 	kqErrMakeNoErr          = uint16(0x0981) // exe: 0x00498AE9 (ERR_KINGDOMQUEST_MAKE_NOERR)
@@ -997,7 +997,8 @@ func (mm *MapManager) EnsureKQMap(mapName, baseMap string) *ZoneMap {
 
 	var serial uint16
 	name := normName
-	width, height := 20000, 20000
+	const kqDefaultMapExtent = 20000 // exe: 0x00497D9C (default FieldMap grid bounds when SHBD absent)
+	width, height := kqDefaultMapExtent, kqDefaultMapExtent
 	var fieldEntry *field.FieldEntry
 	if mm.fieldStore != nil {
 		if entry, ok := mm.fieldStore.GetField(normBase); ok && entry != nil {

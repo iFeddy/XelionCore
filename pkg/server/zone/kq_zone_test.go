@@ -667,3 +667,58 @@ func TestKQZone_Destroy_Disjoin_Ban_And_GMCommands(t *testing.T) {
 		t.Fatalf("expected 'Invalid map name' notice for invalid &kingdomquest map")
 	}
 }
+
+func TestKQZone_KQItem_MoveSpdRate_And_AbsoluteAttack(t *testing.T) {
+	h, ds, repo, zMap, _ := setupFase14Handler(t)
+	if ds.KQItemBox == nil || ds.ItemStore == nil {
+		t.Fatalf("expected KQItemBox and ItemStore loaded")
+	}
+	hammerInfo, ok := ds.ItemStore.GetItemInfoByName("KQ_InvincibleHammer")
+	if !ok || hammerInfo == nil {
+		t.Fatalf("expected KQ_InvincibleHammer in ItemInfo.shn")
+	}
+	kqData, ok := ds.KQItemBox.kqidb_GetData(hammerInfo.ID)
+	if !ok || kqData == nil {
+		t.Fatalf("expected KQ_InvincibleHammer (ID=%d) in KQItemBox", hammerInfo.ID)
+	}
+	if kqData.MoveSpdRate != 350 || kqData.AbsoluteAttack != 30000 {
+		t.Fatalf("expected KQ_InvincibleHammer MoveSpdRate=350 AbsoluteAttack=30000, got %d / %d",
+			kqData.MoveSpdRate, kqData.AbsoluteAttack)
+	}
+
+	p, _ := newTestClientAndPlayer(t, repo, ds, zMap, h, 7501, "HammerHero", 30, 1500, 1500)
+	p.WalkSpeed = 40
+	p.RunSpeed = 100
+
+	// Sin equipar el martillo: velocidad base 100, EquipAbsoluteAttack == 0
+	p.RecalculateEquipmentStatsWithDetails(ds.ItemStore, ds, nil, nil)
+	if p.EquipMoveSpdRate != 0 || p.EquipAbsoluteAttack != 0 {
+		t.Fatalf("expected zero KQItem equip bonuses initially, got spd=%d atk=%d", p.EquipMoveSpdRate, p.EquipAbsoluteAttack)
+	}
+	if got := p.GetMoveSpeed(false); got != 100 {
+		t.Fatalf("expected base RunSpeed=100, got %d", got)
+	}
+
+	// Equipar KQ_InvincibleHammer en Slot_Weapon (12) -> so_RecalcEquipParam (Zone.exe @ 0x004CB15B..0x004CB172)
+	p.Char.Equips[Slot_Weapon] = hammerInfo.ID
+	p.RecalculateEquipmentStatsWithDetails(ds.ItemStore, ds, nil, nil)
+	if p.EquipMoveSpdRate != 350 || p.EquipAbsoluteAttack != 30000 {
+		t.Fatalf("expected EquipMoveSpdRate=350 EquipAbsoluteAttack=30000, got %d / %d",
+			p.EquipMoveSpdRate, p.EquipAbsoluteAttack)
+	}
+	if got := p.GetMoveSpeed(false); got != 135 {
+		t.Fatalf("expected RunSpeed with +350 permille KQItem MoveSpdRate = 135, got %d", got)
+	}
+
+	// Verificar que ROEEvaluate suma AbsoluteAttack (+30000) al daño en combate
+	target, _ := newTestClientAndPlayer(t, repo, ds, zMap, h, 7502, "DummyTarget", 30, 1520, 1500)
+	res := ROEEvaluate(ROENormalPY, ROEArg{
+		Attacker:  p,
+		Defender:  target,
+		SkillRate: 1000,
+		ForceHit:  true,
+	}, ds)
+	if res.Damage < 30000 {
+		t.Fatalf("expected ROEEvaluate damage >= 30000 with KQ_InvincibleHammer AbsoluteAttack, got %d", res.Damage)
+	}
+}
