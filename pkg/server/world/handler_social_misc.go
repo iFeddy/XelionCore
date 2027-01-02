@@ -102,24 +102,40 @@ func (h *Handler) handleClientLoadingBug(client *network.Client, pkt *protocol.P
 }
 
 // handleSpammerReport procesa PROTO_NC_MISC_SPAMMER_REPORT_REQ (20 bytes: Name5 sSpammerName).
+// Usa SpamerReport.shn (SR_Term, SR_Number, SR_Message) para contar reportes únicos antes de sancionar.
 func (h *Handler) handleSpammerReport(client *network.Client, pkt *protocol.Packet) {
+	var targetCharID int
 	if pkt.Reader.Remaining() >= 20 {
 		spammerName, _ := pkt.Reader.ReadString(20)
 		if h.charRepo != nil {
-			if ch, err := h.charRepo.GetCharacterByName(spammerName); err == nil && ch != nil {
-				_ = h.charRepo.SetSpamBlockTime(ch.ID, 600, 0)
+			if ch, err := h.charRepo.GetCharacterByName(strings.TrimSpace(spammerName)); err == nil && ch != nil {
+				targetCharID = ch.ID
 			}
 		}
 	} else if pkt.Reader.Remaining() >= 12 {
-		targetCharID, _ := pkt.Reader.ReadUint32()
-		blockTime, _ := pkt.Reader.ReadInt32()
-		standbyTime, _ := pkt.Reader.ReadInt32()
-		if h.charRepo != nil {
-			_ = h.charRepo.SetSpamBlockTime(int(targetCharID), int(blockTime), int(standbyTime))
+		id, _ := pkt.Reader.ReadUint32()
+		_, _ = pkt.Reader.ReadInt32()
+		_, _ = pkt.Reader.ReadInt32()
+		targetCharID = int(id)
+	}
+
+	var errCode uint16
+	if targetCharID <= 0 {
+		errCode = 1
+	} else {
+		triggered, cnt, cfg := h.recordSpammerReport(client.AccountID, targetCharID, time.Now())
+		if triggered {
+			if h.charRepo != nil {
+				_ = h.charRepo.SetSpamBlockTime(targetCharID, 600, 0)
+			}
+			h.logModerationAction(102, client.CharacterID, targetCharID, 0, cnt, int(cfg.SRTerm))
+			log.Printf("[World][AntiSpam] %s (targetCharID=%d, reports=%d/%d in %ds)",
+				cfg.SRMessage, targetCharID, cnt, cfg.SRNumber, cfg.SRTerm)
 		}
 	}
+
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SPAMMER_REPORT_ACK)
-	resp.WriteUint16(0)
+	resp.WriteUint16(errCode)
 	_ = client.SendPacket(resp)
 }
 
@@ -161,23 +177,39 @@ func (h *Handler) findOnlineClientByCharName(charName string) *network.Client {
 
 func (h *Handler) handleChatBan(client *network.Client, pkt *protocol.Packet) {
 	var spammerName string
+	var targetCharID int
+	duration := 600
 	if pkt.Reader.Remaining() >= 20 {
 		spammerName, _ = pkt.Reader.ReadString(20)
 		if h.charRepo != nil {
-			if ch, err := h.charRepo.GetCharacterByName(spammerName); err == nil && ch != nil {
-				_ = h.charRepo.SetSpamBlockTime(ch.ID, 600, 0)
+			if ch, err := h.charRepo.GetCharacterByName(strings.TrimSpace(spammerName)); err == nil && ch != nil {
+				targetCharID = ch.ID
 			}
 		}
 	} else {
-		targetCharID, _ := pkt.Reader.ReadUint32()
-		duration, _ := pkt.Reader.ReadInt32()
-		if h.charRepo != nil {
-			_ = h.charRepo.SetSpamBlockTime(int(targetCharID), int(duration), 0)
+		id, _ := pkt.Reader.ReadUint32()
+		dur, _ := pkt.Reader.ReadInt32()
+		targetCharID = int(id)
+		if dur > 0 {
+			duration = int(dur)
 		}
+	}
+
+	var errCode uint16
+	if !h.isCharGM(client) {
+		errCode = 1
+	} else if targetCharID <= 0 {
+		errCode = 2
+	} else {
+		if h.charRepo != nil {
+			_ = h.charRepo.SetSpamBlockTime(targetCharID, duration, 0)
+		}
+		h.setWorldSpamBlocked(targetCharID, duration)
+		h.logModerationAction(103, client.CharacterID, targetCharID, 0, duration, 0)
 	}
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SPAMMER_CHAT_BAN_ACK)
 	resp.WriteString(spammerName, 20)
-	resp.WriteUint16(0)
+	resp.WriteUint16(errCode)
 	_ = client.SendPacket(resp)
 }
 
@@ -215,11 +247,27 @@ func (h *Handler) handleWhisper(client *network.Client, pkt *protocol.Packet) {
 		}
 	}
 	senderName := h.activeCharName(client)
+	senderIsGM := h.isCharGM(client)
+	if !senderIsGM && h.isWorldSpamBlocked(client.CharacterID) {
+		failResp := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_WHISPERFAIL_ACK)
+		failResp.WriteUint16(0x0F69)
+		failResp.WriteString(targetName, 20)
+		_ = client.SendPacket(failResp)
+		return
+	}
 
 	targetClient := h.findOnlineClientByCharName(targetName)
 	if targetClient == nil || targetClient.CharacterID == 0 {
 		failResp := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_WHISPERFAIL_ACK)
 		failResp.WriteUint16(0x0F69) // fc_NC_ACT_WHISPER_REQ (0x0041C610): target offline -> 3945
+		failResp.WriteString(targetName, 20)
+		_ = client.SendPacket(failResp)
+		return
+	}
+	// Si el destinatario tiene bloqueado al remitente en NC_CHAT_RESTRICT (y el remitente no es GM), rechazar whisper.
+	if !senderIsGM && h.isChatRestricted(targetClient.AccountID, senderName) {
+		failResp := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_WHISPERFAIL_ACK)
+		failResp.WriteUint16(0x0F6A)
 		failResp.WriteString(targetName, 20)
 		_ = client.SendPacket(failResp)
 		return
@@ -261,11 +309,15 @@ func (h *Handler) handleNotice(client *network.Client, pkt *protocol.Packet) {
 	}
 	msgLen, _ := pkt.Reader.ReadByte()
 	msgBytes, _ := pkt.Reader.ReadBytes(int(msgLen))
+	if len(msgBytes) > 250 {
+		msgBytes = msgBytes[:250]
+	}
 	noticeMsg := string(msgBytes)
 
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
-	cmd.WriteByte(byte(len(noticeMsg)))
-	cmd.WriteBytes([]byte(noticeMsg))
+	cmd.WriteByte(0)
+	cmd.WriteByte(byte(len(msgBytes)))
+	cmd.WriteBytes(msgBytes)
 
 	h.mu.Lock()
 	clients := make([]*network.Client, 0, len(h.activeClients))
@@ -309,9 +361,15 @@ func (h *Handler) handlePartyChat(client *network.Client, pkt *protocol.Packet) 
 		return
 	}
 
+	senderName := h.activeCharName(client)
+	senderIsGM := h.isCharGM(client)
+	if !senderIsGM && h.isWorldSpamBlocked(client.CharacterID) {
+		return
+	}
+
 	// Struct oficial PDB: PROTO_NC_ACT_PARTYCHAT_CMD (talker[20], itemLinkDataCount[1], len[1], content[len], links)
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_PARTYCHAT_CMD)
-	cmd.WriteString(h.activeCharName(client), 20)
+	cmd.WriteString(senderName, 20)
 	cmd.WriteByte(itemLinkCount)
 	cmd.WriteByte(byte(len(msg)))
 	cmd.WriteBytes([]byte(msg))
@@ -321,6 +379,9 @@ func (h *Handler) handlePartyChat(client *network.Client, pkt *protocol.Packet) 
 
 	for _, m := range party.Members {
 		if m.Client != nil {
+			if !senderIsGM && h.isChatRestricted(m.Client.AccountID, senderName) {
+				continue
+			}
 			_ = m.Client.SendPacket(cmd)
 		}
 	}
@@ -343,10 +404,16 @@ func (h *Handler) handlePrisonSendIn(client *network.Client, pkt *protocol.Packe
 
 	cleanTarget := strings.TrimSpace(targetName)
 	var errCode uint16
-	if cleanTarget == "" || minutes <= 0 {
+	var targetCharID int
+	if !h.isCharGM(client) {
+		errCode = 1
+	} else if cleanTarget == "" || minutes <= 0 {
 		errCode = 1
 	} else {
 		if h.charRepo != nil {
+			if ch, err := h.charRepo.GetCharacterByName(cleanTarget); err == nil && ch != nil {
+				targetCharID = ch.ID
+			}
 			_ = h.charRepo.AddPrison(h.activeCharName(client), cleanTarget, minutes, reason, remark)
 		}
 		h.prisonMu.Lock()
@@ -368,8 +435,14 @@ func (h *Handler) handlePrisonSendIn(client *network.Client, pkt *protocol.Packe
 	_ = client.SendPacket(resp)
 
 	if errCode == 0 {
+		if tc := h.findOnlineClientByCharName(cleanTarget); tc != nil {
+			h.sendPrisonOKCmd(tc, uint16(minutes), reason, remark)
+		}
+		h.logModerationAction(104, client.CharacterID, targetCharID, 0, int(minutes), 0)
 		h.BroadcastToZones("wms_NC_ZONE_PRISON_GO_REQ", map[string]interface{}{
 			"charName": cleanTarget,
+			"char_id":  targetCharID,
+			"minutes":  int(minutes),
 		})
 	}
 }
@@ -378,23 +451,47 @@ func (h *Handler) handlePrisonSendIn(client *network.Client, pkt *protocol.Packe
 // Struct oficial S2C PDB: PROTO_NC_PRISON_END_ACK (6 bytes: err uint16, nPrisonSecond uint32).
 func (h *Handler) handlePrisonTakeOut(client *network.Client, _ *protocol.Packet) {
 	targetCharID := client.CharacterID
-	var targetName string
-	if h.charRepo != nil && targetCharID > 0 {
-		_ = h.charRepo.EndPrison(targetCharID)
+	targetName := strings.TrimSpace(h.activeCharName(client))
+	if targetName == "" && h.charRepo != nil && targetCharID > 0 {
 		if ch, err := h.charRepo.GetCharacterByID(targetCharID); err == nil && ch != nil {
 			targetName = ch.Name
 		}
 	}
+
+	// Validar que la condena realmente haya expirado (salvo GM)
+	var remSec uint32
+	if targetName != "" && !h.isCharGM(client) {
+		h.prisonMu.Lock()
+		if st := h.activePrisons[strings.ToLower(targetName)]; st != nil {
+			if diff := time.Until(st.ExpiresAt); diff > 0 {
+				remSec = uint32(diff.Seconds()) + 1
+			}
+		}
+		h.prisonMu.Unlock()
+	}
+	if remSec > 0 {
+		resp := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_END_ACK)
+		resp.WriteUint16(1) // err: condena aún activa
+		resp.WriteUint32(remSec)
+		_ = client.SendPacket(resp)
+		return
+	}
+
+	if h.charRepo != nil && targetCharID > 0 {
+		_ = h.charRepo.EndPrison(targetCharID)
+	}
 	if targetName != "" {
 		h.prisonMu.Lock()
-		delete(h.activePrisons, strings.ToLower(strings.TrimSpace(targetName)))
+		delete(h.activePrisons, strings.ToLower(targetName))
 		h.prisonMu.Unlock()
 	}
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_END_ACK)
 	resp.WriteUint16(0)
 	resp.WriteUint32(0)
 	_ = client.SendPacket(resp)
+	_ = client.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_UNDOING_CMD))
 
+	h.logModerationAction(105, client.CharacterID, targetCharID, 0, 0, 0)
 	h.BroadcastToZones("wms_NC_ZONE_PRISON_END_CMD", map[string]interface{}{
 		"charName": targetName,
 		"char_id":  targetCharID,
@@ -414,10 +511,16 @@ func (h *Handler) handlePrisonAlterTime(client *network.Client, pkt *protocol.Pa
 
 	cleanTarget := strings.TrimSpace(targetName)
 	var errCode uint16
-	if cleanTarget == "" || minutes <= 0 {
+	var targetCharID int
+	if !h.isCharGM(client) {
+		errCode = 1
+	} else if cleanTarget == "" || minutes <= 0 {
 		errCode = 1
 	} else {
 		if h.charRepo != nil {
+			if ch, err := h.charRepo.GetCharacterByName(cleanTarget); err == nil && ch != nil {
+				targetCharID = ch.ID
+			}
 			_ = h.charRepo.AlterPrison(h.activeCharName(client), cleanTarget, minutes, reason, remark)
 		}
 		h.prisonMu.Lock()
@@ -431,6 +534,7 @@ func (h *Handler) handlePrisonAlterTime(client *network.Client, pkt *protocol.Pa
 			ExpiresAt: time.Now().Add(time.Duration(minutes) * time.Minute),
 		}
 		h.prisonMu.Unlock()
+		h.logModerationAction(106, client.CharacterID, targetCharID, 0, int(minutes), 0)
 	}
 
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_ALTER_GM_ACK)
@@ -485,6 +589,10 @@ func (h *Handler) OnPrisonTimer(now time.Time) int {
 				_ = h.charRepo.EndPrison(charID)
 			}
 		}
+		if tc := h.findOnlineClientByCharName(st.CharName); tc != nil {
+			_ = tc.SendPacket(protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_UNDOING_CMD))
+		}
+		h.logModerationAction(105, 0, charID, 0, 0, 0)
 		h.BroadcastToZones("wms_NC_ZONE_PRISON_END_CMD", map[string]interface{}{
 			"charName": st.CharName,
 			"char_id":  charID,
@@ -552,25 +660,32 @@ func (h *Handler) handleReportAdd(client *network.Client, pkt *protocol.Packet) 
 		chatLog, _ = pkt.Reader.ReadString(pkt.Reader.Remaining())
 	}
 
+	cleanTarget := strings.TrimSpace(targetName)
+	var errCode uint16
 	var regNo int
-	if h.logRepo != nil {
-		r := &database.Report{
-			Reporter:       client.AccountID,
-			ReporterCharID: h.activeCharName(client),
-			Harmer:         targetName,
-			WorldNo:        h.worldID,
-			ReportType:     reportType,
-			Reason:         reason,
-			ChatLog:        chatLog,
+	if cleanTarget == "" {
+		errCode = 1
+	} else {
+		if h.logRepo != nil {
+			r := &database.Report{
+				Reporter:       client.AccountID,
+				ReporterCharID: h.activeCharName(client),
+				Harmer:         cleanTarget,
+				WorldNo:        h.worldID,
+				ReportType:     reportType,
+				Reason:         reason,
+				ChatLog:        chatLog,
+			}
+			regNo, _ = h.logRepo.AddReport(r)
 		}
-		regNo, _ = h.logRepo.AddReport(r)
+		h.logModerationAction(107, client.CharacterID, 0, regNo, 0, 0)
 	}
 
 	// Struct oficial PDB: PROTO_NC_REPORT_ADD_ACK (26 bytes: sHarmer[20], nRegNumber[4], err[2])
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_REPORT_ADD_ACK)
-	resp.WriteString(targetName, 20)
+	resp.WriteString(cleanTarget, 20)
 	resp.WriteUint32(uint32(regNo))
-	resp.WriteUint16(0)
+	resp.WriteUint16(errCode)
 	_ = client.SendPacket(resp)
 }
 
@@ -578,7 +693,22 @@ func (h *Handler) handleReportCancel(client *network.Client, pkt *protocol.Packe
 	regNo, _ := pkt.Reader.ReadUint32()
 	var retCode int16
 	if h.logRepo != nil {
-		retCode, _ = h.logRepo.DeleteReport(int(regNo))
+		allowed := h.isCharGM(client)
+		if !allowed {
+			if reps, err := h.logRepo.GetReports(client.AccountID, h.worldID); err == nil {
+				for _, r := range reps {
+					if r != nil && uint32(r.RegNumber) == regNo {
+						allowed = true
+						break
+					}
+				}
+			}
+		}
+		if !allowed {
+			retCode = 1
+		} else {
+			retCode, _ = h.logRepo.DeleteReport(int(regNo))
+		}
 	}
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_REPORT_CANCEL_ACK)
 	resp.WriteUint32(regNo)
@@ -784,25 +914,49 @@ func (h *Handler) handleBattleRankFullReq(client *network.Client, pkt *protocol.
 func (h *Handler) handleChatRestrictAdd(client *network.Client, pkt *protocol.Packet) {
 	var targetName string
 	var targetCharID uint32
+	var isGM byte
+	var isDeleted byte
+	var errCode uint16
 	if pkt.Reader.Remaining() >= 20 {
 		targetName, _ = pkt.Reader.ReadString(20)
+		targetName = strings.TrimSpace(targetName)
 		if h.charRepo != nil {
 			if ch, err := h.charRepo.GetCharacterByName(targetName); err == nil && ch != nil {
 				targetCharID = uint32(ch.ID)
+				if ch.AdminLevel > 0 {
+					isGM = 1
+					errCode = 2 // No se puede bloquear a un GM
+				}
+			} else {
+				errCode = 1
 			}
 		}
 	} else {
 		targetCharID, _ = pkt.Reader.ReadUint32()
+		if h.charRepo != nil && targetCharID > 0 {
+			if ch, err := h.charRepo.GetCharacterByID(int(targetCharID)); err == nil && ch != nil {
+				targetName = ch.Name
+				if ch.AdminLevel > 0 {
+					isGM = 1
+					errCode = 2
+				}
+			} else {
+				errCode = 1
+			}
+		}
 	}
-	if h.charRepo != nil && targetCharID > 0 {
-		_ = h.charRepo.AddChatRestrict(client.AccountID, int(targetCharID))
+	if errCode == 0 {
+		if h.charRepo != nil && targetCharID > 0 {
+			_ = h.charRepo.AddChatRestrict(client.AccountID, int(targetCharID))
+		}
+		h.addChatRestrictCache(client.AccountID, targetName, isGM != 0, isDeleted != 0)
 	}
 	// Struct oficial PDB: PROTO_NC_CHAT_RESTRICT_ADD_ACK (24 bytes: nError[2], sCharID[20], bIsGM[1], bIsDeleted[1])
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_CHAT_RESTRICT_ADD_ACK)
-	resp.WriteUint16(0)
+	resp.WriteUint16(errCode)
 	resp.WriteString(targetName, 20)
-	resp.WriteByte(0)
-	resp.WriteByte(0)
+	resp.WriteByte(isGM)
+	resp.WriteByte(isDeleted)
 	_ = client.SendPacket(resp)
 }
 
@@ -811,6 +965,7 @@ func (h *Handler) handleChatRestrictDel(client *network.Client, pkt *protocol.Pa
 	var targetCharID uint32
 	if pkt.Reader.Remaining() >= 20 {
 		targetName, _ = pkt.Reader.ReadString(20)
+		targetName = strings.TrimSpace(targetName)
 		if h.charRepo != nil {
 			if ch, err := h.charRepo.GetCharacterByName(targetName); err == nil && ch != nil {
 				targetCharID = uint32(ch.ID)
@@ -818,10 +973,16 @@ func (h *Handler) handleChatRestrictDel(client *network.Client, pkt *protocol.Pa
 		}
 	} else {
 		targetCharID, _ = pkt.Reader.ReadUint32()
+		if h.charRepo != nil && targetCharID > 0 {
+			if ch, err := h.charRepo.GetCharacterByID(int(targetCharID)); err == nil && ch != nil {
+				targetName = ch.Name
+			}
+		}
 	}
 	if h.charRepo != nil && targetCharID > 0 {
 		_ = h.charRepo.DelChatRestrict(client.AccountID, int(targetCharID))
 	}
+	h.delChatRestrictCache(client.AccountID, targetName)
 	// Struct oficial PDB: PROTO_NC_CHAT_RESTRICT_DEL_ACK (22 bytes: nError[2], sChatRestrictCharID[20])
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_CHAT_RESTRICT_DEL_ACK)
 	resp.WriteUint16(0)
@@ -833,6 +994,7 @@ func (h *Handler) handleChatRestrictDelAll(client *network.Client, pkt *protocol
 	if h.charRepo != nil {
 		_ = h.charRepo.DelAllChatRestrict(client.AccountID)
 	}
+	h.delAllChatRestrictCache(client.AccountID)
 	resp := protocol.NewPacketWriter(protocol.PROTO_NC_CHAT_RESTRICT_DEL_ALL_ACK)
 	resp.WriteUint16(0)
 	_ = client.SendPacket(resp)

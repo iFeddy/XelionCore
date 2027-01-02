@@ -271,3 +271,12 @@ data/GBSMGroup.shn                   # 12 filas    | 7B       (2/2 cols: GBSM_Gr
 data/GBSMJPRate.shn                  # 4 filas     | 14B      (3/3 cols: GBSM_MinCount, GBSM_MaxCount, GBSM_JPRate -> resolveSlotJPRate)
 data/GBSMLine.shn                    # 11 filas    | 6B       (3/3 cols: GBSM_GroupID, GBSM_Num, GBSM_RatioLine -> computeSlotSpinResult 8 líneas)
 data/GBSMNPC.shn                     # 24 filas    | 38B      (2/2 cols: GBSM_MobInx, GBSMBet -> resolveSlotMachineNPCBetUnit y handleGambleTypeAndWhereStandReq)
+
+## Departamento de Moderación, Comandos GM, Prisión, Reportes, Restricciones de Chat, Anuncios, Eventos y GameLog (NC_OPTOOL Dept 10, NC_PRISON Dept 31, NC_REPORT Dept 32, NC_CHAT_RESTRICT Dept 42, NC_ANNOUNCE Dept 25, NC_PROMOTION Dept 40, NC_EVENT Dept 52, NC_LOG Dept 01, NC_SYSLOG Dept 50)
+# Nota: Auditoría 1:1 contra re/XelZone.exe (CAnnounceSystem::Send_PROTO_NC_ANNOUNCE_Z2W_CMD 0x005B8D30), re/pdo/Zone.pdb, re/pdo/WorldManager.pdb (CPrisonServer::OnPrisonTimer 0x00458360), docs/Servicios/GameLog.md y database/procedures_gamelog.sql (TestFase16_MultiNode_Zone00ToZone04_And_OfficialGM_AdminLvSet, TestModerationAudit_All56AdminLvSetCommandsAndSetPK, TestModerationAudit_AnnounceDataSHNAndAntiSpamAndPrisonS2S, TestWorldModeration_PrisonAuthExpiry_ChatRestrict_SpamerReport_Announce).
+
+data/AdminLvSet.shn                  # 56 filas    | 22B      (2/2 cols: ALS_Cmd, ALS_Lv -> BuildAdminLvCatalog, handleGMCommand, 56/56 comandos GM incluyendo &setpk y custom Pets &setplevel/&summon)
+data/AnnounceData.shn                # 14 filas    | 266B     (3/3 cols: Type, Message, Value -> BuildAnnounceCatalog, EmitSystemAnnounce, PROTO_NC_ANNOUNCE_W2C_CMD 0x6402 y wms_NC_ANNOUNCE_Z2W_CMD)
+data/SpamerPenalty.shn               # 10 filas    | 7B       (3/3 cols: PenaltyLv, ChatBlockTime, ProbateTime -> BuildSpamerCatalog, checkAndRecordChatSpam)
+data/SpamerPenaltyRule.shn           # 1 fila      | 5B       (2/2 cols: SecondRule, RepeatRule -> BuildSpamerCatalog, checkAndRecordChatSpam)
+data/SpamerReport.shn                # 1 fila      | 136B     (3/3 cols: SR_Term, SR_Number, SR_Message -> GetSpamerReportConfig, recordSpammerReport, handleSpammerReport)

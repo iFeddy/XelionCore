@@ -163,6 +163,35 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 			})
 		}
 
+	case "wms_NC_ANNOUNCE_Z2W_CMD":
+		msg := s2sString(ev.Payload, "message")
+		if msg == "" {
+			return
+		}
+		annType, _ := s2sInt(ev.Payload, "type")
+		h.BroadcastSystemAnnounce(byte(annType), msg)
+		h.mu.Lock()
+		sink := h.s2sSink
+		worldID := h.worldID
+		h.mu.Unlock()
+		if sink != nil {
+			sink.BroadcastExceptZone(s2s.Event{
+				Symbol:  "wms_NC_ANNOUNCE_W2C_CMD",
+				WorldID: worldID,
+				ZoneNo:  ev.ZoneNo,
+				Payload: map[string]interface{}{
+					"type":    annType,
+					"message": msg,
+					"inbound": true,
+				},
+			}, zoneNo)
+		}
+
+	case "wms_NC_WEDDING_GM_CMD":
+		cmd := s2sString(ev.Payload, "cmd")
+		charName := s2sString(ev.Payload, "char")
+		log.Printf("[World][S2S][WeddingGM] cmd=%s char=%s args=%s", cmd, charName, s2sString(ev.Payload, "args"))
+
 	case "wms_NC_CT_ADD_FRIEND_CMD":
 		if h.friendMgr != nil {
 			charID, _ := s2sInt(ev.Payload, "char_id")
@@ -208,6 +237,9 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 			}
 			if h.holyPromiseMgr != nil {
 				h.holyPromiseMgr.OnMemberLevelUp(charID, charName, byte(classID), byte(level), h.findOnlineClientByCharID)
+			}
+			if c := h.findOnlineClientByCharID(charID); c != nil {
+				h.CheckAndGrantPromotionRewardsForClient(c, byte(classID), byte(level))
 			}
 		}
 

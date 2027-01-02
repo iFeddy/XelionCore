@@ -310,30 +310,82 @@ func defaultWMSHandlerFor(sym string) WMSHandlerFunc {
 					m.bridgeBroadcastNotice(msg)
 				}
 			}
-		case "wms_NC_ZONE_PRISON_GO_REQ":
-			if charName := payloadString(ev.Payload, "charName"); charName != "" {
-				if p, found := h.GetPlayerByName(charName); found && p != nil {
-					h.WarpPlayer(p, "EldPri", 1500, 1500, 0)
+		case "wms_NC_ANNOUNCE_W2C_CMD":
+			msg := payloadString(ev.Payload, "message")
+			if msg == "" {
+				return
+			}
+			annType, _ := payloadInt(ev.Payload, "type")
+			pkt := buildAnnouncePacket(protocol.PROTO_NC_ANNOUNCE_W2C_CMD, byte(annType), msg)
+			if h.mapManager != nil {
+				for _, m := range h.mapManager.GetAllMaps() {
+					if m != nil {
+						m.Broadcast(pkt, 0)
+					}
 				}
 			}
+		case "wms_NC_EVENT_ADD_UPDATE_EVENT_CMD":
+			evNo, _ := payloadInt(ev.Payload, "event_no")
+			if evNo > 0 {
+				title := payloadString(ev.Payload, "title")
+				upsertZoneGMEvent(&ZoneGMEvent{
+					EventNo: uint16(evNo),
+					Title:   title,
+				})
+			}
+		case "wms_NC_EVENT_DEL_EVENT_CMD":
+			evNo, _ := payloadInt(ev.Payload, "event_no")
+			if evNo > 0 {
+				deleteZoneGMEvent(uint16(evNo))
+			}
+		case "wms_NC_ZONE_PRISON_GO_REQ":
+			var target *ZonePlayer
+			if charID, ok := payloadInt(ev.Payload, "char_id"); ok && charID > 0 {
+				target, _ = h.GetPlayerByCharID(charID)
+			}
+			if target == nil {
+				if charName := payloadString(ev.Payload, "charName"); charName != "" {
+					target, _ = h.GetPlayerByName(charName)
+				}
+			}
+			if target != nil && target.Char != nil {
+				mins, _ := payloadInt(ev.Payload, "minutes")
+				var exp time.Time
+				if mins > 0 {
+					exp = time.Now().Add(time.Duration(mins) * time.Minute)
+				}
+				setZonePlayerPrison(target.Char.ID, true, exp)
+				h.WarpPlayer(target, "EldPri", 1500, 1500, 0)
+				h.sendPlayerNotice(target, "You have been sent to prison.")
+			}
 		case "wms_NC_ZONE_PRISON_END_CMD":
-			if charName := payloadString(ev.Payload, "charName"); charName != "" {
-				if p, found := h.GetPlayerByName(charName); found && p != nil {
-					destMap := ""
-					rx, ry := 5000, 5000
-					if h.fieldStore != nil {
-						if f, ok := h.fieldStore.GetFieldBySerial(0); ok && f != nil {
-							destMap = f.MapID
-							if len(f.Respawn.Spots) > 0 {
-								rx = f.Respawn.Spots[0].X
-								ry = f.Respawn.Spots[0].Y
-							}
+			var target *ZonePlayer
+			if charID, ok := payloadInt(ev.Payload, "char_id"); ok && charID > 0 {
+				target, _ = h.GetPlayerByCharID(charID)
+				setZonePlayerPrison(charID, false, time.Time{})
+			}
+			if target == nil {
+				if charName := payloadString(ev.Payload, "charName"); charName != "" {
+					target, _ = h.GetPlayerByName(charName)
+				}
+			}
+			if target != nil && target.Char != nil {
+				setZonePlayerPrison(target.Char.ID, false, time.Time{})
+				destMap := ""
+				rx, ry := 5000, 5000
+				if h.fieldStore != nil {
+					if f, ok := h.fieldStore.GetFieldBySerial(0); ok && f != nil {
+						destMap = f.MapID
+						if len(f.Respawn.Spots) > 0 {
+							rx = f.Respawn.Spots[0].X
+							ry = f.Respawn.Spots[0].Y
 						}
 					}
-					if destMap != "" {
-						h.WarpPlayer(p, destMap, rx, ry, 0)
-					}
 				}
+				if destMap != "" {
+					h.WarpPlayer(target, destMap, rx, ry, 0)
+				}
+				h.sendPlayerNotice(target, "Your prison sentence has ended.")
 			}
 		case "wms_NC_CHAR_ZONE_CHAT_COLOR_CMD":
 			if charID, ok := payloadInt(ev.Payload, "charID"); ok {

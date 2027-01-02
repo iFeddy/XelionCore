@@ -44,6 +44,8 @@ type Handler struct {
 	pendingPetResummon map[uint32]*PetLinkResummonState
 	zoneMapRegistry    *ZoneMapRegistry
 	indunRankStore     *IndunRankStore
+	modState           *worldModerationState
+	promotionMgr       *PromotionManager
 }
 
 // PrisonSentence modela una condena activa en CPrisonServer (WorldManager.exe 0x00458360).
@@ -97,8 +99,11 @@ func NewHandler(
 		activePrisons:   make(map[string]*PrisonSentence),
 		zoneMapRegistry: NewZoneMapRegistry(),
 		indunRankStore:  NewIndunRankStore(),
+		modState:        newWorldModerationState(),
+		promotionMgr:    NewPromotionManager(),
 	}
 	gm.SetZoneNotifier(h.BroadcastToZones)
+	gm.SetGameLogHook(h.logGuildAction)
 	pm.SetWMSEmitter(h.BroadcastToZones)
 	rm.SetWMSEmitter(h.BroadcastToZones)
 	hpm.SetWMSEmitter(h.BroadcastToZones)
@@ -171,6 +176,7 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 		}
 		h.mu.Unlock()
 		if removed {
+			h.promoMgr().SetPromotionUserFlag(client.AccountID, false)
 			if sessionRepo := h.getSessionRepo(); sessionRepo != nil {
 				_, _ = sessionRepo.CloseSessionAndGetPlayMin(client.AccountID)
 			}
@@ -813,6 +819,12 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_PRISON_GET_REQ:
 		h.handlePrisonConfirm(client, pkt)
 
+	case protocol.PROTO_NC_PRISON_GIVE_UP_REQ:
+		h.handlePrisonGiveUp(client, pkt)
+
+	case protocol.PROTO_NC_PRISON_ADD_REQ:
+		h.handlePrisonAdd(client, pkt)
+
 	// Subsistema Oficial de Reportes (Report - Dept: 32)
 	case protocol.PROTO_NC_REPORT_ADD_REQ:
 		h.handleReportAdd(client, pkt)
@@ -861,6 +873,19 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 
 	case protocol.PROTO_NC_CHAT_RESTRICT_DEL_ALL_REQ:
 		h.handleChatRestrictDelAll(client, pkt)
+
+	// Subsistema Oficial de Promociones (Promotion - Dept: 40)
+	case protocol.PROTO_NC_PROMOTION_USER_REQ:
+		h.handlePromotionUserReq(client, pkt)
+
+	case protocol.PROTO_NC_PROMOTION_USER_CMD:
+		h.handlePromotionUserCmd(client, pkt)
+
+	case protocol.PROTO_NC_PROMOTION_DB_REWARD_REQ:
+		h.handlePromotionDBRewardReq(client, pkt)
+
+	case protocol.PROTO_NC_PROMOTION_REWARD_ITEM_CMD:
+		h.handlePromotionRewardItemCmd(client, pkt)
 
 	// Subsistema Oficial de Bandas (Raid - Dept: 44)
 	case protocol.PROTO_NC_RAID_MAKE_REQ:
@@ -1818,6 +1843,8 @@ func (h *Handler) handleCharSelect(client *network.Client, pkt *protocol.Packet)
 	client.Slot = slot
 	h.partyMgr.RegisterOnline(client, selected.ID, selected.Name, selected.Job, selected.Level)
 	h.raidMgr.RegisterOnline(client, selected.ID, selected.Name, selected.Job, selected.Level)
+	h.SendChatRestrictList(client)
+	h.CheckAndGrantPromotionRewardsForClient(client, selected.Job, selected.Level)
 
 	randomID := client.RandomID
 	if randomID == 0 {

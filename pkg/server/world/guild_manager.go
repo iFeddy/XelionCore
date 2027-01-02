@@ -59,6 +59,7 @@ type GuildManager struct {
 	charRepo           database.CharacterRepository
 	shnCat             *GuildSHNCatalog
 	zoneNotifier       func(symbol string, payload map[string]interface{})
+	gameLogHook        func(logType, actorCharID, targetCharID, guildID, int1 int)
 	onlinePlayers      map[int]*GuildOnlinePlayer    // CharID -> Session
 	onlineByName       map[string]*GuildOnlinePlayer // lowercase(CharName) -> Session
 	pendingInvites     map[int]*GuildPendingInvite   // TargetCharID -> Invite
@@ -85,6 +86,13 @@ func (gm *GuildManager) SetSHNCatalog(cat *GuildSHNCatalog) {
 	gm.mu.Lock()
 	defer gm.mu.Unlock()
 	gm.shnCat = cat
+}
+
+// SetGameLogHook vincula la auditoría GameLog Tipo A (eventos de gremio).
+func (gm *GuildManager) SetGameLogHook(fn func(logType, actorCharID, targetCharID, guildID, int1 int)) {
+	gm.mu.Lock()
+	defer gm.mu.Unlock()
+	gm.gameLogHook = fn
 }
 
 // SetZoneNotifier vincula el emisor S2S World -> Zone (BroadcastToZones).
@@ -274,6 +282,12 @@ func (gm *GuildManager) HandleGuildMake(client *network.Client, name, password s
 		log.Printf("[Guild] Failed to create guild '%s' by char %d: %v", cleanName, charID, err)
 		_ = client.SendPacket(protocol.New_PROTO_NC_GUILD_MAKE_ACK(1, 0, cleanName, guildType, time.Now()))
 		return
+	}
+	gm.mu.RLock()
+	glHook := gm.gameLogHook
+	gm.mu.RUnlock()
+	if glHook != nil {
+		glHook(1, charID, 0, guildID, int(guildType))
 	}
 
 	now := time.Now()

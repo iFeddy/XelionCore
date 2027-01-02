@@ -194,6 +194,7 @@ func TestLiveS2SCoordinator_WorldAndZonesTCP(t *testing.T) {
 	mu.Unlock()
 
 	// 3. Prison GM desde WorldService debe enviar wms_NC_ZONE_PRISON_GO_REQ hacia ZoneService
+	c1.Admin = 10
 	pPkt := protocol.NewPacketWriter(protocol.PROTO_NC_PRISON_ADD_GM_REQ)
 	pPkt.WriteString("S2STarget", 20)
 	pPkt.WriteInt16(15)

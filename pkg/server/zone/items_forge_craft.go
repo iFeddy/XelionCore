@@ -716,6 +716,7 @@ func (h *Handler) executeEquipmentUpgrade(player *ZonePlayer, equipSlot, rawSlot
 	if destroy == 0 && (resCode == cSucc || resCode == cCrit) && newLv >= 9 && eqInfo != nil && player.CurrentMap != nil {
 		msg := fmt.Sprintf("[Upgrade] %s ha mejorado %s a +%d!", player.Char.Name, eqInfo.Name, newLv)
 		notice := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+		notice.WriteByte(0)
 		notice.WriteByte(byte(len(msg)))
 		notice.WriteBytes([]byte(msg))
 		player.CurrentMap.Broadcast(notice, 0)

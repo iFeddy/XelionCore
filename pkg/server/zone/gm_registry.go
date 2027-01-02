@@ -84,6 +84,60 @@ func setGMStaticDamage(charID int, dmg int) {
 	globalGMState.mu.Unlock()
 }
 
+func getGMExpBonus(mapID string) int {
+	globalGMState.mu.RLock()
+	rate := globalGMState.expBonus
+	if rate <= 0 {
+		rate = 100
+	}
+	if mapID != "" {
+		if fb := globalGMState.fieldBonus[mapID]; fb > 0 {
+			rate += fb
+		}
+	}
+	globalGMState.mu.RUnlock()
+	return rate
+}
+
+func getGMItemBonus(mapID string) int {
+	globalGMState.mu.RLock()
+	rate := globalGMState.itemBonus
+	if rate <= 0 {
+		rate = 100
+	}
+	if mapID != "" {
+		if fb := globalGMState.fieldBonus[mapID]; fb > 0 {
+			rate += fb
+		}
+	}
+	globalGMState.mu.RUnlock()
+	return rate
+}
+
+func getGMHorseSpeed(charID int) uint16 {
+	if charID <= 0 {
+		return 0
+	}
+	globalGMState.mu.RLock()
+	v := globalGMState.horseSpeed[charID]
+	globalGMState.mu.RUnlock()
+	return v
+}
+
+// cleanupGMPlayerState limpia los flags volátiles por personaje en OnClientDisconnect.
+func cleanupGMPlayerState(charID int) {
+	if charID <= 0 {
+		return
+	}
+	globalGMState.mu.Lock()
+	delete(globalGMState.staticDamage, charID)
+	delete(globalGMState.forceCritical, charID)
+	delete(globalGMState.deathAura, charID)
+	delete(globalGMState.showID, charID)
+	delete(globalGMState.horseSpeed, charID)
+	globalGMState.mu.Unlock()
+}
+
 var gmItemKeySeq atomic.Int64
 
 func init() {
@@ -191,8 +245,8 @@ func (h *Handler) sendPlayerNotice(player *ZonePlayer, msg string) {
 		return
 	}
 	msgBytes := []byte(msg)
-	if len(msgBytes) > 120 {
-		msgBytes = msgBytes[:120]
+	if len(msgBytes) > 250 {
+		msgBytes = msgBytes[:250]
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
 	pw.WriteByte(0)
@@ -204,6 +258,10 @@ func (h *Handler) sendPlayerNotice(player *ZonePlayer, msg string) {
 // handleGMCommand intercepta y despacha comandos administrativos gobernados 100% por AdminLvSet.shn + tCharacter.nAdminLevel.
 func (h *Handler) handleGMCommand(player *ZonePlayer, rawText string) bool {
 	if player == nil || player.Char == nil {
+		return false
+	}
+	// Regla estricta: un jugador normal (AdminLevel == 0) nunca puede ejecutar comandos GM ni recibir avisos de GM.
+	if player.Char.AdminLevel == 0 {
 		return false
 	}
 	trimmed := strings.TrimSpace(rawText)

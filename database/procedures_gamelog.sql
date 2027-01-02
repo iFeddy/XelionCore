@@ -241,7 +241,7 @@ sp_body: BEGIN
     proc_logic: BEGIN
         SET out_nLogNo = 0;
         INSERT INTO `tGameLog` (`nType`, `nCharNo`, `sMap`, `nMapX`, `nMapY`, `nMapZ`, `nTargetCharNo`, `nInt1`, `nInt2`)
-        VALUES (in_nType, in_nCharNo, in_sMap, in_nMapX, in_nMapY, in_nMapZ, nTargetCharNo, in_nInt1, in_nInt2);
+        VALUES (in_nType, in_nCharNo, in_sMap, in_nMapX, in_nMapY, in_nMapZ, in_nTargetCharNo, in_nInt1, in_nInt2);
         SET out_nLogNo = LAST_INSERT_ID();
         LEAVE proc_logic;
     END proc_logic;

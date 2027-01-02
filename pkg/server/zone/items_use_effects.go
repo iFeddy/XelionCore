@@ -428,6 +428,7 @@ func (h *Handler) applySpecialItemUseEffect(
 		if player.CurrentMap != nil {
 			msg := fmt.Sprintf("[Roar] %s", player.Char.Name)
 			pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+			pw.WriteByte(0)
 			pw.WriteByte(byte(len(msg)))
 			pw.WriteBytes([]byte(msg))
 			player.CurrentMap.Broadcast(pw, 0)
@@ -756,6 +757,7 @@ func (h *Handler) detectNearestBossMob(player *ZonePlayer, broadcast bool) {
 	if chosen != nil {
 		msg := fmt.Sprintf("[BossDetect] %s (%d, %d)", chosen.Name, chosen.X, chosen.Y)
 		pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+		pw.WriteByte(0)
 		pw.WriteByte(byte(len(msg)))
 		pw.WriteBytes([]byte(msg))
 		if broadcast {

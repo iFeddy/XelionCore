@@ -259,6 +259,15 @@ func (h *Handler) handleActShoutCmd(client *network.Client, pkt *protocol.Packet
 	if !isZoneGM(player) && !CanMapShout(player.CurrentMap) {
 		return
 	}
+	if !isZoneGM(player) {
+		if isZonePlayerInPrison(player.Char.ID) {
+			h.sendPlayerNotice(player, "Roar is restricted while in prison.")
+			return
+		}
+		if blocked, _ := h.checkAndRecordChatSpam(player, time.Now()); blocked {
+			return
+		}
+	}
 	linkCount, _ := pkt.Reader.ReadByte()
 	msgLen, _ := pkt.Reader.ReadByte()
 	var content string
@@ -280,6 +289,15 @@ func (h *Handler) handleActShoutCmd(client *network.Client, pkt *protocol.Packet
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" && linkCount == 0 {
 		return
+	}
+	if !isZoneGM(player) {
+		if isZonePlayerInPrison(player.Char.ID) {
+			h.sendPlayerNotice(player, "Shout is restricted while in prison.")
+			return
+		}
+		if blocked, _ := h.checkAndRecordChatSpam(player, time.Now()); blocked {
+			return
+		}
 	}
 	if linkCount == 0 {
 		content = trimmed
@@ -315,6 +333,15 @@ func (h *Handler) handleActRoarReq(client *network.Client, pkt *protocol.Packet)
 	// FieldAttr.Permissions.Shout (13 mapas restringidos: Abyss, EldPri, etc.)
 	if !isZoneGM(player) && !CanMapShout(player.CurrentMap) {
 		return
+	}
+	if !isZoneGM(player) {
+		if isZonePlayerInPrison(player.Char.ID) {
+			h.sendPlayerNotice(player, "Roar is restricted while in prison.")
+			return
+		}
+		if blocked, _ := h.checkAndRecordChatSpam(player, time.Now()); blocked {
+			return
+		}
 	}
 	slot, _ := pkt.Reader.ReadByte()
 	msgLen, _ := pkt.Reader.ReadByte()

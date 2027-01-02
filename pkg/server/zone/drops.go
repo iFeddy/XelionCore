@@ -764,6 +764,16 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 		return
 	}
 
+	// Aplicar multiplicadores GM (&expbonus / &fieldbonus) a la EXP de monstruos.
+	if mobID > 0 {
+		if rate := getGMExpBonus(mapID); rate > 0 && rate != 100 {
+			expGain = expGain * uint64(rate) / 100
+			if expGain == 0 {
+				expGain = 1
+			}
+		}
+	}
+
 	p.Char.TCharacterState.Exp += int64(expGain)
 
 	// Cliente recibe PROTO_NC_BAT_EXPGAIN_CMD (0x240B, 6B payload = 8B wire)
@@ -852,6 +862,9 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 			h.gameLogDispatcher.EnqueueType2(1, p.Char.ID, mapID, int(mobX), int(mobY), 0, int(p.Char.Level), 0)
 		}
 
+		// AnnounceData.shn Type 4: '"%s" has just become level %d. Congratulations!' (Value=20)
+		h.EmitSystemAnnounce(4, uint32(p.Char.Level), p.Char.Name, int(p.Char.Level))
+
 		h.OnPlayerLevelUpTitles(p)
 	}
 
@@ -876,6 +889,11 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 // más bonus de AbState/charm del killer (`AbDropRate`) y `FieldDropRateBonus`.
 func computeDropRateMultiplier(zMap *ZoneMap, killer *ZonePlayer, mobLevel uint8) int {
 	mult := 1000
+	if zMap != nil {
+		if gmRate := getGMItemBonus(zMap.MapID); gmRate > 0 && gmRate != 100 {
+			mult = mult * gmRate / 100
+		}
+	}
 	if killer != nil && killer.Char != nil {
 		diff := int(killer.Char.Level) - int(mobLevel)
 		if diff >= 0 {

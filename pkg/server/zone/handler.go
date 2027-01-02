@@ -666,6 +666,11 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 	h.mu.Unlock()
 
 	if exists && player != nil {
+		if player.Char != nil {
+			cleanupGMPlayerState(player.Char.ID)
+			cleanupPlayerSpamState(player.Char.ID)
+			setZonePlayerPrison(player.Char.ID, false, time.Time{})
+		}
 		h.clearPendingTradeProposals(player)
 		h.cancelTradeSession(player)
 		h.closePlayerBooth(player)
@@ -1606,10 +1611,21 @@ func (h *Handler) handleChatNormal(client *network.Client, pkt *protocol.Packet)
 
 	//Arreglo de Chat & cuando no sos GM
 	if strings.HasPrefix(trimmed, "&") {
-		if itemLinkCount == 0 {
+		if itemLinkCount == 0 && player.Char != nil && player.Char.AdminLevel > 0 {
 			h.handleGMCommand(player, trimmed)
 		}
 		return
+	}
+
+	// Bloqueo de chat si el jugador está en prisión o bajo sanción anti-spam (SpamerPenalty*.shn)
+	if player.Char != nil && !isZoneGM(player) {
+		if isZonePlayerInPrison(player.Char.ID) {
+			h.sendPlayerNotice(player, "Chat is restricted while in prison.")
+			return
+		}
+		if blocked, _ := h.checkAndRecordChatSpam(player, time.Now()); blocked {
+			return
+		}
 	}
 
 	log.Printf("[Zone][Chat][%s] %s: %s (links=%d)", player.CurrentMap.Name, player.Char.Name, trimmed, itemLinkCount)

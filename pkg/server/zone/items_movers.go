@@ -277,6 +277,9 @@ func (h *Handler) handleUseMoverItem(client *network.Client, player *ZonePlayer,
 			}
 		}
 
+		if gmSpd := getGMHorseSpeed(player.Char.ID); gmSpd > 0 {
+			runSpd = gmSpd
+		}
 		player.MoverHandle = moverHnd
 		player.MoverSlot = 0
 		player.MoverSpeed = runSpd

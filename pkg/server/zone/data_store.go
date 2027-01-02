@@ -76,6 +76,8 @@ type DataStore struct {
 	WeaponTitleCatalog *WeaponTitleCatalog
 	CasinoCatalog      *CasinoCatalog
 	AdminLvCatalog      *AdminLvCatalog
+	AnnounceCatalog     *AnnounceCatalog
+	SpamerCatalog       *SpamerCatalog
 	MapInfoCatalog      *MapInfoCatalog
 	NpcSchedule         *NpcScheduleManager
 	GatherCatalog       *GatherCatalog
@@ -475,6 +477,8 @@ func LoadAllData(dataDir string) (*DataStore, error) {
 		log.Printf("[Zone][Data] Loaded PetStore (%d species, %d exp levels).", len(ps.Species), ps.MaxExpLvl)
 	}
 	ds.AdminLvCatalog = BuildAdminLvCatalog(ds)
+	ds.AnnounceCatalog = BuildAnnounceCatalog(ds)
+	ds.SpamerCatalog = BuildSpamerCatalog(ds)
 	ds.LoadKQOfficialData(dataDir)
 
 	if sdSHN := ds.GetSHN("SingleData"); sdSHN != nil {

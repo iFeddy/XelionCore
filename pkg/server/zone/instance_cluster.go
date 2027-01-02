@@ -386,6 +386,7 @@ func broadcastInstanceNotice(zMap *ZoneMap, msg string) {
 		msg = msg[:250]
 	}
 	pw := protocol.NewPacketWriter(protocol.PROTO_NC_ACT_NOTICE_CMD)
+	pw.WriteByte(0)
 	pw.WriteByte(byte(len(msg)))
 	pw.WriteString(msg, len(msg))
 	zMap.Broadcast(pw, 0)
