@@ -1,0 +1,45 @@
+Ejecutá el **Lote 13A (P1: Columna SHN `DemandSP->SP`, limpieza en `WarpPlayer`, cooldown Título, `p_Char_SetAllData`, campos SHN sin lectura y S2S `wms_*` / `NC_PROMOTION`)** en XelionCore.
+
+### REGLAS DE BAJO CONSUMO DE TOKENS (Máx. 5–6 turnos, NO usar `/goal`)
+- **Prohibido abrir archivos enteros** (`handler.go`, `casino.go`, `procedures_character.sql`, `docs/Servicios/*.md`, `Fiesta.bin.asm`). Leé únicamente los rangos indicados en paralelo.
+- NO corras `go test ./...` completo: usá la compuerta acotada del final.
+
+---
+
+### Cambios Exactos
+
+1. **Columna SHN `"DemandSP"` inexistente (`pkg/server/zone/mob.go:635-655` y `combat.go:915-925`):**
+   - En `mob.go:642`, cambiar `row.GetUint16("DemandSP")` por `row.GetUint16("SP")` (col #13 real de `ActiveSkill.shn`).
+   - En `combat.go:921`, quitar `row.GetInt("IsInside") != 0 ||` dejando solo `row.GetInt("InSide") != 0`.
+   - Agregar test confirmando que `MobCatalog.SkillsByID` carga `DemandSP > 0` para skills con costo de SP.
+
+2. **Limpieza faltante en `WarpPlayer` (`pkg/server/zone/handler.go:2834-2874`):**
+   - Llamar `h.CleanupPlayerCasinoOnDisconnect(player)`, `h.clearPendingTradeProposals(player)` y resetear `player.GatheringObj = 0; player.GatheringExpireAt = time.Time{}`.
+   - Agregar test verificando que warpear a un jugador en Slot Machine / Dados libera el asiento y reembolsa apuestas.
+
+3. **Cooldown de cambio de título (`pkg/server/zone/titles_collect.go:470-515`):**
+   - Desensamblar `sp_NC_CT_SET_CURRENT_REQ` (`python3 scripts/disasm_pdb_handler.py zone sp_NC_CT_SET_CURRENT_REQ 384`) para confirmar duración exacta de `sp_CharTitleChangeAvailable` (`0x005608E0`) y código de error, y validar `player.LastTitleChangeAt` antes de permitir el cambio.
+
+4. **`p_Char_SetAllData` (`database/procedures_character.sql:1750-1765`):**
+   - Revisar `nPrisonMin=IF(in_nPrisonMin<>0,...)` y `nPKYellowTime=IF(in_nPKYellowTime<>0,...)` contra `UpdateCharacter` (`pkg/database/mysql_character.go:455-480`) para que vencer un timer a `0` persista correctamente en DB sin quedar pegado en el valor viejo.
+
+5. **Campos `.shn` cargados en RAM con 0 lecturas en runtime:**
+   - `DiceGame.shn` (`GetMasterRate`): aplicar `tbl.MasterRate` en `rollThreeDiceAndResolve` (`pkg/server/zone/casino.go:975-1035`) acreditando comisión al dueño de la MiniHouse.
+   - `GuildTournamentReward.shn` y `HolyPromiseReward.shn` (`IO_Str..IO_Men`, `Res1..3`): aplicar y persistir `tItemOptions` en los ítems creados en `pkg/server/world/holy_promise_manager.go`, `pkg/server/world/guild_manager.go` y `pkg/server/zone/instances_lua.go`.
+   - `GuildAcademy.shn` (`LeastJoinTime`, `RankAggregationHour/Min` en `pkg/server/world/guild_shn_catalog.go:163-165`): validar `LeastJoinTime` en graduación/recompensa y usar `RankAggregationHour/Min` en el cálculo de ranking.
+   - `MobSkillDef.StaSucRate` (`pkg/server/zone/mob.go:652`): evaluar probabilidad `StaSucRate` (0..1000) cuando un mob aplica `StaName` de un skill.
+   - `MiniHouseObjAni.shn` (`Actors`/`Actees`/`AniGroupID`) y `MiniHouseFurnitureObjEffect.shn` (`EffectEnum`): usar índices reales en `handleMiniHouseCharActionReq` (`pkg/server/zone/minihouse_pet_wt.go:1437-1448`) y discriminar `EffectEnum` en `handleMiniHouseFurnitureEffectReq`.
+   - `GTIServer.shn` (`SubjectTarget`, `EnemyNumber`): aplicar alcance/target en `HandleGTIPickup` (`pkg/server/zone/instances_lua.go:980-1015`).
+
+6. **Simetría S2S `wms_*`, entrega real de `NC_PROMOTION` y definición de `NC_EVENT`:**
+   - Agregar `case` receptor en `pkg/server/zone/s2s_wms.go` para `wms_NC_PROMOTION_USER_CMD`, `wms_NC_PARTY_INFORM_ACK` y `wms_NC_PET_LINK_RESUMMON_CMD`, y en `pkg/server/world/s2s_coordinator.go` para `wms_NC_PET_LINK_RESUMMON_CMD`.
+   - `pkg/server/world/promotion.go:258` (`evaluateAndGrantPromotions`): otorgar realmente los ítems `rule.Rewards` (Reward Inventory / DB vía SP) antes de enviar `PROTO_NC_PROMOTION_REWARD_ITEM_CMD`.
+   - `NC_EVENT` (Dept 52): verificar con `python3 scripts/disasm_pdb_handler.py world --search NC_EVENT` si es solo OpTool/EventDB; si aplica a Zone/World, cablear `wms_NC_EVENT_ADD_UPDATE_EVENT_CMD` / `DEL_EVENT_CMD` o documentar su exclusión explícita.
+
+---
+
+### Verificación Final (1 solo comando)
+```bash
+go build ./... && go test -count=1 ./pkg/server/world -run "^(TestGuild|TestSocialDept|TestPromotion)" && go test -count=1 ./pkg/server/zone -run "^(TestAudit09|TestAudit10|TestMiniHouse|TestZoneGT|TestMobSHNParity)"
+```
+Criterio de cierre: build limpio, todos los tests nuevos y existentes en verde. Hacer commit limpio al cerrar.

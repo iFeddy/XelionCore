@@ -1,0 +1,59 @@
+Ejecutá el **Lote 12A (P0 Críticos de Runtime/DB + Wire S2C Raid/HolyPromise/Friend/AbState/SkillTeach)** en XelionCore.
+
+### REGLAS DE BAJO CONSUMO DE TOKENS (Máx. 4–5 turnos, NO usar `/goal`)
+- **Prohibido abrir archivos enteros** (`docs/Servicios/*.md`, `handler.go`, `procedures_character.sql`, `Fiesta.bin.asm`). Todos los layouts PDB y líneas ya están verificados abajo: usá `read_file` solo en los rangos indicados, en paralelo.
+- Agrupá las ediciones en paralelo y corré **únicamente** la compuerta de verificación del final (NO `go test ./...`).
+
+---
+
+### Cambios Exactos
+
+1. **Crash `SIGSEGV` Lua (`pkg/script/lua/engine.go:185-260`):**
+   - `Close()` pone `e.state = nil`, pero `CallFunction` (L213), `GetGlobal` (L239), `GetGlobalTableField` (L247) y `DoFile` no verifican `if e.state == nil` bajo `e.mu`.
+   - Agregar guarda `if e.state == nil` (retornar error / `lua.LNil`) y test concurrente `Close()` + `CallFunction()` en `pkg/script/lua/`.
+
+2. **Doble anti-spam en `handleActShoutCmd` (`pkg/server/zone/handler_phase16.go:255-305`):**
+   - Eliminar el bloque duplicado de prisión + `checkAndRecordChatSpam` en L262–270 (el que dice `"Roar is restricted..."`), conservando únicamente el de L293–301.
+
+3. **MySQL Error 1318 en `SetGuildDismiss` (`pkg/database/mysql_character_guild.go:710-719`):**
+   - `p_Guild_SetDismiss` (`procedures_character.sql:4058`) espera 4 parámetros `(in_nNo, in_nDismissStatus, in_dDismissDate, out_nRet)`.
+   - Cambiar `"CALL p_Guild_SetDismiss(?, ?, @out_nRet)"` a `"CALL p_Guild_SetDismiss(?, ?, NOW(), @out_nRet)"`.
+
+4. **Orden de paquetes en `CharSelect` (`pkg/server/world/handler.go:1840-1910`):**
+   - Mover `h.SendChatRestrictList(client)` (`0xA802`) y `h.CheckAndGrantPromotionRewardsForClient(...)` para que se envíen **después** de `PROTO_NC_CHAR_LOGIN_ACK` (`0x1003`) y los paquetes de opciones (`0x7032..0x7034`).
+
+5. **Quest EXP sin level-up y `PROTO_NC_CHAR_EXP_CHANGED_CMD` (10B vs 14B S2S):**
+   - `pkg/server/zone/quests_npc_scenario.go:1015-1030`: reemplazar el incremento manual + `0x1044` de 10B por `h.AddPlayerExpAndCheckLevelUp(player, uint64(expGain), 0, 0, int32(player.Char.XPos), int32(player.Char.YPos), mapID)`. Actualizar la aserción en `pkg/server/zone/quests_block_a_test.go:141` si esperaba `0x1044` en vez de `0x240B`.
+   - `pkg/server/zone/pvp_hostility.go:395-402`: reemplazar el `0x1044` de 10B por `PROTO_NC_CHAR_CHANGEPARAMCHANGE_CMD` (o el paquete S2C exacto de pérdida de EXP verificado en `Zone.md`).
+
+6. **Wire layouts Raid / HolyPromise / Friend (dejar `verify_c2s_s2c_pdb_contracts.py` en 0):**
+   - `pkg/protocol/proto_nc_raid.go:638-687` + callers en `pkg/server/world/raid_manager.go`:
+     * `New_PROTO_NC_RAID_DISMISS_BROAD_CMD()` (`0xB006`): **0B** (sin `WriteUint16`).
+     * `New_PROTO_NC_RAID_LOGININFO_CMD(partyNo uint16, partyIdx, slotIdx byte, charName string)` (`0xB01E`): **24B** (`uint16 nPartyNo, byte nPartyIndex, byte nSlotIndex, Name5[20]`).
+     * `New_PROTO_NC_RAID_LOGOUTINFO_CMD(...)` (`0xB020`): **24B** (idéntico).
+     * `New_PROTO_NC_RAID_MEMBER_LIST_CMD(...)` (`0xB005`): **542B fijos** (`Leaderid[20] + SubLeaderid[4][20] + Looterid[20] + nItemGrade[1] + nLootingType[1] + memberarray[20]*21B` donde cada `MEMBER_INFO` = `memberid[20] + memberstatus[1]`).
+   - `pkg/server/zone/handler_phase16.go:658-678`:
+     * `PROTO_NC_RAID_MEMBERINFORM_CMD`: **16B** (`nPartyNo(2) + nPartyIndex(1) + nSlotIndex(1) + hp(4) + sp(4) + lp(4)`).
+     * `PROTO_NC_RAID_LOCATION_CMD`: **1 + N*12B** (`nNum(1) + [nPartyNo(2) + nPartyIndex(1) + nSlotIndex(1) + x(4) + y(4)]`).
+   - `pkg/protocol/proto_nc_holy_promise.go:348-425` + callers en `pkg/server/world/holy_promise_manager.go`:
+     * `writeHolyPromiseInfo`: escribir **26B** exactos (`PromiseCharID[20] + LogonInfo(4) + Level(1) + Flags(1)`), quitando los 40B de `ResetableDateTime+tm`.
+     * `New_PROTO_NC_HOLY_PROMISE_ADD_CMD(errCode uint16, member HolyPromiseUpInfo)` (`0x9415`): **28B** (`Error(2) + MemberInfo(26)`).
+     * `New_PROTO_NC_HOLY_PROMISE_REWARD_ITEM_CMD` (`0x941A`): **1 + N*4B** (`ItemID(2) + ItemLot(2)`, quitar byte `Upgrade`).
+     * `New_PROTO_NC_HOLY_PROMISE_REWARD_MONEY_CMD(memberCharID string, money uint64)` (`0x941B`): **28B** (`Name5[20] + uint64`).
+   - `pkg/protocol/proto_nc_friend.go:172-179` + `pkg/server/world/friend_manager.go:340`:
+     * `New_PROTO_NC_FRIEND_SOMEONE_GET_SPECIALITEM_WORLD_CMD(charName string)` (`0x5424`): **20B** (`Name5[20]`, sin `itemID`).
+   - `pkg/server/world/handler.go:580-586`: `PROTO_NC_GUILD_TOURNAMENT_JOIN_LIST_REQ` es struct vacío (0B en PDB) — pasar `0` sin `pkt.Reader.ReadUint32()`.
+   - `scripts/verify_c2s_s2c_pdb_contracts.py`: reconocer `readDiceTaiSaiBetting` (8B) para eliminar los 4 falsos positivos de `casino.go`.
+
+7. **AbState y SkillTeachSUC:**
+   - `pkg/server/zone/titles_collect.go:385-393`: `PROTO_NC_BAT_ABSTATERESET_CMD` = **6B** (`WriteUint16(p.MapObjectID)` + `WriteUint32(uint32(oldID))`).
+   - `pkg/server/zone/titles_collect.go:438-446` y `pkg/server/zone/mob_setting_triggers.go:226-235`: `PROTO_NC_BAT_ABSTATESET_CMD` = **6B** (`WriteUint16(handle)` + `WriteUint32(uint32(abID))`); para notificar duración al cliente usar `PROTO_NC_BAT_ABSTATEINFORM_CMD` (**8B**: `uint32(abID) + uint32(keepMs)`).
+   - `pkg/server/zone/items_use_effects.go:459-465`: `PROTO_NC_SKILL_SKILLTEACHSUC_ACK` = **3B** (`WriteUint16(skDef.ID)` + `WriteByte(0)`).
+
+---
+
+### Verificación Final (1 solo comando)
+```bash
+go build ./... && python3 scripts/verify_c2s_s2c_pdb_contracts.py && go test -count=1 ./pkg/protocol/... ./pkg/script/lua/... && go test -count=1 ./pkg/server/world -run "^(TestHandler_CharSelect_ZoneHandover|TestSocialDept|TestRaid|TestFriend)" && go test -count=1 ./pkg/server/zone -run "^(TestZoneChatChannels|TestFase16_All22|TestAudit09|TestQuest)"
+```
+Criterio de cierre: `verify_c2s_s2c_pdb_contracts.py` en **0 discrepancies** y todos los tests en verde. Hacer commit limpio al cerrar.

@@ -1,0 +1,43 @@
+Ejecutá el **Lote 13B (P2: Aislamiento `characters.json`, SQL inline AST Control 3, tests legacy desfasados, `go vet` y `docs/shn_auditados.txt`)** en XelionCore.
+
+### REGLAS DE BAJO CONSUMO DE TOKENS (Máx. 4–5 turnos, NO usar `/goal`)
+- **Prohibido abrir archivos masivos completos** (`procedures_character.sql`, `docs/Servicios/*.md`). Leé solo los rangos puntuales con `read_file(StartLine, EndLine)` en paralelo.
+- Corré únicamente las suites acotadas del final.
+
+---
+
+### Cambios Exactos
+
+1. **Aislar `characters.json` en tests de `pkg/server/world`:**
+   - Reemplazar `database.NewMemoryCharacterRepository()` por `database.NewMemoryCharacterRepositoryWithFile("")` en:
+     * `pkg/server/world/social_dept_audit_test.go` (L33, 101, 131)
+     * `pkg/server/world/moderation_announce_audit_test.go` (L70)
+     * `pkg/server/world/promotion_test.go` (L14)
+     * `pkg/server/world/attendance_test.go` (L43)
+     * `pkg/server/world/e2e_s2s_live_test.go` (L16)
+   - Limpiar/restaurar `pkg/server/world/data/characters.json` eliminando personajes de prueba (`HPMasterAudit`, `HPPupilAudit`, `MasterA`, `StudentB`) para que `TestSocialDept_HolyPromiseRewardSHNAndValidations` pase siempre en verde y `git status` no se ensucie al correr `go test`.
+
+2. **Eliminar SQL inline (dejar en PASS `TestFase03_Control3_AST_WorldCharacter` y `TestFase05_Control3_AST_NoInlineSQL`):**
+   - `pkg/database/mysql_character_guild.go:347`: migrar el `SELECT ... FROM tGuildAcademy` a un `CALL` de SP (agregar `usp_GuildAcademy_getDetail` en `database/procedures_character.sql` si no existe uno equivalente).
+   - `pkg/database/mysql_character_social.go:251-304`: encapsular las 4 queries de `tPetNew` en SPs (`usp_PetNew_*`) en `database/procedures_character.sql`.
+   - `cmd/LoginService/main.go:58`: reemplazar `DELETE FROM tActiveAccountSession` por un `CALL` a SP en `database/procedures_login_session.sql`.
+   - Deduplicar los 3 `usp_Tutorial_*` repetidos entre `database/procedures_account.sql` y `database/procedures_character.sql`.
+
+3. **Actualizar tests legacy desfasados (verificando primero que no oculten bugs reales):**
+   - `pkg/data/npc/npc_test.go:71,76`: actualizar conteo de `LinkTable.json` (`268->272` totales, `233->237` habilitados tras `56e58aa`).
+   - `pkg/audit/fase12_zone_combat_skills_abstate_test.go:273`: actualizar multiplicador crítico esperado de `1.5x` a `2.0x` (Fase 29).
+   - `pkg/audit/binary_exe_parity_completeness_test.go:43`: apuntar a la ruta archivada `docs/plan/fases_terminadas/_bugs/PLAN_SANEAMIENTO_BINARIO_EXE_PDB_100.md`.
+   - `pkg/server/zone`: actualizar expectativas viejas en `fase11_gameplay_test.go:252` (house regen 3000ms en `tick100ms`), `fase12_combat_test.go:420` (`PendingRevive`), `fase14_economy_forge_test.go:208` (`State=1`), `items_block1_test.go:175` (mochila base 48 slots `0x0244`), `memory_bench_test.go:171` (`BlockInfo=385`); y revisar si `fase15_quests_lua_minihouse_pet_casino_test.go:608` y `pet_p4/p5/p6/pup_catalog_test.go` son regresiones reales o expectativas desactualizadas de Pets (`tPetNew`).
+
+4. **Limpieza `go vet` y actualización de `docs/shn_auditados.txt`:**
+   - Corregir los 2 avisos de `go vet ./...`: `pkg/protocol/packet_writer.go:29` y `pkg/audit/fase22_dynamic_s2c_parity_test.go:1460`.
+   - Actualizar `docs/shn_auditados.txt`: corregir `ActiveSkill.DemandSP` -> `ActiveSkill.SP` y documentar `data/BMP.shn`, `EffectViewInfo.shn`, `ItemShopView.shn`, `ProduceView.shn` y la sección de Pets (`data/Pup*.shn` + `data/View/PupView.shn` con nota del sistema `tPetNew`).
+
+---
+
+### Verificación Final (1 solo comando)
+```bash
+go build ./... && go vet ./... && go test -count=1 ./pkg/data/npc/... ./pkg/server/world/... && go test -count=1 ./pkg/server/zone -run "^(TestFase11|TestFase12|TestFase14|TestFase15|TestBlock1|TestMemory|TestP1|TestP4|TestP5|TestP6)" && go test -count=1 ./pkg/audit -run "^(TestFase03_Control3|TestFase05_Control3|TestFase12_Audit|TestFase21_Control1)$" && git status -sb
+```
+(Si MySQL local está encendido, correr también `go test -count=1 ./pkg/database/... ./pkg/server/login/...`.)
+Criterio de cierre: `go vet ./...` limpio, 0 tests fallidos, `characters.json` sin dirty diff. Hacer commit limpio al cerrar.

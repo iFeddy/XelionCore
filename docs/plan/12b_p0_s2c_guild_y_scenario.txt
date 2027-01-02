@@ -1,0 +1,58 @@
+Ejecutá el **Lote 12B (P0 Paridad Binaria S2C de Guild/Academy/GT, `scenario_packets.go` y Control 8 de Fase 21)** en XelionCore.
+
+### REGLAS DE BAJO CONSUMO DE TOKENS (Máx. 4–5 turnos, NO usar `/goal`)
+- **Prohibido abrir `docs/Servicios/*.md` completos.** Todos los layouts PDB exactos ya están listados abajo. Leé en paralelo únicamente los rangos indicados de `guild_manager.go`, `instances_lua.go` y `scenario_packets.go`.
+- NO corras `go test ./...` completo: usá solo la compuerta del final.
+
+---
+
+### Cambios Exactos
+
+1. **`pkg/server/world/guild_manager.go` (L892–1185 y L1708–1825) — 11 paquetes S2C contra `WorldManager.md`:**
+   - `PROTO_NC_GUILD_GRADE_ACK` (L896): **3B** (`byte RequestGrade + uint16 Error`).
+   - `PROTO_NC_GUILD_MONEY_ADD_ACK` (L929) / `SUB_ACK` (L956): **10B** (`uint64 amount + uint16 Error`).
+   - `PROTO_NC_GUILD_MONEY_ADD_CMD` (L948) / `SUB_CMD` (L975): **36B** (`Name5 CharID[20] + uint64 delta + uint64 total`).
+   - `PROTO_NC_GUILD_MEMBER_INTRO_CMD` (L1001): `Name5 CharID[20] + uint16 nMemberIntroLength + bytes(intro)` (sin ancho fijo 64B).
+   - `PROTO_NC_GUILD_WAR_START_CMD` (L1079): **60B** (`WarGuildName[16] + uint32 RequestNo + int32 EndDate + tm_EndDate(36)` — emitir el nombre del gremio rival a cada bando usando `writeGuildTM`).
+   - `PROTO_NC_GUILD_WAR_SCORE_CMD` (L1114): **116B** (`GuildName1[16] + SHINE_GUILD_SCORE(42) + GuildName2[16] + SHINE_GUILD_SCORE(42)`).
+   - `PROTO_NC_GUILD_WAR_END_CMD` (L1173): **34B** (`EnemyGuildName[16] + uint32 RequestNo + uint32 EnemyGuildFameAdd + uint32 GuildFameAdd + uint32 GuildTotalFame + byte WarResult + byte WarStatus`).
+   - `PROTO_NC_GUILD_ACADEMY_MEMBER_CHAT_BAN_CMD` (L1713): **40B** (`Name5 sChatBanSourceCharID[20] + Name5 sChatBanTargetCharID[20]`).
+   - `PROTO_NC_GUILD_ACADEMY_MEMBER_GUILD_JOIN_CMD` (L1812): **130B** (`Name5 sInviteSourceCharID[20] + GUILD_MEMBER_CLIENT(110)` — ver helper existente en `pkg/protocol/proto_nc_guild.go:165`).
+
+2. **`pkg/server/zone/instances_lua.go` (L920–1005) — 5 paquetes GT/GTI contra `Zone.md`:**
+   - `PROTO_NC_GUILD_TOURNAMENT_SKILLPOINT_CMD` (L925): **2B** (`uint16 wSkillPoint`).
+   - `PROTO_NC_GUILD_TOURNAMENT_PLAYERKILLMSG_CMD` (L929) y `PLAYERDIEMSG_CMD` (L935): **44B** (`Name5 VictimCharID[20] + Name5 MurderCharID[20] + int32 VictimGuildGrade`).
+   - `PROTO_NC_GUILD_TOURNAMENT_ITEM_PICK_CMD` (L994) y `ITEM_EFFECT_CMD` (L997): **2B** (`uint16 GTIiemID`).
+
+3. **`pkg/server/zone/scenario_packets.go` (L75–266) — 20 emisores `PROTO_NC_SCENARIO_*` contra `Zone.md`:**
+   - `MESSAGENOTICE_CMD`: **4B** (`uint32 message`).
+   - `LIGHT_CMD`: **3B** (`byte red, byte green, byte blue`).
+   - `CHATWIN_CMD`: `uint16 mob + byte len + bytes(content)`.
+   - `ANIMATE_CMD`: **34B** (`uint16 handle + Name8[32] anicode`).
+   - `FOG_CMD`: **3B** (`byte fog + uint16 depth`).
+   - `BRIEFEFFECT_CMD`: **1B** (`byte effectcode`).
+   - `NPCCHAT_CMD`: **35B** (`char DialogIndex[33] + uint16 NPCHandle`).
+   - `MESSAGE_CMD`: **17B** (`char DialogIndex[17]`).
+   - `CAMERA_MOVE_CMD`: **15B** (`byte MoveType + uint32 X + uint32 Y + uint16 AngleXZ + uint16 AngleY + uint16 Dist`).
+   - `SCRIPTMESSAGE_CMD`: `char DialogIndex[32] + byte nlen[5] + bytes(sContent)`.
+   - `MAPMARK_CMD`: `uint16 nNum + N*15B` (`uint16 nGroup + uint32 X + uint32 Y + byte eMapIcon + uint32 nKeepTime`).
+   - `MAP_OBJECT_CONTROL_CMD`: **37B** (`char sObjectIndex[32] + byte IsEnableObject + uint32 eControlType`).
+   - `DIALOG_CMD`: `char sFacecutIndex[33] + byte nLen + bytes(sContents)`.
+   - `TOPVIEW_CMD`: **13B** (`byte nMoveType + uint32 X + uint32 Y + uint16 nDistance + uint16 nAngle`).
+   - `SYSTEM_MESSAGE_CMD`: `byte nLen + bytes(sMessage)`.
+   - `EFFECT_TIMER_CMD`: **3B** (`byte nTimerFunction + uint16 nSecond`).
+   - `DIRECTIONAL_ARROW_CMD`: **8B** (`uint32 X + uint32 Y`, sin byte prefijo).
+   - `RANKING_LIST_CMD`: **1000B** (`PreviousRanking[20]*25B + CurrentRanking[20]*25B`).
+   - `TIMER_START_CMD`: **0B** (vacío) y `TIMER_END_CMD`: **4B** (`uint32 nDeleteSec`) — corregir inversión.
+   - Actualizar `pkg/server/zone/scenario_lua_block_b_test.go` si alguna aserción verificaba los tamaños viejos.
+
+4. **Ramas cortas de error en `TestFase21_Control8` (`items_shop_storage.go:790,855,952,959` y `items_use_effects.go:579`):**
+   - Desensamblar brevemente con `python3 scripts/disasm_pdb_handler.py zone <símbolo> 256` si hace falta: si `XelZone.exe` manda el struct completo en error, completar los bytes; si realmente manda error corto, documentar dirección ASM y actualizar la excepción en `pkg/audit/binary_exe_parity_completeness_test.go`.
+
+---
+
+### Verificación Final (1 solo comando)
+```bash
+go build ./... && go test -count=1 ./pkg/server/world -run "^(TestGuild|TestGuildManager)" && go test -count=1 ./pkg/server/zone -run "^(TestZoneGT|TestZoneGuild|TestScenario)" && go test -count=1 ./pkg/audit -run "^TestFase21_Control8$"
+```
+Criterio de cierre: `TestFase21_Control8` en **PASS** (0 desalineaciones S2C) y tests de Guild/GT/Scenario en verde. Hacer commit limpio al cerrar.
