@@ -34,7 +34,8 @@
       "nSPStones": 7,
       "nExp": 0,
       "nMoney": 0,
-      "nFame": 0
+      "nFame": 0,
+      "nPKCount": 0
     },
     "t_character_key_map": {
       "nCharNo": 1,
@@ -114,7 +115,8 @@
       "nSPStones": 7,
       "nExp": 0,
       "nMoney": 0,
-      "nFame": 0
+      "nFame": 0,
+      "nPKCount": 0
     },
     "t_character_key_map": {
       "nCharNo": 2,
@@ -148,6 +150,249 @@
     "hair_color": 0,
     "face": 0,
     "map": 1,
+    "x_pos": 0,
+    "y_pos": 0,
+    "cur_hp": 0,
+    "cur_sp": 0,
+    "town_name": "",
+    "tutorial_state": 0,
+    "tutorial_step": 0,
+    "items": null,
+    "shortcuts": null,
+    "skills": null
+  },
+  {
+    "t_character": {
+      "nCharNo": 3,
+      "nUserNo": 1,
+      "sCharName": "MasterA",
+      "nSlot": 0,
+      "nClass": 1,
+      "nLevel": 80,
+      "bIsDelete": 0,
+      "nStrength": 0,
+      "nConstitute": 0,
+      "nDexterity": 0,
+      "nIntelligence": 0,
+      "nMentalPower": 0,
+      "nRedistributePoint": 0
+    },
+    "t_character_shape": {
+      "nCharNo": 3,
+      "nGender": 0,
+      "nHair": 0,
+      "nHairColor": 0,
+      "nFace": 0
+    },
+    "t_character_state": {
+      "nCharNo": 3,
+      "nMap": 0,
+      "nXPos": 0,
+      "nYPos": 0,
+      "nRotation": 85,
+      "nHP": 0,
+      "nSP": 0,
+      "nHPStones": 0,
+      "nSPStones": 0,
+      "nExp": 0,
+      "nMoney": 0,
+      "nFame": 0,
+      "nPKCount": 0
+    },
+    "t_character_key_map": {
+      "nCharNo": 3,
+      "sQuickBar": null,
+      "sQuickBarState": null
+    },
+    "t_character_short_cut": {
+      "nCharNo": 3,
+      "sShortCut": null
+    },
+    "t_character_game_option": {
+      "nCharNo": 3,
+      "sGameOption": null
+    },
+    "t_character_single_option": {
+      "nCharNo": 3,
+      "sSingleOption": null
+    },
+    "equips": {},
+    "id": 3,
+    "account_id": 1,
+    "name": "MasterA",
+    "slot": 0,
+    "race": 0,
+    "job": 1,
+    "level": 80,
+    "admin_level": 0,
+    "create_world": 0,
+    "male": false,
+    "hair": 0,
+    "hair_color": 0,
+    "face": 0,
+    "map": 0,
+    "x_pos": 0,
+    "y_pos": 0,
+    "cur_hp": 0,
+    "cur_sp": 0,
+    "town_name": "",
+    "tutorial_state": 0,
+    "tutorial_step": 0,
+    "items": null,
+    "shortcuts": null,
+    "skills": null
+  },
+  {
+    "t_character": {
+      "nCharNo": 4,
+      "nUserNo": 2,
+      "sCharName": "StudentB",
+      "nSlot": 0,
+      "nClass": 1,
+      "nLevel": 15,
+      "bIsDelete": 0,
+      "nStrength": 0,
+      "nConstitute": 0,
+      "nDexterity": 0,
+      "nIntelligence": 0,
+      "nMentalPower": 0,
+      "nRedistributePoint": 0
+    },
+    "t_character_shape": {
+      "nCharNo": 4,
+      "nGender": 0,
+      "nHair": 0,
+      "nHairColor": 0,
+      "nFace": 0
+    },
+    "t_character_state": {
+      "nCharNo": 4,
+      "nMap": 0,
+      "nXPos": 0,
+      "nYPos": 0,
+      "nRotation": 85,
+      "nHP": 0,
+      "nSP": 0,
+      "nHPStones": 0,
+      "nSPStones": 0,
+      "nExp": 0,
+      "nMoney": 0,
+      "nFame": 0,
+      "nPKCount": 0
+    },
+    "t_character_key_map": {
+      "nCharNo": 4,
+      "sQuickBar": null,
+      "sQuickBarState": null
+    },
+    "t_character_short_cut": {
+      "nCharNo": 4,
+      "sShortCut": null
+    },
+    "t_character_game_option": {
+      "nCharNo": 4,
+      "sGameOption": null
+    },
+    "t_character_single_option": {
+      "nCharNo": 4,
+      "sSingleOption": null
+    },
+    "equips": {},
+    "id": 4,
+    "account_id": 2,
+    "name": "StudentB",
+    "slot": 0,
+    "race": 0,
+    "job": 1,
+    "level": 15,
+    "admin_level": 0,
+    "create_world": 0,
+    "male": false,
+    "hair": 0,
+    "hair_color": 0,
+    "face": 0,
+    "map": 0,
+    "x_pos": 0,
+    "y_pos": 0,
+    "cur_hp": 0,
+    "cur_sp": 0,
+    "town_name": "",
+    "tutorial_state": 0,
+    "tutorial_step": 0,
+    "items": null,
+    "shortcuts": null,
+    "skills": null
+  },
+  {
+    "t_character": {
+      "nCharNo": 5,
+      "nUserNo": 3,
+      "sCharName": "MasterB",
+      "nSlot": 0,
+      "nClass": 1,
+      "nLevel": 80,
+      "bIsDelete": 0,
+      "nStrength": 0,
+      "nConstitute": 0,
+      "nDexterity": 0,
+      "nIntelligence": 0,
+      "nMentalPower": 0,
+      "nRedistributePoint": 0
+    },
+    "t_character_shape": {
+      "nCharNo": 5,
+      "nGender": 0,
+      "nHair": 0,
+      "nHairColor": 0,
+      "nFace": 0
+    },
+    "t_character_state": {
+      "nCharNo": 5,
+      "nMap": 0,
+      "nXPos": 0,
+      "nYPos": 0,
+      "nRotation": 85,
+      "nHP": 0,
+      "nSP": 0,
+      "nHPStones": 0,
+      "nSPStones": 0,
+      "nExp": 0,
+      "nMoney": 0,
+      "nFame": 0,
+      "nPKCount": 0
+    },
+    "t_character_key_map": {
+      "nCharNo": 5,
+      "sQuickBar": null,
+      "sQuickBarState": null
+    },
+    "t_character_short_cut": {
+      "nCharNo": 5,
+      "sShortCut": null
+    },
+    "t_character_game_option": {
+      "nCharNo": 5,
+      "sGameOption": null
+    },
+    "t_character_single_option": {
+      "nCharNo": 5,
+      "sSingleOption": null
+    },
+    "equips": {},
+    "id": 5,
+    "account_id": 3,
+    "name": "MasterB",
+    "slot": 0,
+    "race": 0,
+    "job": 1,
+    "level": 80,
+    "admin_level": 0,
+    "create_world": 0,
+    "male": false,
+    "hair": 0,
+    "hair_color": 0,
+    "face": 0,
+    "map": 0,
     "x_pos": 0,
     "y_pos": 0,
     "cur_hp": 0,

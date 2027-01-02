@@ -186,3 +186,29 @@ data/MsgWorldManager.shn         # 3 filas     | 3B var   (1 col: Desc VARSTR ca
 data/Client/ChrBasicEquip.shn    # 6 filas     | 8B       (3 cols | Referencia cliente: MSetNo/FSetNo)
 data/Client/ChrCreateEquip.shn   # 12 filas    | 199B     (8 cols | Referencia cliente: preview de equipo en pantalla de creación)
 data/Client/SlanderFilter.shn    # 1227 filas  | 66B      (2 cols | Referencia cliente: Slander -> Alternate)
+
+## Departamento de Gremios, Academia de Gremios, Torneos de Gremios y GTI (NC_GUILD Dept 29, NC_GUILD_ACADEMY Dept 38)
+# Nota: Auditoría 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + re/pdo/WorldManager.pdb + docs/Servicios/WorldManager.md + database/procedures_character.sql (TestGuildSHNCatalog_All9WorldSHNsAndRuntimeFormulas, TestGuildManager_AuditP0P1Fixes, TestZoneGTCatalogAndGTICatalog_All14SHNs, TestZoneGuildWarS2SAndObserverSubLayer).
+# Recursos JSON verificados: data/World/Map/GuildTournament.json (gtMapNo, stone, guildARegion, guildBRegion, doorsA/doorsB), data/Script/WarBL.json, WarH.json, WarL.json, WarN.json (Instance Dungeons War* vía cGetScriptString).
+# Tabla compartida ya listada arriba (sin duplicar, ampliada a 6/6 cols incl. MAP_TYPE, DeathPoint y TargetType): data/GuildTournamentSkill.shn.
+
+data/GuildGradeData.shn              # 5 filas     | 23B      (10/10 cols: Grade, NeedFame, MaxOfMember, MaxOfGradeMember[0..6] -> GuildSHNCatalog en world/guild_shn_catalog.go)
+data/GuildGradeScoreData.shn         # 7 filas     | 16B      (7/7 cols: matriz 7x7 GradeScore -> WarKillScore en world/guild_shn_catalog.go)
+data/GuildLevelScoreData.shn         # 3 filas     | 6B       (2/2 cols: CheckLevel, AddLevelScore -> WarKillScore en world/guild_shn_catalog.go)
+data/GuildAcademy.shn                # 1 fila      | 40B      (4/4 cols: BuffName, LeastJoinTime, RankAggregationTime[2] -> AcademyConfig + HandleAcademyMemberLevelUp)
+data/GuildAcademyLevelUp.shn         # 51 filas    | 11B      (3/3 cols: Level, Point, BuffTime -> AcademyLevelUpReward en world/guild_shn_catalog.go)
+data/GuildAcademyRank.shn            # 4 filas     | 40B      (4/4 cols: Rank, RankEnd, Point, BuffName -> AcademyRankBuff en world/guild_shn_catalog.go)
+data/GuildTournament.shn             # 7 filas     | 31B      (18/18 cols: isActive..Match_2 -> TournamentScheduleTimestamps en HandleTournamentListReq/MatchTimeReq)
+data/GuildTournamentLvGap.shn        # 6 filas     | 10B      (3/3 cols: MAP_TYPE, LvGap, PointRate -> GTCatalog.KillScore en zone/phase15_catalogs.go)
+data/GuildTournamentMasterBuff.shn   # 1 fila      | 36B      (2/2 cols: MAP_TYPE, StateName -> GTCatalog.MasterBuffName aplicado al Maestro en handleGuildTournamentRecallEnterReq)
+data/GuildTournamentOccupy.shn       # 1 fila      | 8B       (3/3 cols: MAP_TYPE, OccupyTime ms, Score -> OccupyByMap + cooldown/puntaje en handleGuildTournamentFlagCaptureReq)
+data/GuildTournamentRequire.shn      # 1 fila      | 9B       (3/3 cols: MinLv, MinMem, JoinMoney -> validado en HandleTournamentJoinReq + GTCatalog)
+data/GuildTournamentReward.shn       # 37 filas    | 40B      (11/11 cols: Rank..Value3, IO_Str..IO_Men -> entregado en bridgeRewardGuildTournament + GuildSHNCatalog)
+data/GuildTournamentScore.shn        # 7 filas     | 18B      (8/8 cols: MAP_TYPE + matriz 7x7 GradeScore -> GTCatalog.KillScore en RecordGTKill)
+data/GTWinScore.shn                  # 1 fila      | 4B       (1/1 col: WinScore=4000 -> condición de victoria en broadcastGTScore)
+data/GTIBreedSubject.shn             # 6 filas     | 67B      (2/2 cols: InxName, MobIndex -> GTICatalog.BreedMobForInx + HandleGTIPickup)
+data/GTIGetRate.shn                  # 20 filas    | 9B       (7/7 cols: ID, Win1..Lose3 -> GTICatalog.RollGTIItem)
+data/GTIGetRateGap.shn               # 3 filas     | 5B       (2/2 cols: ID, Gap -> GTICatalog.RollGTIItem tiers 1/2/3)
+data/GTIServer.shn                   # 23 filas    | 78B      (7/7 cols: ID, InxName, SubjectTarget, EnemyNumber, GTIActionType, Index, Value -> GTICatalog.ServerByID/Inx + HandleGTIPickup)
+data/View/GTIView.shn                # 20 filas    | 69B      (4/4 cols: ID, InxName, Name, Advantage -> GTICatalog.ViewByID + checksum anti-cheat)
+data/Client/GuildTournamentSkillDesc.shn # 6 filas | 138B     (6 cols | Referencia cliente: MAP_TYPE, Index, IconIndex, IconFile, Name, Description)

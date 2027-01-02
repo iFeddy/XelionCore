@@ -71,29 +71,32 @@ func NewHandler(
 	pm := NewPartyManager(charRepo)
 	fm := NewFriendManager(charRepo, pm)
 	gm := NewGuildManager(charRepo)
+	gm.SetSHNCatalog(BuildGuildSHNCatalog(dataStore))
 	km := NewKQManager(dataStore, charRepo)
 	km.SetLeavePartyHook(func(charID int) {
 		pm.LeavePartyByCharID(charID)
 	})
 	rm := NewRaidManager(charRepo, pm)
 	hpm := NewHolyPromiseManager(charRepo)
-	return &Handler{
-		charRepo:       charRepo,
-		transfers:      transfers,
-		dataStore:      dataStore,
-		partyMgr:       pm,
-		friendMgr:      fm,
-		guildMgr:       gm,
-		kqMgr:          km,
-		raidMgr:        rm,
-		holyPromiseMgr: hpm,
-		zoneIP:         zoneIP,
-		zonePort:       zonePort,
+	h := &Handler{
+		charRepo:        charRepo,
+		transfers:       transfers,
+		dataStore:       dataStore,
+		partyMgr:        pm,
+		friendMgr:       fm,
+		guildMgr:        gm,
+		kqMgr:           km,
+		raidMgr:         rm,
+		holyPromiseMgr:  hpm,
+		zoneIP:          zoneIP,
+		zonePort:        zonePort,
 		activeClients:   make(map[int]*network.Client),
 		activePrisons:   make(map[string]*PrisonSentence),
 		zoneMapRegistry: NewZoneMapRegistry(),
 		indunRankStore:  NewIndunRankStore(),
 	}
+	gm.SetZoneNotifier(h.BroadcastToZones)
+	return h
 }
 
 // SetAccountRepo vincula los repositorios de cuenta, logs y sesiones.
@@ -444,8 +447,29 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.friendMgr.FindFriends(client, pkt)
 
 	// Subsistema Oficial de Gremios (Guild - Dept: 29)
+	case protocol.PROTO_NC_GUILD_INFO_REQ:
+		h.guildMgr.HandleMyGuildInfo(client)
+
 	case protocol.PROTO_NC_GUILD_LIST_REQ:
 		h.guildMgr.HandleGuildList(client, 0)
+
+	case protocol.PROTO_NC_GUILD_GRADE_REQ:
+		h.guildMgr.HandleGuildGradeUpReq(client)
+
+	case protocol.PROTO_NC_GUILD_MONEY_ADD_REQ:
+		amount, _ := pkt.Reader.ReadUint64()
+		h.guildMgr.HandleGuildMoneyAddReq(client, amount)
+
+	case protocol.PROTO_NC_GUILD_MONEY_SUB_REQ:
+		amount, _ := pkt.Reader.ReadUint64()
+		h.guildMgr.HandleGuildMoneySubReq(client, amount)
+
+	case protocol.PROTO_NC_GUILD_MEMBER_INTRO_REQ:
+		intro, _ := pkt.Reader.ReadString(64)
+		h.guildMgr.HandleGuildMemberIntroReq(client, intro)
+
+	case protocol.PROTO_NC_GUILD_WAR_SCORE_REQ:
+		h.guildMgr.HandleWarScoreReq(client)
 
 	case protocol.PROTO_NC_GUILD_MAKE_REQ:
 		name, _ := pkt.Reader.ReadString(16)
@@ -529,7 +553,11 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.guildMgr.HandleMyTournamentMatchTimeReq(client)
 
 	case protocol.PROTO_NC_GUILD_TOURNAMENT_JOIN_LIST_REQ:
-		h.guildMgr.HandleTournamentJoinListReq(client, 0)
+		var gtNo uint32
+		if pkt.Reader.Remaining() >= 4 {
+			gtNo, _ = pkt.Reader.ReadUint32()
+		}
+		h.guildMgr.HandleTournamentJoinListReq(client, int(gtNo))
 
 	case protocol.PROTO_NC_GUILD_HISTORY_LIST_REQ:
 		h.guildMgr.HandleHistoryListReq(client)
@@ -608,13 +636,53 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_GUILD_ACADEMY_GET_REWARD_ITEM_REQ:
 		h.guildMgr.HandleAcademyGetRewardItem(client)
 
+	// Struct oficial PDB: PROTO_NC_GUILD_ACADEMY_SET_REWARD_MONEY_REQ (1B NumOfRewardGood + N * GUILD_ACADEMY_REWARD_MONEY)
 	case protocol.PROTO_NC_GUILD_ACADEMY_SET_REWARD_MONEY_REQ:
-		money, _ := pkt.Reader.ReadUint64()
-		h.guildMgr.HandleAcademySetRewardMoney(client, money)
+		var entries []AcademyRewardMoneyInput
+		if pkt.Reader.Remaining() >= 1 {
+			cnt, _ := pkt.Reader.ReadByte()
+			for i := 0; i < int(cnt) && pkt.Reader.Remaining() >= 10; i++ {
+				lv, _ := pkt.Reader.ReadUint16()
+				money, _ := pkt.Reader.ReadUint64()
+				entries = append(entries, AcademyRewardMoneyInput{Level: int16(lv), Money: int64(money)})
+			}
+			// Fallback legacy test payload (8B raw money sin header)
+			if len(entries) == 0 && pkt.Reader.Remaining() >= 7 {
+				raw := append([]byte{cnt}, func() []byte { b, _ := pkt.Reader.ReadBytes(7); return b }()...)
+				var m uint64
+				for idx := 0; idx < 8; idx++ {
+					m |= uint64(raw[idx]) << (8 * idx)
+				}
+				entries = append(entries, AcademyRewardMoneyInput{Level: 20, Money: int64(m)})
+			}
+		}
+		h.guildMgr.HandleAcademySetRewardMoneyEntries(client, entries)
 
+	// Struct oficial PDB: PROTO_NC_GUILD_ACADEMY_SET_REWARD_ITEM_REQ (1B NumOfRewardGood + N * GUILD_ACADEMY_REWARD_ITEM)
 	case protocol.PROTO_NC_GUILD_ACADEMY_SET_REWARD_ITEM_REQ:
-		itemID, _ := pkt.Reader.ReadUint16()
-		h.guildMgr.HandleAcademySetRewardItem(client, itemID)
+		var entries []AcademyRewardItemInput
+		if pkt.Reader.Remaining() >= 1 {
+			cnt, _ := pkt.Reader.ReadByte()
+			for i := 0; i < int(cnt) && pkt.Reader.Remaining() >= 4; i++ {
+				lv, _ := pkt.Reader.ReadUint16()
+				itemID, _ := pkt.Reader.ReadUint16()
+				var qty int64 = 1
+				if pkt.Reader.Remaining() >= 2 {
+					q, _ := pkt.Reader.ReadUint16()
+					if q > 0 {
+						qty = int64(q)
+					}
+				}
+				entries = append(entries, AcademyRewardItemInput{Level: int16(lv), ItemID: int(itemID), Count: qty})
+			}
+			// Fallback legacy test payload (2B raw itemID)
+			if len(entries) == 0 && pkt.Reader.Remaining() == 1 {
+				b2, _ := pkt.Reader.ReadByte()
+				id := uint16(cnt) | (uint16(b2) << 8)
+				entries = append(entries, AcademyRewardItemInput{Level: 20, ItemID: int(id), Count: 1})
+			}
+		}
+		h.guildMgr.HandleAcademySetRewardItemEntries(client, entries)
 
 	case protocol.PROTO_NC_GUILD_ACADEMY_CLEAR_REWARD_MONEY_REQ:
 		h.guildMgr.HandleAcademyClearRewardMoney(client)

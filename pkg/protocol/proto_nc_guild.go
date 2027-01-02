@@ -287,24 +287,33 @@ func New_PROTO_NC_GUILD_NOTIFY_CMD(notifyDate time.Time, notifyCharID string, no
 
 // GuildClientDetails representa la estructura binaria exacta de GUILD_CLIENT (1067 bytes).
 type GuildClientDetails struct {
-	No            uint32
-	Name          string
-	Money         uint64
-	Type          byte
-	Grade         byte
-	Fame          uint32
-	StoneLevel    uint16
-	Exp           uint64
-	CreateDate    time.Time
-	NumMembers    uint16
-	MaxMembers    uint16
-	WarStatus     byte
-	DismissStatus byte
-	DismissDate   time.Time
-	Intro         string
-	NotifyDate    time.Time
-	NotifyCharID  string
-	Notify        string
+	No             uint32
+	Name           string
+	Money          uint64
+	Type           byte
+	Grade          byte
+	Fame           uint32
+	StoneLevel     uint16
+	Exp            uint64
+	CreateDate     time.Time
+	NumMembers     uint16
+	MaxMembers     uint16
+	WarStatus      byte
+	WarRequestDate time.Time
+	WarStartDate   time.Time
+	WarEndDate     time.Time
+	WarEnemy       uint32
+	WarEnemyName   string
+	WarEnemyGrade  byte
+	WarWinCount    uint32
+	WarLoseCount   uint32
+	WarDrawCount   uint32
+	DismissStatus  byte
+	DismissDate    time.Time
+	Intro          string
+	NotifyDate     time.Time
+	NotifyCharID   string
+	Notify         string
 }
 
 // New_PROTO_NC_GUILD_MY_GUILD_INFO_ACK construye la información detallada del gremio del usuario (OpCode 0x7419).
@@ -331,23 +340,34 @@ func New_PROTO_NC_GUILD_MY_GUILD_INFO_ACK(errCode uint16, g *GuildClientDetails)
 	pw.WriteByte(g.WarStatus)
 
 	// War dates (request, start, end) & tm structs
-	zeroTime := time.Unix(0, 0)
-	pw.WriteInt32(0) // dWarRequestDate
-	pw.WriteInt32(0) // dWarStartDate
-	pw.WriteInt32(0) // dWarEndDate
-	pw.WriteBytes(packTm(zeroTime))
-	pw.WriteBytes(packTm(zeroTime))
-	pw.WriteBytes(packTm(zeroTime))
+	toUnix := func(t time.Time) int32 {
+		if t.IsZero() {
+			return 0
+		}
+		return int32(t.Unix())
+	}
+	packWarTm := func(t time.Time) []byte {
+		if t.IsZero() {
+			return packTm(time.Unix(0, 0))
+		}
+		return packTm(t)
+	}
+	pw.WriteInt32(toUnix(g.WarRequestDate)) // dWarRequestDate
+	pw.WriteInt32(toUnix(g.WarStartDate))   // dWarStartDate
+	pw.WriteInt32(toUnix(g.WarEndDate))     // dWarEndDate
+	pw.WriteBytes(packWarTm(g.WarRequestDate))
+	pw.WriteBytes(packWarTm(g.WarStartDate))
+	pw.WriteBytes(packWarTm(g.WarEndDate))
 
 	// War enemy & scores
-	pw.WriteUint32(0)          // nWarEnemy
-	pw.WriteString("", 16)     // sWarEnemyName
-	pw.WriteByte(0)            // nWarEnemyGrade
-	pw.WriteBytes(make([]byte, 42)) // MyScore (SHINE_GUILD_SCORE)
-	pw.WriteBytes(make([]byte, 42)) // EnemyScore (SHINE_GUILD_SCORE)
-	pw.WriteUint32(0)          // nWarWinCount
-	pw.WriteUint32(0)          // nWarLoseCount
-	pw.WriteUint32(0)          // nWarDrawCount
+	pw.WriteUint32(g.WarEnemy)         // nWarEnemy
+	pw.WriteString(g.WarEnemyName, 16) // sWarEnemyName
+	pw.WriteByte(g.WarEnemyGrade)      // nWarEnemyGrade
+	pw.WriteBytes(make([]byte, 42))    // MyScore (SHINE_GUILD_SCORE)
+	pw.WriteBytes(make([]byte, 42))    // EnemyScore (SHINE_GUILD_SCORE)
+	pw.WriteUint32(g.WarWinCount)      // nWarWinCount
+	pw.WriteUint32(g.WarLoseCount)     // nWarLoseCount
+	pw.WriteUint32(g.WarDrawCount)     // nWarDrawCount
 
 	// Dismiss info
 	pw.WriteByte(g.DismissStatus)

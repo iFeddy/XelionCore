@@ -110,16 +110,49 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 
 	case "wms_NC_GUILD_WORLD_RENAME_ACK":
 		guildID, _ := s2sInt(ev.Payload, "guild_id")
+		if guildID == 0 {
+			guildID, _ = s2sInt(ev.Payload, "guildID")
+		}
 		newName := s2sString(ev.Payload, "new_name")
+		if newName == "" {
+			newName = s2sString(ev.Payload, "newName")
+		}
 		if guildID > 0 && newName != "" && h.guildMgr != nil {
 			h.guildMgr.SyncRenameCache(guildID, newName)
 		}
 
 	case "wms_NC_GUILD_WORLD_RETYPE_ACK":
 		guildID, _ := s2sInt(ev.Payload, "guild_id")
-		newType, _ := s2sInt(ev.Payload, "new_type")
+		if guildID == 0 {
+			guildID, _ = s2sInt(ev.Payload, "guildID")
+		}
+		newType, okT := s2sInt(ev.Payload, "new_type")
+		if !okT {
+			newType, _ = s2sInt(ev.Payload, "newType")
+		}
 		if guildID > 0 && h.guildMgr != nil {
 			h.guildMgr.SyncRetypeCache(guildID, byte(newType))
+		}
+
+	case "wms_NC_GUILD_ZONE_WAR_KILL_CMD":
+		if h.guildMgr != nil {
+			killerG, _ := s2sInt(ev.Payload, "killer_guild_id")
+			victimG, _ := s2sInt(ev.Payload, "victim_guild_id")
+			killerGrade, _ := s2sInt(ev.Payload, "killer_grade")
+			victimGrade, _ := s2sInt(ev.Payload, "victim_grade")
+			victimLv, _ := s2sInt(ev.Payload, "victim_level")
+			if killerG > 0 && victimG > 0 {
+				h.guildMgr.RecordGuildWarKill(killerG, victimG, byte(killerGrade), byte(victimGrade), byte(victimLv))
+			}
+		}
+
+	case "wms_NC_GUILD_ACADEMY_MEMBER_LEVELUP_CMD":
+		if h.guildMgr != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			newLv, _ := s2sInt(ev.Payload, "level")
+			if charID > 0 && newLv > 0 {
+				h.guildMgr.HandleAcademyMemberLevelUp(charID, byte(newLv))
+			}
 		}
 
 	case "wms_NC_PARTY_INFORM_REQ":

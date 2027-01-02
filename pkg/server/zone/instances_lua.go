@@ -19,18 +19,24 @@ import (
 
 // GuildTournamentMatch mantiene el estado vivo de una arena GuildTournament en ZoneMap.
 type GuildTournamentMatch struct {
-	Seed       uint8
-	GuildA     string
-	GuildB     string
-	GuildAID   uint32
-	GuildBID   uint32
-	ScoreA     uint32
-	ScoreB     uint32
-	Flags      map[uint32]uint32 // flagHandle -> ownerGuildID
-	Portals    map[uint32]uint32 // portalHandle -> linkedFlagHandle
-	Gates      map[uint32]string // gateHandle -> guildName
-	Observers  map[int]bool
-	StartedAt  time.Time
+	Seed         uint8
+	MapType      uint16
+	GuildA       string
+	GuildB       string
+	GuildAID     uint32
+	GuildBID     uint32
+	ScoreA       uint32
+	ScoreB       uint32
+	SkillPointsA uint32
+	SkillPointsB uint32
+	Flags        map[uint32]uint32    // flagHandle -> ownerGuildID
+	FlagNextCap  map[uint32]time.Time // flagHandle -> cooldown OccupyTimeMs
+	Portals      map[uint32]uint32    // portalHandle -> linkedFlagHandle
+	Gates        map[uint32]string    // gateHandle -> guildName
+	Observers    map[int]bool
+	DiceRolls    map[int]uint32 // charID -> roll
+	Finished     bool
+	StartedAt    time.Time
 }
 
 // WeddingCeremonyState mantiene el estado en vivo de una sala de bodas Lua.
@@ -548,21 +554,61 @@ func (m *ZoneMap) bridgeRewardGuildTournament(winningGuild string) {
 		return
 	}
 	var winnerNo, loseNo uint32
+	var seed uint8
 	if m.GTState != nil {
+		m.mu.Lock()
+		if m.GTState.Finished {
+			m.mu.Unlock()
+			return
+		}
+		m.GTState.Finished = true
+		seed = m.GTState.Seed
 		if winningGuild == m.GTState.GuildB || (m.GTState.ScoreB > m.GTState.ScoreA && winningGuild != m.GTState.GuildA) {
 			winnerNo, loseNo = m.GTState.GuildBID, m.GTState.GuildAID
 		} else {
 			winnerNo, loseNo = m.GTState.GuildAID, m.GTState.GuildBID
 		}
+		m.mu.Unlock()
+	}
+	// Persistir resultado oficial en DB (usp_GuildTournament_SetResult)
+	if m.handler.charRepo != nil && winnerNo > 0 {
+		_ = m.handler.charRepo.SetGuildTournamentResult(int(seed), 1, int(m.ID), int(winnerNo))
+	}
+	// Entregar recompensas de GuildTournamentReward.shn (Rank=1 ganador, Rank=2 perdedor)
+	if m.handler.dataStore != nil && m.handler.dataStore.GTCatalog != nil {
+		winRew := m.handler.dataStore.GTCatalog.RewardsForRank(1)
+		loseRew := m.handler.dataStore.GTCatalog.RewardsForRank(2)
+		for _, p := range m.GetPlayers() {
+			if p.Char == nil || p.GTObserving {
+				continue
+			}
+			var rews []GTRewardDef
+			if winnerNo > 0 && uint32(p.GuildID) == winnerNo {
+				rews = winRew
+			} else if loseNo > 0 && uint32(p.GuildID) == loseNo {
+				rews = loseRew
+			}
+			for _, rw := range rews {
+				// RewardType 1: Money/Cen, RewardType 2: Guild Token / Fame
+				if rw.RewardType == 1 && rw.Value1 > 0 {
+					p.Char.TCharacterState.Money += int64(rw.Value1)
+					m.handler.syncPlayerMoney(p)
+				} else if rw.RewardType == 2 && rw.Value1 > 0 && m.handler.charRepo != nil && p.GuildID > 0 {
+					if curTok, err := m.handler.charRepo.GetGuildToken(p.GuildID); err == nil {
+						_ = m.handler.charRepo.SetGuildToken(p.GuildID, curTok+int(rw.Value1))
+					}
+				}
+			}
+		}
 	}
 	for _, p := range m.GetPlayers() {
 		if p.Char != nil && p.Client != nil {
 			res := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_RESULT_CMD)
-			res.WriteByte(0)              // nTournamentSeed
-			res.WriteUint16(m.ID)         // nTournamentMapNo
-			res.WriteByte(1)              // nStatus
-			res.WriteUint32(winnerNo)     // nWinnerGuildNo
-			res.WriteUint32(loseNo)       // nLoseGuildNo
+			res.WriteByte(seed)       // nTournamentSeed
+			res.WriteUint16(m.ID)     // nTournamentMapNo
+			res.WriteByte(1)          // nStatus
+			res.WriteUint32(winnerNo) // nWinnerGuildNo
+			res.WriteUint32(loseNo)   // nLoseGuildNo
 			_ = p.Client.SendPacket(res)
 		}
 	}
@@ -665,15 +711,59 @@ func (h *Handler) ensureGTMatch(zMap *ZoneMap) *GuildTournamentMatch {
 	defer zMap.mu.Unlock()
 	if zMap.GTState == nil {
 		zMap.GTState = &GuildTournamentMatch{
-			Seed:      1,
-			Flags:     make(map[uint32]uint32),
-			Portals:   make(map[uint32]uint32),
-			Gates:     make(map[uint32]string),
-			Observers: make(map[int]bool),
-			StartedAt: time.Now(),
+			Seed:        1,
+			Flags:       make(map[uint32]uint32),
+			FlagNextCap: make(map[uint32]time.Time),
+			Portals:     make(map[uint32]uint32),
+			Gates:       make(map[uint32]string),
+			Observers:   make(map[int]bool),
+			DiceRolls:   make(map[int]uint32),
+			StartedAt:   time.Now(),
 		}
 	}
 	return zMap.GTState
+}
+
+// startGuildTournamentMatchFromWMS instancia una arena GT oficial desde GuildTournament.json y envía recall (0x749B).
+func (h *Handler) startGuildTournamentMatchFromWMS(guildA, guildB uint32, seed uint8) *ZoneMap {
+	if h.mapManager == nil {
+		return nil
+	}
+	gtMapID := "GuildT04"
+	var mapType uint16
+	if h.fieldStore != nil {
+		for _, k := range []string{"GuildT04", "GuildT02", "GuildT03"} {
+			if gtEntry, ok := h.fieldStore.GetGuildTournament(k); ok && gtEntry != nil {
+				gtMapID = k
+				mapType = uint16(gtEntry.GTMapNo)
+				break
+			}
+		}
+	}
+	instID := fmt.Sprintf("gt_seed_%d", seed)
+	instMap := h.mapManager.CreateInstanceMap(gtMapID, instID, "GT", uint16(seed), 1800, filepath.Join("Guild", "GuildTournament.lua"))
+	if instMap == nil {
+		return nil
+	}
+	gt := h.ensureGTMatch(instMap)
+	instMap.mu.Lock()
+	gt.Seed = seed
+	gt.MapType = mapType
+	gt.GuildAID = guildA
+	gt.GuildBID = guildB
+	instMap.mu.Unlock()
+
+	recall := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_RECALL_ENTER_CMD)
+	recall.WriteByte(seed)
+	recall.WriteUint16(instMap.ID)
+	h.mu.RLock()
+	for _, p := range h.players {
+		if p != nil && p.Client != nil && (uint32(p.GuildID) == guildA || uint32(p.GuildID) == guildB) {
+			_ = p.Client.SendPacket(recall)
+		}
+	}
+	h.mu.RUnlock()
+	return instMap
 }
 
 // handleGuildTournamentRecallEnterReq maneja PROTO_NC_GUILD_TOURNAMENT_RECALL_ENTER_REQ (0x749C).
@@ -686,23 +776,204 @@ func (h *Handler) handleGuildTournamentRecallEnterReq(client *network.Client, pk
 	var errCode uint16
 	if accept != 0 && h.mapManager != nil {
 		gtMapID := "GuildT04"
+		var gtEntry *field.GuildTournamentEntry
 		if h.fieldStore != nil {
 			for _, k := range []string{"GuildT04", "GuildT02", "GuildT03"} {
-				if _, ok := h.fieldStore.GetGuildTournament(k); ok {
+				if e, ok := h.fieldStore.GetGuildTournament(k); ok && e != nil {
 					gtMapID = k
+					gtEntry = e
 					break
 				}
 			}
 		}
 		instMap := h.mapManager.CreateInstanceMap(gtMapID, "gt_active_1", "GT", 1, 1800, filepath.Join("Guild", "GuildTournament.lua"))
 		if instMap != nil {
-			h.ensureGTMatch(instMap)
-			h.WarpPlayer(player, instMap.MapID, 1964, 2124, 0)
+			gt := h.ensureGTMatch(instMap)
+			var guildNo uint32 = uint32(player.GuildID)
+			var isMaster bool
+			if h.charRepo != nil {
+				if gd, mbr, err := h.charRepo.GetGuildByCharID(player.Char.ID); err == nil && gd != nil && gd.ID > 0 {
+					guildNo = uint32(gd.ID)
+					player.GuildID = gd.ID
+					if mbr != nil && mbr.Grade == 0 {
+						isMaster = true
+					}
+				}
+			}
+			instMap.mu.Lock()
+			if gtEntry != nil {
+				gt.MapType = uint16(gtEntry.GTMapNo)
+			}
+			isTeamB := false
+			if guildNo > 0 {
+				if gt.GuildAID == 0 || gt.GuildAID == guildNo {
+					gt.GuildAID = guildNo
+				} else {
+					gt.GuildBID = guildNo
+					isTeamB = true
+				}
+			}
+			mapType := gt.MapType
+			instMap.mu.Unlock()
+
+			// Resolver coordenadas reales desde GuildTournament.json (guildARegion / guildBRegion / stone)
+			sx, sy := 1964, 2124
+			if gtEntry != nil {
+				reg := gtEntry.GuildARegion
+				if isTeamB {
+					reg = gtEntry.GuildBRegion
+				}
+				if reg.X > 0 && reg.Y > 0 {
+					sx, sy = reg.X, reg.Y
+				} else if gtEntry.Stone.X > 0 && gtEntry.Stone.Y > 0 {
+					sx, sy = gtEntry.Stone.X, gtEntry.Stone.Y
+				}
+			}
+			h.WarpPlayer(player, instMap.MapID, sx, sy, 0)
+
+			// Aplicar Master Buff oficial desde GuildTournamentMasterBuff.shn si es Maestro del gremio
+			if isMaster && h.dataStore != nil && h.dataStore.GTCatalog != nil {
+				if buffName := h.dataStore.GTCatalog.MasterBuffName(mapType); buffName != "" {
+					if abID, dur, def, sub, okAb := h.resolveAbStateInfo(buffName, 1); okAb {
+						isBuff := def == nil || def.DispelIndex != 2
+						h.applyOneAbStateToPlayer(player, abID, buffName, 1, dur, isBuff, sub)
+					} else {
+						instMap.bridgeApplyAbstateByName(uint32(player.MapObjectID), buffName, 1, 1800000)
+					}
+				}
+			}
 		}
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_RECALL_ENTER_ACK)
 	ack.WriteUint16(errCode)
 	_ = client.SendPacket(ack)
+}
+
+// broadcastGTScore difunde el marcador oficial PROTO_NC_GUILD_TOURNAMENT_SCORE_CMD (0x74DD) y verifica GTWinScore.shn.
+func (h *Handler) broadcastGTScore(zMap *ZoneMap) {
+	if zMap == nil || zMap.GTState == nil {
+		return
+	}
+	zMap.mu.RLock()
+	gt := zMap.GTState
+	sA, sB := gt.ScoreA, gt.ScoreB
+	gA, gB := gt.GuildA, gt.GuildB
+	finished := gt.Finished
+	zMap.mu.RUnlock()
+
+	scPkt := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_SCORE_CMD)
+	scPkt.WriteUint32(sA)
+	scPkt.WriteUint32(sB)
+	for _, pl := range zMap.GetPlayers() {
+		if pl.Client != nil {
+			_ = pl.Client.SendPacket(scPkt)
+		}
+	}
+
+	winScore := uint32(4000)
+	if h.dataStore != nil && h.dataStore.GTCatalog != nil && h.dataStore.GTCatalog.WinScore > 0 {
+		winScore = h.dataStore.GTCatalog.WinScore
+	}
+	if !finished {
+		if sA >= winScore {
+			zMap.bridgeRewardGuildTournament(gA)
+		} else if sB >= winScore {
+			zMap.bridgeRewardGuildTournament(gB)
+		}
+	}
+}
+
+// RecordGTKill registra una baja en Guild Tournament aplicando GuildTournamentScore.shn + GuildTournamentLvGap.shn.
+func (h *Handler) RecordGTKill(zMap *ZoneMap, killer, victim *ZonePlayer) uint32 {
+	if zMap == nil || zMap.GTState == nil || killer == nil || victim == nil || killer.Char == nil || victim.Char == nil {
+		return 0
+	}
+	zMap.mu.Lock()
+	gt := zMap.GTState
+	mapType := gt.MapType
+	zMap.mu.Unlock()
+
+	var killerGrade, victimGrade uint8 = 4, 4
+	if h.charRepo != nil {
+		if _, km, err := h.charRepo.GetGuildByCharID(killer.Char.ID); err == nil && km != nil {
+			killerGrade = km.Grade
+		}
+		if _, vm, err := h.charRepo.GetGuildByCharID(victim.Char.ID); err == nil && vm != nil {
+			victimGrade = vm.Grade
+		}
+	}
+	lvGap := int(killer.Char.Level) - int(victim.Char.Level)
+	pts := uint32(10)
+	if h.dataStore != nil && h.dataStore.GTCatalog != nil {
+		pts = h.dataStore.GTCatalog.KillScore(mapType, killerGrade, victimGrade, lvGap)
+	}
+
+	zMap.mu.Lock()
+	var sp uint32
+	if uint32(killer.GuildID) == gt.GuildAID || gt.GuildAID == 0 {
+		gt.ScoreA += pts
+		gt.SkillPointsA += pts
+		sp = gt.SkillPointsA
+	} else {
+		gt.ScoreB += pts
+		gt.SkillPointsB += pts
+		sp = gt.SkillPointsB
+	}
+	zMap.mu.Unlock()
+
+	if killer.Client != nil {
+		spCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_SKILLPOINT_CMD)
+		spCmd.WriteUint32(sp)
+		_ = killer.Client.SendPacket(spCmd)
+
+		killMsg := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_PLAYERKILLMSG_CMD)
+		writeFixedStr(killMsg, victim.Char.Name, 20)
+		killMsg.WriteUint32(pts)
+		_ = killer.Client.SendPacket(killMsg)
+	}
+	if victim.Client != nil {
+		dieMsg := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_PLAYERDIEMSG_CMD)
+		writeFixedStr(dieMsg, killer.Char.Name, 20)
+		_ = victim.Client.SendPacket(dieMsg)
+	}
+	h.broadcastGTScore(zMap)
+	return pts
+}
+
+// HandleGTIPickup ejecuta un Guild Tournament Item desde GTICatalog (GTIServer.shn, GTIView.shn, GTIBreedSubject.shn).
+func (h *Handler) HandleGTIPickup(player *ZonePlayer, gtiID uint32) bool {
+	if player == nil || player.Char == nil || player.CurrentMap == nil || h.dataStore == nil || h.dataStore.GTICatalog == nil {
+		return false
+	}
+	def, ok := h.dataStore.GTICatalog.ServerByID[gtiID]
+	if !ok || def == nil {
+		return false
+	}
+	// Notificar recogida (0x74F0) y efecto (0x74F1)
+	pickCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_ITEM_PICK_CMD)
+	pickCmd.WriteUint32(def.ID)
+	writeFixedStr(pickCmd, player.Char.Name, 20)
+	effCmd := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_ITEM_EFFECT_CMD)
+	effCmd.WriteUint32(def.ID)
+	effCmd.WriteByte(def.GTIActionType)
+	for _, pl := range player.CurrentMap.GetPlayers() {
+		if pl.Client != nil {
+			_ = pl.Client.SendPacket(pickCmd)
+			_ = pl.Client.SendPacket(effCmd)
+		}
+	}
+	// Aplicar AbState si Index apunta a un AbState o invocar tótem de GTIBreedSubject.shn
+	if breedMob := h.dataStore.GTICatalog.BreedMobForInx(def.InxName); breedMob != "" {
+		player.CurrentMap.bridgeMobRegenXYByName(player.CurrentMap.MapID, breedMob, float64(player.Char.XPos), float64(player.Char.YPos), 0, 0)
+	} else if def.Index != "" {
+		if abID, dur, abDef, sub, okAb := h.resolveAbStateInfo(def.Index, 1); okAb {
+			isBuff := abDef == nil || abDef.DispelIndex != 2
+			h.applyOneAbStateToPlayer(player, abID, def.Index, 1, dur, isBuff, sub)
+		} else {
+			player.CurrentMap.bridgeApplyAbstateByName(uint32(player.MapObjectID), def.Index, 1, 15000)
+		}
+	}
+	return true
 }
 
 // handleGuildTournamentFlagCaptureReq maneja PROTO_NC_GUILD_TOURNAMENT_FLAGCAPTURE_REQ (0x74CA).
@@ -714,19 +985,43 @@ func (h *Handler) handleGuildTournamentFlagCaptureReq(client *network.Client, pk
 	targetFlag, _ := pkt.Reader.ReadUint16()
 	gt := h.ensureGTMatch(player.CurrentMap)
 
-	var guildNo uint32 = 1
+	var guildNo uint32 = uint32(player.GuildID)
+	if guildNo == 0 {
+		guildNo = 1
+	}
 	if h.charRepo != nil {
 		if gd, _, err := h.charRepo.GetGuildByCharID(player.Char.ID); err == nil && gd != nil && gd.ID > 0 {
 			guildNo = uint32(gd.ID)
+			player.GuildID = gd.ID
 		}
 	}
-	scoreInc := uint32(100)
-	if h.dataStore != nil && h.dataStore.GTCatalog != nil && h.dataStore.GTCatalog.OccupyScore > 0 {
-		scoreInc = h.dataStore.GTCatalog.OccupyScore
+	scoreInc := uint32(20)
+	var occMs uint32
+	if h.dataStore != nil && h.dataStore.GTCatalog != nil {
+		if h.dataStore.GTCatalog.OccupyScore > 0 {
+			scoreInc = h.dataStore.GTCatalog.OccupyScore
+		}
+		occMs = h.dataStore.GTCatalog.OccupyTimeMs
 	}
 
+	now := time.Now()
 	player.CurrentMap.mu.Lock()
+	if gt.FlagNextCap != nil {
+		if readyAt, exists := gt.FlagNextCap[uint32(targetFlag)]; exists && now.Before(readyAt) {
+			player.CurrentMap.mu.Unlock()
+			ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_FLAGCAPTURE_ACK)
+			ack.WriteUint16(1)
+			_ = client.SendPacket(ack)
+			return
+		}
+	}
 	gt.Flags[uint32(targetFlag)] = guildNo
+	if occMs > 0 {
+		if gt.FlagNextCap == nil {
+			gt.FlagNextCap = make(map[uint32]time.Time)
+		}
+		gt.FlagNextCap[uint32(targetFlag)] = now.Add(time.Duration(occMs) * time.Millisecond)
+	}
 	if gt.GuildAID == 0 || gt.GuildAID == guildNo {
 		gt.GuildAID = guildNo
 		gt.ScoreA += scoreInc
@@ -750,6 +1045,7 @@ func (h *Handler) handleGuildTournamentFlagCaptureReq(client *network.Client, pk
 			_ = pl.Client.SendPacket(res)
 		}
 	}
+	h.broadcastGTScore(player.CurrentMap)
 }
 
 // handleGuildTournamentUseSkillReq maneja PROTO_NC_GUILD_TOURNAMENT_USESKILL_REQ (0x74CF).
@@ -770,6 +1066,27 @@ func (h *Handler) handleGuildTournamentUseSkillReq(client *network.Client, pkt *
 					errCode = 1
 				}
 			}
+			// Verificar y consumir DeathPoint si hay partida activa con puntos asignados
+			if errCode == 0 && sk.DeathPoint > 0 && player.CurrentMap.GTState != nil {
+				gt := player.CurrentMap.GTState
+				player.CurrentMap.mu.Lock()
+				if player.GuildID != 0 && (gt.SkillPointsA > 0 || gt.SkillPointsB > 0) {
+					if uint32(player.GuildID) == gt.GuildAID {
+						if gt.SkillPointsA < sk.DeathPoint {
+							errCode = 2
+						} else {
+							gt.SkillPointsA -= sk.DeathPoint
+						}
+					} else if uint32(player.GuildID) == gt.GuildBID {
+						if gt.SkillPointsB < sk.DeathPoint {
+							errCode = 2
+						} else {
+							gt.SkillPointsB -= sk.DeathPoint
+						}
+					}
+				}
+				player.CurrentMap.mu.Unlock()
+			}
 			if errCode == 0 {
 				if sk.DelayTime > 0 {
 					if player.SkillCooldowns == nil {
@@ -782,11 +1099,32 @@ func (h *Handler) handleGuildTournamentUseSkillReq(client *network.Client, pkt *
 					player.SkillCooldowns[gtCdKey] = now.Add(cdDur)
 				}
 				if sk.StaName != "" {
-					if abID, dur, def, sub, okAb := h.resolveAbStateInfo(sk.StaName, 1); okAb {
-						isBuff := def == nil || def.DispelIndex != 2
-						h.applyOneAbStateToPlayer(player, abID, sk.StaName, 1, dur, isBuff, sub)
-					} else {
-						player.CurrentMap.bridgeApplyAbstateByName(uint32(player.MapObjectID), sk.StaName, 1, 30000)
+					// Resolver objetivos según TargetType de GuildTournamentSkill.shn (9=enemigos, 10=aliados, otro=caster)
+					var targets []*ZonePlayer
+					switch sk.TargetType {
+					case 9:
+						for _, pl := range player.CurrentMap.GetPlayers() {
+							if pl != nil && !pl.GTObserving && pl.GuildID != player.GuildID {
+								targets = append(targets, pl)
+							}
+						}
+					case 10:
+						for _, pl := range player.CurrentMap.GetPlayers() {
+							if pl != nil && !pl.GTObserving && pl.GuildID == player.GuildID {
+								targets = append(targets, pl)
+							}
+						}
+					}
+					if len(targets) == 0 {
+						targets = []*ZonePlayer{player}
+					}
+					for _, tgt := range targets {
+						if abID, dur, def, sub, okAb := h.resolveAbStateInfo(sk.StaName, 1); okAb {
+							isBuff := def == nil || def.DispelIndex != 2
+							h.applyOneAbStateToPlayer(tgt, abID, sk.StaName, 1, dur, isBuff, sub)
+						} else {
+							player.CurrentMap.bridgeApplyAbstateByName(uint32(tgt.MapObjectID), sk.StaName, 1, 30000)
+						}
 					}
 				}
 			}
@@ -810,10 +1148,18 @@ func (h *Handler) handleGuildTournamentUseSkillReq(client *network.Client, pkt *
 // handleGuildTournamentDiceGameThrowReq maneja PROTO_NC_GUILD_TOURNAMENT_DICEGAME_THROW_REQ (0x74D3).
 func (h *Handler) handleGuildTournamentDiceGameThrowReq(client *network.Client, pkt *protocol.Packet) {
 	player := h.GetPlayer(client)
-	if player == nil || player.CurrentMap == nil {
+	if player == nil || player.CurrentMap == nil || player.Char == nil {
 		return
 	}
+	gt := h.ensureGTMatch(player.CurrentMap)
 	roll := uint32(rand.Intn(100) + 1)
+	player.CurrentMap.mu.Lock()
+	if gt.DiceRolls == nil {
+		gt.DiceRolls = make(map[int]uint32)
+	}
+	gt.DiceRolls[player.Char.ID] = roll
+	player.CurrentMap.mu.Unlock()
+
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_DICEGAME_THROW_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
@@ -836,17 +1182,25 @@ func (h *Handler) handleGuildTournamentObserverEnterReq(client *network.Client, 
 	}
 	seed, _ := pkt.Reader.ReadByte()
 	player.GTObserving = true
+	player.SubLayer = SubLayerObserver // Excluye al observador de PvP en pvp_hostility.go
+	var gA, gB uint32 = 1, 2
 	if player.CurrentMap != nil {
 		gt := h.ensureGTMatch(player.CurrentMap)
 		player.CurrentMap.mu.Lock()
 		gt.Observers[player.Char.ID] = true
+		if gt.GuildAID > 0 {
+			gA = gt.GuildAID
+		}
+		if gt.GuildBID > 0 {
+			gB = gt.GuildBID
+		}
 		player.CurrentMap.mu.Unlock()
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_TOURNAMENT_OBSERVER_ENTER_ACK)
 	ack.WriteUint16(0)
 	ack.WriteByte(seed)
-	ack.WriteUint32(1)
-	ack.WriteUint32(2)
+	ack.WriteUint32(gA)
+	ack.WriteUint32(gB)
 	_ = client.SendPacket(ack)
 }
 
@@ -858,6 +1212,7 @@ func (h *Handler) handleGuildTournamentObserverOutReq(client *network.Client, pk
 	}
 	seed, _ := pkt.Reader.ReadByte()
 	player.GTObserving = false
+	player.SubLayer = SubLayerBase
 	if player.CurrentMap != nil && player.CurrentMap.GTState != nil {
 		player.CurrentMap.mu.Lock()
 		delete(player.CurrentMap.GTState.Observers, player.Char.ID)

@@ -67,6 +67,7 @@ type DataStore struct {
 	KQItemBox          *KQItemDataBox
 	KQMapInfo          map[string]*KQMapInfoEntry
 	GTCatalog          *GTCatalog
+	GTICatalog         *GTICatalog
 	MiniHouseCatalog   *MiniHouseCatalog
 	PetCatalog         *PetCatalog
 	PupCatalog         *PupCatalog

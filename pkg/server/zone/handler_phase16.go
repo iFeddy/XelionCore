@@ -663,7 +663,8 @@ func (h *Handler) handleGuildRenameReq(client *network.Client, pkt *protocol.Pac
 	var errCode uint16 = 0
 	var guildID int
 	g, mbr, err := h.charRepo.GetGuildByCharID(player.Char.ID)
-	if err != nil || g == nil || mbr == nil || mbr.Grade != 0 || newName == "" {
+	renameItem := h.findItemAt(player.Char.ID, 9, int16(slot))
+	if err != nil || g == nil || mbr == nil || mbr.Grade != 0 || newName == "" || renameItem == nil {
 		errCode = 1
 	} else {
 		guildID = g.ID
@@ -671,10 +672,8 @@ func (h *Handler) handleGuildRenameReq(client *network.Client, pkt *protocol.Pac
 		if rErr != nil || ret != 0 {
 			errCode = 1
 		} else {
-			if it := h.findItemAt(player.Char.ID, 9, int16(slot)); it != nil {
-				_ = h.charRepo.DeleteItem(it.ItemKey)
-				h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
-			}
+			_ = h.charRepo.DeleteItem(renameItem.ItemKey)
+			h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
 			cmd := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_RENAME_CMD)
 			cmd.WriteUint32(uint32(guildID))
 			cmd.WriteString(newName, 16)
@@ -684,8 +683,10 @@ func (h *Handler) handleGuildRenameReq(client *network.Client, pkt *protocol.Pac
 				_ = client.SendPacket(cmd)
 			}
 			h.DispatchWMS("wms_NC_GUILD_WORLD_RENAME_ACK", map[string]interface{}{
-				"guildID": guildID,
-				"newName": newName,
+				"guild_id": guildID,
+				"guildID":  guildID,
+				"new_name": newName,
+				"newName":  newName,
 			})
 		}
 	}
@@ -706,17 +707,16 @@ func (h *Handler) handleGuildRetypeReq(client *network.Client, pkt *protocol.Pac
 
 	var errCode uint16 = 0
 	g, mbr, err := h.charRepo.GetGuildByCharID(player.Char.ID)
-	if err != nil || g == nil || mbr == nil || mbr.Grade != 0 {
+	retypeItem := h.findItemAt(player.Char.ID, 9, int16(slot))
+	if err != nil || g == nil || mbr == nil || mbr.Grade != 0 || retypeItem == nil {
 		errCode = 1
 	} else {
 		ret, rErr := h.charRepo.RetypeGuild(g.ID, newType)
 		if rErr != nil || ret <= 0 {
 			errCode = 1
 		} else {
-			if it := h.findItemAt(player.Char.ID, 9, int16(slot)); it != nil {
-				_ = h.charRepo.DeleteItem(it.ItemKey)
-				h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
-			}
+			_ = h.charRepo.DeleteItem(retypeItem.ItemKey)
+			h.sendCellChangeFull(client, 9, int16(slot), nil, 0xFFFF)
 			cmd := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_RETYPE_CMD)
 			cmd.WriteUint32(uint32(g.ID))
 			cmd.WriteByte(newType)
@@ -726,8 +726,10 @@ func (h *Handler) handleGuildRetypeReq(client *network.Client, pkt *protocol.Pac
 				_ = client.SendPacket(cmd)
 			}
 			h.DispatchWMS("wms_NC_GUILD_WORLD_RETYPE_ACK", map[string]interface{}{
-				"guildID": g.ID,
-				"newType": newType,
+				"guild_id": g.ID,
+				"guildID":  g.ID,
+				"new_type": newType,
+				"newType":  newType,
 			})
 		}
 	}

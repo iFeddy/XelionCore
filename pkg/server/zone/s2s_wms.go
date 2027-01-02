@@ -5,6 +5,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
@@ -355,6 +356,100 @@ func defaultWMSHandlerFor(sym string) WMSHandlerFunc {
 						}
 					}
 				}
+			}
+		case "wms_NC_GUILD_ZONE_WAR_START_CMD":
+			gA, _ := payloadInt(ev.Payload, "guild_a")
+			gB, _ := payloadInt(ev.Payload, "guild_b")
+			if gA > 0 && gB > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p == nil {
+						continue
+					}
+					if p.GuildID == gA {
+						p.GuildWarEnemyGuildID = gB
+					} else if p.GuildID == gB {
+						p.GuildWarEnemyGuildID = gA
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_GUILD_ZONE_WAR_END_CMD":
+			gA, _ := payloadInt(ev.Payload, "guild_a")
+			gB, _ := payloadInt(ev.Payload, "guild_b")
+			h.mu.RLock()
+			for _, p := range h.players {
+				if p == nil {
+					continue
+				}
+				if (gA > 0 && p.GuildID == gA) || (gB > 0 && p.GuildID == gB) {
+					p.GuildWarEnemyGuildID = 0
+				}
+			}
+			h.mu.RUnlock()
+		case "wms_NC_GUILD_ZONE_MEMBER_JOIN_CMD", "wms_NC_GUILD_ACADEMY_ZONE_MEMBER_JOIN_CMD", "wms_NC_GUILD_ACADEMY_ZONE_MEMBER_GUILD_JOIN_CMD":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			guildID, _ := payloadInt(ev.Payload, "guild_id")
+			if charID > 0 && guildID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.GuildID = guildID
+				}
+			}
+		case "wms_NC_GUILD_ZONE_MEMBER_LEAVE_CMD", "wms_NC_GUILD_ACADEMY_ZONE_MEMBER_LEAVE_CMD":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.GuildID = 0
+					p.GuildWarEnemyGuildID = 0
+				}
+			}
+		case "wms_NC_GUILD_ACADEMY_ZONE_MASTER_TELEPORT_CMD":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			masterID, _ := payloadInt(ev.Payload, "master_char_id")
+			if charID > 0 && masterID > 0 {
+				student, okS := h.GetPlayerByCharID(charID)
+				master, okM := h.GetPlayerByCharID(masterID)
+				if okS && okM && student != nil && master != nil && master.CurrentMap != nil && master.Char != nil {
+					h.WarpPlayer(student, master.CurrentMap.MapID, int(master.Char.XPos), int(master.Char.YPos), 0)
+				}
+			}
+		case "wms_NC_GUILD_ACADEMY_ZONE_GUILD_BUFF_CMD", "wms_NC_GUILD_ACADEMY_ZONE_GUILD_ACADEMY_MASTER_BUFF_CMD":
+			guildID, _ := payloadInt(ev.Payload, "guild_id")
+			buffName := payloadString(ev.Payload, "buff_name")
+			buffSec, _ := payloadInt(ev.Payload, "buff_sec")
+			if buffSec <= 0 {
+				buffSec = 3600
+			}
+			if guildID > 0 && buffName != "" {
+				h.mu.RLock()
+				var targets []*ZonePlayer
+				for _, p := range h.players {
+					if p != nil && p.GuildID == guildID && p.CurrentMap != nil {
+						targets = append(targets, p)
+					}
+				}
+				h.mu.RUnlock()
+				for _, p := range targets {
+					if abID, dur, def, sub, okAb := h.resolveAbStateInfo(buffName, 1); okAb {
+						if dur == 0 {
+							dur = time.Duration(buffSec) * time.Second
+						}
+						isBuff := def == nil || def.DispelIndex != 2
+						h.applyOneAbStateToPlayer(p, abID, buffName, 1, dur, isBuff, sub)
+					} else {
+						p.CurrentMap.bridgeApplyAbstateByName(uint32(p.MapObjectID), buffName, 1, buffSec*1000)
+					}
+				}
+			}
+		case "wms_NC_GUILD_TOURNAMENT_START_CMD":
+			gA, _ := payloadInt(ev.Payload, "guild_a")
+			gB, _ := payloadInt(ev.Payload, "guild_b")
+			seed, _ := payloadInt(ev.Payload, "seed")
+			if seed <= 0 {
+				seed = 1
+			}
+			if gA > 0 && gB > 0 {
+				h.startGuildTournamentMatchFromWMS(uint32(gA), uint32(gB), uint8(seed))
 			}
 		case "wms_NC_KQ_W2Z_MAKE_REQ":
 			h.wms_NC_KQ_W2Z_MAKE_REQ(ev)

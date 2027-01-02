@@ -779,6 +779,22 @@ type GuildRepository interface {
 	GetAllGuildTournaments() ([]*GuildTournamentData, error)
 	SetGuildTournamentResult(gtNo int, typ int16, data int, guildNo int) error
 	SetGuildTournamentChoice(gtNo int, limitLevel int, limitMember int) error
+	SetGuildDismiss(guildID int, status byte) error
+	SetGuildIntro(guildID int, intro string) error
+	SetGuildMemberIntro(guildID, charID int, intro string) error
+	AddGuildMoney(guildID, memberCharNo int, amount int64) (int64, int64, error)
+	SetGuildWar(guildID, enemyGuildID int) error
+	SetGuildWarResult(guildID int, win, lose, draw int) error
+	GetGuildEmblem(guildID int) (*GuildEmblemData, error)
+	SetGuildEmblem(guildID, color, icon int) error
+	GetAcademyGraduatesDetailed(guildID int) ([]*AcademyGraduateData, error)
+	GetAcademyRankingList(count int) ([]*AcademyRankingData, error)
+	SetAcademyMaster(guildID, masterCharID int) error
+	RaiseAcademyMember(guildID, charID int, grade byte) error
+	SetAcademyReward(guildID int, level int16, typeID byte, value int64, itemID int) error
+	SetAcademyMemberLevelUp(guildID, charID int, point int) error
+	RegisterGuildTournament(gtNo, guildID, charNo int, money int64, limitLevel, limitMember int) error
+	GetGuildTournamentRegistList(gtNo int) ([]*GuildTournamentRegistData, error)
 	RenameGuild(guildID int, newName string) (int, error)
 	RetypeGuild(guildID int, newType byte) (int, error)
 }
@@ -909,23 +925,70 @@ type CharacterRepository interface {
 
 // GuildData modela tGuild según el esquema oficial de base de datos.
 type GuildData struct {
-	ID            int       `json:"id"`
-	Name          string    `json:"name"`
-	Password      string    `json:"password"`
-	MaxMembers    uint16    `json:"max_members"`
-	Money         uint64    `json:"money"`
-	Type          byte      `json:"type"`
-	Grade         byte      `json:"grade"`
-	Fame          uint32    `json:"fame"`
-	StoneLevel    uint16    `json:"stone_level"`
-	Exp           uint64    `json:"exp"`
-	CreateDate    time.Time `json:"create_date"`
-	DismissStatus byte      `json:"dismiss_status"`
-	DismissDate   time.Time `json:"dismiss_date"`
-	Intro         string    `json:"intro"`
-	NotifyDate    time.Time `json:"notify_date"`
-	NotifyCharID  string    `json:"notify_char_id"`
-	Notify        string    `json:"notify"`
+	ID             int       `json:"id"`
+	Name           string    `json:"name"`
+	Password       string    `json:"password"`
+	MaxMembers     uint16    `json:"max_members"`
+	Money          uint64    `json:"money"`
+	Type           byte      `json:"type"`
+	Grade          byte      `json:"grade"`
+	Fame           uint32    `json:"fame"`
+	StoneLevel     uint16    `json:"stone_level"`
+	Exp            uint64    `json:"exp"`
+	CreateDate     time.Time `json:"create_date"`
+	WarRequestDate time.Time `json:"war_request_date"`
+	WarStartDate   time.Time `json:"war_start_date"`
+	WarEndDate     time.Time `json:"war_end_date"`
+	WarEnemy       int       `json:"war_enemy"`
+	WarWinCount    int       `json:"war_win_count"`
+	WarLoseCount   int       `json:"war_lose_count"`
+	WarDrawCount   int       `json:"war_draw_count"`
+	DismissStatus  byte      `json:"dismiss_status"`
+	DismissDate    time.Time `json:"dismiss_date"`
+	Intro          string    `json:"intro"`
+	NotifyDate     time.Time `json:"notify_date"`
+	NotifyCharID   string    `json:"notify_char_id"`
+	Notify         string    `json:"notify"`
+}
+
+// GuildEmblemData modela tGuildEmblem.
+type GuildEmblemData struct {
+	GuildID   int       `json:"guild_id"`
+	Color     int       `json:"color"`
+	Icon      int       `json:"icon"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Unk       int       `json:"unk"`
+}
+
+// AcademyGraduateData modela filas de tGuildAcademyGraduate (usp_GuildAcademy_getGraduateList).
+type AcademyGraduateData struct {
+	CharName      string    `json:"char_name"`
+	Class         byte      `json:"class"`
+	JoinLevel     byte      `json:"join_level"`
+	JoinDate      time.Time `json:"join_date"`
+	GraduateLevel byte      `json:"graduate_level"`
+	GraduateDate  time.Time `json:"graduate_date"`
+}
+
+// AcademyRankingData modela filas de tGuildAcademyRanking (usp_GuildAcademy_getRanking).
+type AcademyRankingData struct {
+	Date         time.Time `json:"date"`
+	Ranking      uint32    `json:"ranking"`
+	GuildID      int       `json:"guild_id"`
+	GuildName    string    `json:"guild_name"`
+	MasterCharNo int       `json:"master_char_no"`
+	MasterName   string    `json:"master_name"`
+	Point        uint32    `json:"point"`
+}
+
+// GuildTournamentRegistData modela filas de tGuildTournamentRegist.
+type GuildTournamentRegistData struct {
+	GTNo      int    `json:"gt_no"`
+	GuildID   int    `json:"guild_id"`
+	GuildName string `json:"guild_name"`
+	CharNo    int    `json:"char_no"`
+	Money     int64  `json:"money"`
 }
 
 // GuildMemberData modela tGuildMember y sus datos de personaje asociados.
@@ -1060,6 +1123,10 @@ type MemoryCharacterRepository struct {
 	userMoney           map[int]int64
 	academyMoney        map[int]int64
 	academyRewards      map[int][]*AcademyRewardData
+	guildEmblems        map[int]*GuildEmblemData
+	academyGraduates    map[int][]*AcademyGraduateData
+	gtTournaments       map[int]*GuildTournamentData
+	gtRegists           map[int][]*GuildTournamentRegistData
 	weddings            map[int]*WeddingStatusData
 	miniHouseGates      map[int][]*MiniHousePortalData
 	miniHouseURLs       map[int]string
@@ -3067,15 +3134,325 @@ func (r *MemoryCharacterRepository) SetAcademyNotify(guildID int, charName, noti
 }
 
 func (r *MemoryCharacterRepository) SetAcademyChatBan(guildID, charID int, banMinutes int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.academyMbrs[guildID] {
+		if m.CharID == charID {
+			if banMinutes <= 0 {
+				m.ChatBanEnd = time.Time{}
+			} else {
+				m.ChatBanEnd = time.Now().Add(time.Duration(banMinutes) * time.Minute)
+			}
+			return nil
+		}
+	}
 	return nil
 }
 
 func (r *MemoryCharacterRepository) SetAcademyGraduate(guildID, charID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.academyGraduates == nil {
+		r.academyGraduates = make(map[int][]*AcademyGraduateData)
+	}
+	name := fmt.Sprintf("Char_%d", charID)
+	var cls, lv, joinLv byte = 1, 60, 1
+	joinDate := time.Now()
+	if ch, ok := r.characters[charID]; ok && ch != nil {
+		name = ch.Name
+		cls = ch.Job
+		lv = ch.Level
+	}
+	for i, m := range r.academyMbrs[guildID] {
+		if m.CharID == charID {
+			joinLv = m.JoinLevel
+			joinDate = m.JoinDate
+			r.academyMbrs[guildID] = append(r.academyMbrs[guildID][:i], r.academyMbrs[guildID][i+1:]...)
+			break
+		}
+	}
+	r.academyGraduates[guildID] = append(r.academyGraduates[guildID], &AcademyGraduateData{
+		CharName:      name,
+		Class:         cls,
+		JoinLevel:     joinLv,
+		JoinDate:      joinDate,
+		GraduateLevel: lv,
+		GraduateDate:  time.Now(),
+	})
 	return nil
 }
 
 func (r *MemoryCharacterRepository) GetAcademyGraduates(guildID int) ([]int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []int
+	for _, g := range r.academyGraduates[guildID] {
+		if cid, ok := r.charNameToID[g.CharName]; ok {
+			ids = append(ids, cid)
+		}
+	}
+	return ids, nil
+}
+
+func (r *MemoryCharacterRepository) GetAcademyGraduatesDetailed(guildID int) ([]*AcademyGraduateData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*AcademyGraduateData, 0, len(r.academyGraduates[guildID]))
+	for _, g := range r.academyGraduates[guildID] {
+		cp := *g
+		out = append(out, &cp)
+	}
+	return out, nil
+}
+
+func (r *MemoryCharacterRepository) GetAcademyRankingList(count int) ([]*AcademyRankingData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*AcademyRankingData
+	now := time.Now()
+	rank := uint32(1)
+	for gid, ac := range r.academies {
+		gName := ""
+		if g, ok := r.guilds[gid]; ok && g != nil {
+			gName = g.Name
+		}
+		out = append(out, &AcademyRankingData{
+			Date:         now,
+			Ranking:      rank,
+			GuildID:      gid,
+			GuildName:    gName,
+			MasterCharNo: ac.MasterChar,
+			MasterName:   ac.MasterCharName,
+			Point:        ac.Point,
+		})
+		rank++
+	}
+	return out, nil
+}
+
+func (r *MemoryCharacterRepository) SetAcademyMaster(guildID, masterCharID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ac, ok := r.academies[guildID]
+	if !ok {
+		ac = &GuildAcademyData{GuildID: guildID, MaxMember: 50}
+		r.academies[guildID] = ac
+	}
+	ac.MasterChar = masterCharID
+	if ch, ok := r.characters[masterCharID]; ok && ch != nil {
+		ac.MasterCharName = ch.Name
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) RaiseAcademyMember(guildID, charID int, grade byte) error {
+	if err := r.RemoveAcademyMember(guildID, charID); err != nil {
+		return err
+	}
+	return r.AddGuildMember(guildID, charID, grade)
+}
+
+func (r *MemoryCharacterRepository) SetAcademyReward(guildID int, level int16, typeID byte, value int64, itemID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.academyRewards == nil {
+		r.academyRewards = make(map[int][]*AcademyRewardData)
+	}
+	for _, rew := range r.academyRewards[guildID] {
+		if rew.Level == level && rew.TypeID == typeID {
+			rew.Value = value
+			rew.ItemID = itemID
+			return nil
+		}
+	}
+	r.academyRewards[guildID] = append(r.academyRewards[guildID], &AcademyRewardData{
+		Level:  level,
+		TypeID: typeID,
+		Value:  value,
+		ItemID: itemID,
+	})
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetAcademyMemberLevelUp(guildID, charID int, point int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ac, ok := r.academies[guildID]
+	if !ok {
+		ac = &GuildAcademyData{GuildID: guildID, MaxMember: 50}
+		r.academies[guildID] = ac
+	}
+	if point > 0 {
+		ac.Point += uint32(point)
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildDismiss(guildID int, status byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return errors.New("guild not found")
+	}
+	g.DismissStatus = status
+	if status != 0 {
+		g.DismissDate = time.Now().Add(24 * time.Hour)
+	} else {
+		g.DismissDate = time.Time{}
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildIntro(guildID int, intro string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return errors.New("guild not found")
+	}
+	g.Intro = intro
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildMemberIntro(guildID, charID int, intro string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.guildMbrs[guildID] {
+		if m.CharID == charID {
+			m.Intro = intro
+			return nil
+		}
+	}
+	return errors.New("member not found")
+}
+
+func (r *MemoryCharacterRepository) AddGuildMoney(guildID, memberCharNo int, amount int64) (int64, int64, error) {
+	ok, err := r.SubCharMoney(memberCharNo, amount)
+	if err != nil || !ok {
+		return 0, 0, errors.New("insufficient char money")
+	}
+	r.mu.Lock()
+	g, exists := r.guilds[guildID]
+	if !exists {
+		r.mu.Unlock()
+		return 0, 0, errors.New("guild not found")
+	}
+	g.Money += uint64(amount)
+	total := int64(g.Money)
+	r.mu.Unlock()
+	ch, _ := r.GetCharacterByID(memberCharNo)
+	var mMoney int64
+	if ch != nil {
+		mMoney = ch.TCharacterState.Money
+	}
+	return mMoney, total, nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildWar(guildID, enemyGuildID int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return errors.New("guild not found")
+	}
+	now := time.Now()
+	g.WarEnemy = enemyGuildID
+	if enemyGuildID > 0 {
+		g.WarRequestDate = now
+		g.WarStartDate = now
+		g.WarEndDate = now.Add(60 * time.Minute)
+	} else {
+		g.WarEndDate = now
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildWarResult(guildID int, win, lose, draw int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	g, ok := r.guilds[guildID]
+	if !ok {
+		return errors.New("guild not found")
+	}
+	g.WarWinCount += win
+	g.WarLoseCount += lose
+	g.WarDrawCount += draw
+	g.WarEnemy = 0
+	return nil
+}
+
+func (r *MemoryCharacterRepository) GetGuildEmblem(guildID int) (*GuildEmblemData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.guildEmblems == nil {
+		return nil, nil
+	}
+	if e, ok := r.guildEmblems[guildID]; ok && e != nil {
+		cp := *e
+		return &cp, nil
+	}
 	return nil, nil
+}
+
+func (r *MemoryCharacterRepository) SetGuildEmblem(guildID, color, icon int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.guildEmblems == nil {
+		r.guildEmblems = make(map[int]*GuildEmblemData)
+	}
+	now := time.Now()
+	r.guildEmblems[guildID] = &GuildEmblemData{
+		GuildID:   guildID,
+		Color:     color,
+		Icon:      icon,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) RegisterGuildTournament(gtNo, guildID, charNo int, money int64, limitLevel, limitMember int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.gtRegists == nil {
+		r.gtRegists = make(map[int][]*GuildTournamentRegistData)
+	}
+	if r.gtTournaments == nil {
+		r.gtTournaments = make(map[int]*GuildTournamentData)
+	}
+	if _, ok := r.gtTournaments[gtNo]; !ok {
+		r.gtTournaments[gtNo] = &GuildTournamentData{GTNo: gtNo, State: 1}
+	}
+	for _, reg := range r.gtRegists[gtNo] {
+		if reg.GuildID == guildID {
+			return errors.New("already registered")
+		}
+	}
+	gName := ""
+	if g, ok := r.guilds[guildID]; ok && g != nil {
+		gName = g.Name
+	}
+	r.gtRegists[gtNo] = append(r.gtRegists[gtNo], &GuildTournamentRegistData{
+		GTNo:      gtNo,
+		GuildID:   guildID,
+		GuildName: gName,
+		CharNo:    charNo,
+		Money:     money,
+	})
+	return nil
+}
+
+func (r *MemoryCharacterRepository) GetGuildTournamentRegistList(gtNo int) ([]*GuildTournamentRegistData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	list := r.gtRegists[gtNo]
+	out := make([]*GuildTournamentRegistData, 0, len(list))
+	for _, reg := range list {
+		cp := *reg
+		out = append(out, &cp)
+	}
+	return out, nil
 }
 
 func (r *MemoryCharacterRepository) SubGuildMoney(guildID, memberCharNo int, amount int64) (int64, int64, error) {
@@ -3160,11 +3537,28 @@ func (r *MemoryCharacterRepository) DelAcademyReward(guildID int, level int16, t
 }
 
 func (r *MemoryCharacterRepository) GetGuildTournament(gtNo int) (*GuildTournamentData, error) {
-	return nil, nil
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.gtTournaments != nil {
+		if gt, ok := r.gtTournaments[gtNo]; ok && gt != nil {
+			cp := *gt
+			return &cp, nil
+		}
+	}
+	return &GuildTournamentData{GTNo: gtNo}, nil
 }
 
 func (r *MemoryCharacterRepository) GetAllGuildTournaments() ([]*GuildTournamentData, error) {
-	return nil, nil
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*GuildTournamentData
+	for _, gt := range r.gtTournaments {
+		if gt != nil {
+			cp := *gt
+			out = append(out, &cp)
+		}
+	}
+	return out, nil
 }
 
 // Social

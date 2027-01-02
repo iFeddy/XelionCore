@@ -70,6 +70,19 @@ func (r *MySQLCharacterRepository) GetGuild(guildID int) (*GuildData, error) {
 	g.StoneLevel = nStoneLevel
 	g.Exp = nExp
 	g.CreateDate = dCreateDate
+	if dWarRequestDate.Valid {
+		g.WarRequestDate = dWarRequestDate.Time
+	}
+	if dWarStartDate.Valid {
+		g.WarStartDate = dWarStartDate.Time
+	}
+	if dWarEndDate.Valid {
+		g.WarEndDate = dWarEndDate.Time
+	}
+	g.WarEnemy = nWarEnemy
+	g.WarWinCount = nWarWinCount
+	g.WarLoseCount = nWarLoseCount
+	g.WarDrawCount = nWarDrawCount
 	g.DismissStatus = byte(nDismissStatus)
 	if dDismissDate.Valid {
 		g.DismissDate = dDismissDate.Time
@@ -169,6 +182,18 @@ func (r *MySQLCharacterRepository) GetAllGuilds() ([]*GuildListItem, error) {
 			item.GuildID = uint32(item.ID)
 			item.GuildName = item.Name
 			list = append(list, item)
+		}
+	}
+	_ = rows.Close()
+	for _, item := range list {
+		if mbrs, mErr := r.GetGuildMembers(item.ID); mErr == nil {
+			item.MemberCount = uint16(len(mbrs))
+			for _, m := range mbrs {
+				if m.Grade == 0 {
+					item.MasterCharName = m.CharName
+					break
+				}
+			}
 		}
 	}
 	return list, nil
@@ -305,11 +330,55 @@ func (r *MySQLCharacterRepository) CreateGuildAcademy(guildID, masterCharID int)
 	return nil
 }
 
-// GetGuildAcademy consulta los datos de la academia del gremio.
+// GetGuildAcademy consulta los datos reales de la academia del gremio desde tGuildAcademy.
 func (r *MySQLCharacterRepository) GetGuildAcademy(guildID int) (*GuildAcademyData, error) {
 	acad := &GuildAcademyData{
 		GuildID:   guildID,
 		MaxMember: 50,
+	}
+	var (
+		masterNo             sql.NullInt64
+		masterName           sql.NullString
+		maxMem               sql.NullInt64
+		point                sql.NullInt64
+		intro, notify        sql.NullString
+		notifyDate, buffTime sql.NullTime
+	)
+	err := r.db.QueryRow(
+		`SELECT A.nMasterCharNo, IFNULL(C.sID,''), A.nMaxMember, A.nPoint, IFNULL(A.sIntro,''), IFNULL(A.sNotify,''), A.dNotifyDate, A.dBuffEndTime
+		 FROM tGuildAcademy A LEFT JOIN tCharacter C ON C.nCharNo = A.nMasterCharNo
+		 WHERE A.nNo = ?`, guildID,
+	).Scan(&masterNo, &masterName, &maxMem, &point, &intro, &notify, &notifyDate, &buffTime)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return acad, nil
+	}
+	if masterNo.Valid {
+		acad.MasterChar = int(masterNo.Int64)
+	}
+	if masterName.Valid {
+		acad.MasterCharName = masterName.String
+		acad.NotifyCharID = masterName.String
+	}
+	if maxMem.Valid && maxMem.Int64 > 0 {
+		acad.MaxMember = uint16(maxMem.Int64)
+	}
+	if point.Valid && point.Int64 > 0 {
+		acad.Point = uint32(point.Int64)
+	}
+	if intro.Valid {
+		acad.Intro = intro.String
+	}
+	if notify.Valid {
+		acad.Notify = notify.String
+	}
+	if notifyDate.Valid {
+		acad.NotifyDate = notifyDate.Time
+	}
+	if buffTime.Valid {
+		acad.BuffEndTime = buffTime.Time
 	}
 	return acad, nil
 }
@@ -459,19 +528,41 @@ func (r *MySQLCharacterRepository) SetAcademyGraduate(guildID, charID int) error
 
 // GetAcademyGraduates recupera los IDs de graduados invocando usp_GuildAcademy_getGraduateList.
 func (r *MySQLCharacterRepository) GetAcademyGraduates(guildID int) ([]int, error) {
+	detailed, err := r.GetAcademyGraduatesDetailed(guildID)
+	if err != nil {
+		return nil, err
+	}
+	var grads []int
+	for _, g := range detailed {
+		if ch, cErr := r.GetCharacterByName(g.CharName); cErr == nil && ch != nil {
+			grads = append(grads, ch.ID)
+		}
+	}
+	return grads, nil
+}
+
+// GetAcademyGraduatesDetailed recupera las filas completas de usp_GuildAcademy_getGraduateList sin perder datos.
+func (r *MySQLCharacterRepository) GetAcademyGraduatesDetailed(guildID int) ([]*AcademyGraduateData, error) {
 	rows, err := r.db.Query("CALL usp_GuildAcademy_getGraduateList(?, @out_nRet)", guildID)
 	if err != nil {
 		return nil, fmt.Errorf("error calling usp_GuildAcademy_getGraduateList(%d): %w", guildID, err)
 	}
 	defer rows.Close()
 
-	var grads []int
+	var grads []*AcademyGraduateData
 	for rows.Next() {
 		var sID string
 		var nClass, nJoinLevel, nGradLevel int
 		var dJoinDate, dGradDate time.Time
 		if err := rows.Scan(&sID, &nClass, &nJoinLevel, &dJoinDate, &nGradLevel, &dGradDate); err == nil {
-			grads = append(grads, nGradLevel)
+			grads = append(grads, &AcademyGraduateData{
+				CharName:      sID,
+				Class:         byte(nClass),
+				JoinLevel:     byte(nJoinLevel),
+				JoinDate:      dJoinDate,
+				GraduateLevel: byte(nGradLevel),
+				GraduateDate:  dGradDate,
+			})
 		}
 	}
 	return grads, nil
@@ -485,10 +576,16 @@ func (r *MySQLCharacterRepository) GetGuildTournament(gtNo int) (*GuildTournamen
 	}
 	defer rows.Close()
 
-	if rows.Next() {
-		return &GuildTournamentData{GTNo: gtNo}, nil
+	gt := &GuildTournamentData{GTNo: gtNo}
+	for rows.Next() {
+		var nType, nData int
+		if err := rows.Scan(&nType, &nData); err == nil {
+			if nType == 0 {
+				gt.State = byte(nData)
+			}
+		}
 	}
-	return &GuildTournamentData{GTNo: gtNo}, nil
+	return gt, nil
 }
 
 // GetAllGuildTournaments lista todos los torneos invocando p_GuildTournament_GetAllTournamentList.
@@ -608,4 +705,213 @@ func (r *MySQLCharacterRepository) DelAcademyReward(guildID int, level int16, ty
 		return fmt.Errorf("usp_GuildAcademy_delReward failed with code %d", ret)
 	}
 	return nil
+}
+
+// SetGuildDismiss actualiza el estado de disolución del gremio vía p_Guild_SetDismiss.
+func (r *MySQLCharacterRepository) SetGuildDismiss(guildID int, status byte) error {
+	var ret int
+	err := r.db.QueryRow("CALL p_Guild_SetDismiss(?, ?, @out_nRet)", guildID, status).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_Guild_SetDismiss: %w", err)
+	}
+	return nil
+}
+
+// SetGuildIntro actualiza la descripción del gremio vía p_Guild_SetIntro.
+func (r *MySQLCharacterRepository) SetGuildIntro(guildID int, intro string) error {
+	var ret int
+	err := r.db.QueryRow("CALL p_Guild_SetIntro(?, ?, @out_nRet)", guildID, intro).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_Guild_SetIntro: %w", err)
+	}
+	return nil
+}
+
+// SetGuildMemberIntro actualiza la presentación de un miembro vía p_Guild_Member_SetIntro.
+func (r *MySQLCharacterRepository) SetGuildMemberIntro(guildID, charID int, intro string) error {
+	var ret int
+	err := r.db.QueryRow("CALL p_Guild_Member_SetIntro(?, ?, ?, @out_nRet)", guildID, charID, intro).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_Guild_Member_SetIntro: %w", err)
+	}
+	return nil
+}
+
+// AddGuildMoney deposita Cen de un miembro a la tesorería del gremio vía p_Guild_MoneyAdd.
+func (r *MySQLCharacterRepository) AddGuildMoney(guildID, memberCharNo int, amount int64) (int64, int64, error) {
+	var memberMoney, totalMoney int64
+	var ret int
+	err := r.db.QueryRow(
+		"CALL p_Guild_MoneyAdd(?, ?, ?, @out_nMemberMoney, @out_nTotalMoney, @out_nRet)",
+		guildID, memberCharNo, amount,
+	).Scan(&memberMoney, &totalMoney, &ret)
+	if err != nil {
+		return 0, 0, fmt.Errorf("error calling p_Guild_MoneyAdd: %w", err)
+	}
+	if ret != 0 {
+		return 0, 0, fmt.Errorf("p_Guild_MoneyAdd failed with code %d", ret)
+	}
+	return memberMoney, totalMoney, nil
+}
+
+// SetGuildWar registra el rival de guerra del gremio vía p_Guild_SetWar.
+func (r *MySQLCharacterRepository) SetGuildWar(guildID, enemyGuildID int) error {
+	var ret int
+	now := time.Now()
+	end := now.Add(60 * time.Minute)
+	err := r.db.QueryRow("CALL p_Guild_SetWar(?, ?, ?, ?, ?, @out_nRet)", guildID, now, now, end, enemyGuildID).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_Guild_SetWar: %w", err)
+	}
+	return nil
+}
+
+// SetGuildWarResult registra el resultado de guerra del gremio vía p_Guild_SetWarResult.
+func (r *MySQLCharacterRepository) SetGuildWarResult(guildID int, win, lose, draw int) error {
+	var ret int
+	err := r.db.QueryRow("CALL p_Guild_SetWarResult(?, ?, ?, ?, @out_nRet)", guildID, win, lose, draw).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_Guild_SetWarResult: %w", err)
+	}
+	return nil
+}
+
+// GetGuildEmblem consulta el emblema del gremio vía usp_GuildEmblem_GetInfo.
+func (r *MySQLCharacterRepository) GetGuildEmblem(guildID int) (*GuildEmblemData, error) {
+	rows, err := r.db.Query("CALL usp_GuildEmblem_GetInfo(?)", guildID)
+	if err != nil {
+		return nil, fmt.Errorf("error calling usp_GuildEmblem_GetInfo: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, nil
+	}
+	e := &GuildEmblemData{GuildID: guildID}
+	var created, updated sql.NullTime
+	if err := rows.Scan(&e.Color, &e.Icon, &created, &updated, &e.Unk); err != nil {
+		return nil, err
+	}
+	if created.Valid {
+		e.CreatedAt = created.Time
+	}
+	if updated.Valid {
+		e.UpdatedAt = updated.Time
+	}
+	return e, nil
+}
+
+// SetGuildEmblem guarda el emblema del gremio vía usp_GuildEmblem_SetInfo.
+func (r *MySQLCharacterRepository) SetGuildEmblem(guildID, color, icon int) error {
+	var ret int
+	now := time.Now()
+	err := r.db.QueryRow("CALL usp_GuildEmblem_SetInfo(?, ?, ?, ?, ?, 0, @out_nRet)", guildID, color, icon, now, now).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildEmblem_SetInfo: %w", err)
+	}
+	return nil
+}
+
+// GetAcademyRankingList consulta el ranking de academias vía usp_GuildAcademy_getRanking.
+func (r *MySQLCharacterRepository) GetAcademyRankingList(count int) ([]*AcademyRankingData, error) {
+	if count <= 0 {
+		count = 1
+	}
+	rows, err := r.db.Query("CALL usp_GuildAcademy_getRanking(?, @out_nRet)", count)
+	if err != nil {
+		return nil, fmt.Errorf("error calling usp_GuildAcademy_getRanking: %w", err)
+	}
+	defer rows.Close()
+	var list []*AcademyRankingData
+	for rows.Next() {
+		d := &AcademyRankingData{}
+		var dt sql.NullTime
+		if err := rows.Scan(&dt, &d.Ranking, &d.GuildID, &d.GuildName, &d.MasterCharNo, &d.MasterName, &d.Point); err == nil {
+			if dt.Valid {
+				d.Date = dt.Time
+			}
+			list = append(list, d)
+		}
+	}
+	return list, nil
+}
+
+// SetAcademyMaster designa el director de la academia vía usp_GuildAcademy_setMaster.
+func (r *MySQLCharacterRepository) SetAcademyMaster(guildID, masterCharID int) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_GuildAcademy_setMaster(?, ?, @out_nRet)", guildID, masterCharID).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildAcademy_setMaster: %w", err)
+	}
+	return nil
+}
+
+// RaiseAcademyMember promueve un alumno de la academia al gremio vía usp_GuildAcademy_raiseMember.
+func (r *MySQLCharacterRepository) RaiseAcademyMember(guildID, charID int, grade byte) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_GuildAcademy_raiseMember(?, ?, ?, @out_nRet)", guildID, charID, grade).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildAcademy_raiseMember: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("usp_GuildAcademy_raiseMember failed with code %d", ret)
+	}
+	return nil
+}
+
+// SetAcademyReward configura una recompensa de nivel en la academia vía usp_GuildAcademy_setReward.
+func (r *MySQLCharacterRepository) SetAcademyReward(guildID int, level int16, typeID byte, value int64, itemID int) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_GuildAcademy_setReward(?, ?, ?, ?, ?, @out_nRet)", guildID, level, typeID, value, itemID).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildAcademy_setReward: %w", err)
+	}
+	return nil
+}
+
+// SetAcademyMemberLevelUp registra puntos de academia por level-up vía usp_GuildAcademy_setMemberLevelup.
+func (r *MySQLCharacterRepository) SetAcademyMemberLevelUp(guildID, charID int, point int) error {
+	var ret int
+	err := r.db.QueryRow("CALL usp_GuildAcademy_setMemberLevelup(?, ?, ?, @out_nRet)", guildID, charID, point).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildAcademy_setMemberLevelup: %w", err)
+	}
+	return nil
+}
+
+// RegisterGuildTournament inscribe un gremio en el torneo vía usp_GuildTournament_setRegist.
+func (r *MySQLCharacterRepository) RegisterGuildTournament(gtNo, guildID, charNo int, money int64, limitLevel, limitMember int) error {
+	var ret int
+	err := r.db.QueryRow(
+		"CALL usp_GuildTournament_setRegist(?, ?, ?, ?, ?, ?, @out_nRet)",
+		gtNo, guildID, charNo, money, limitLevel, limitMember,
+	).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling usp_GuildTournament_setRegist: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("usp_GuildTournament_setRegist failed with code %d", ret)
+	}
+	return nil
+}
+
+// GetGuildTournamentRegistList lista los gremios inscritos en un torneo vía usp_GuildTournament_getRegistList.
+func (r *MySQLCharacterRepository) GetGuildTournamentRegistList(gtNo int) ([]*GuildTournamentRegistData, error) {
+	rows, err := r.db.Query("CALL usp_GuildTournament_getRegistList(?, @out_nRet)", gtNo)
+	if err != nil {
+		return nil, fmt.Errorf("error calling usp_GuildTournament_getRegistList: %w", err)
+	}
+	defer rows.Close()
+	var list []*GuildTournamentRegistData
+	for rows.Next() {
+		var gNo int
+		var gName string
+		if err := rows.Scan(&gNo, &gName); err == nil {
+			list = append(list, &GuildTournamentRegistData{
+				GTNo:      gtNo,
+				GuildID:   gNo,
+				GuildName: gName,
+			})
+		}
+	}
+	return list, nil
 }

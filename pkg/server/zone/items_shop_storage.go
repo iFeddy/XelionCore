@@ -1203,8 +1203,9 @@ func (h *Handler) handleGuildAcademyRewardStorageOpenReq(client *network.Client,
 	openType, _ := pkt.Reader.ReadByte()
 	gid := h.resolvePlayerGuildID(player)
 	if gid <= 0 {
+		// Zone.exe 0x0046F5EF: sp_GuildAcademyRewardStorageError(0x17DA)
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_GUILD_ACADEMY_REWARD_STORAGE_OPEN_ACK)
-		ack.WriteUint16(errItemStorageFail)
+		ack.WriteUint16(0x17DA)
 		ack.WriteUint64(0)
 		ack.WriteByte(0)
 		_ = client.SendPacket(ack)

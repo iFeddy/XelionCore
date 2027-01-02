@@ -486,15 +486,17 @@ func BuildKQCatalog(ds *DataStore, dataDir string) *KQCatalog {
 	return cat
 }
 
-// GTSkillDef define un skill especial del Guild Tournament (GuildTournamentSkill.shn).
+// GTSkillDef define un skill especial del Guild Tournament (GuildTournamentSkill.shn, 6 cols).
 type GTSkillDef struct {
+	MapType    uint16
 	Index      uint32
 	DeathPoint uint32
 	StaName    string
+	TargetType uint32
 	DelayTime  uint32
 }
 
-// GTRewardDef define una recompensa de Guild Tournament (GuildTournamentReward.shn).
+// GTRewardDef define una recompensa de Guild Tournament (GuildTournamentReward.shn, 11 cols).
 type GTRewardDef struct {
 	Rank        uint8
 	RewardGroup uint16
@@ -502,27 +504,57 @@ type GTRewardDef struct {
 	Value1      uint32
 	Value2      uint32
 	Value3      uint32
+	IOStr       uint32
+	IOCon       uint32
+	IODex       uint32
+	IOInt       uint32
+	IOMen       uint32
 }
 
-// GTCatalog almacena todas las tablas GuildTournament*.shn.
+// GTLvGapDef modela una fila de GuildTournamentLvGap.shn (3 cols).
+type GTLvGapDef struct {
+	MapType   uint16
+	LvGap     uint32
+	PointRate uint16
+}
+
+// GTOccupyDef modela una fila de GuildTournamentOccupy.shn (3 cols).
+type GTOccupyDef struct {
+	MapType      uint16
+	OccupyTimeMs uint32
+	Score        uint32
+}
+
+// GTCatalog almacena todas las tablas GuildTournament*.shn y GTWinScore.shn en Zone.
 type GTCatalog struct {
-	MinLv       uint8
-	MinMem      uint8
-	JoinMoney   uint64
-	OccupySec   uint32
-	OccupyScore uint32
-	Skills      map[uint32]*GTSkillDef
-	Rewards     []GTRewardDef
+	MinLv        uint8
+	MinMem       uint8
+	JoinMoney    uint64
+	OccupySec    uint32
+	OccupyTimeMs uint32
+	OccupyScore  uint32
+	OccupyByMap  map[uint16]GTOccupyDef
+	WinScore     uint32
+	MasterBuffs  map[uint16]string
+	LvGaps       []GTLvGapDef
+	GradeScores  map[uint16][7][7]uint16
+	Skills       map[uint32]*GTSkillDef
+	Rewards      []GTRewardDef
 }
 
-// BuildGTCatalog carga las tablas GuildTournament*.shn.
+// BuildGTCatalog carga todas las tablas GuildTournament*.shn y GTWinScore.shn (100% columnas).
 func BuildGTCatalog(ds *DataStore, dataDir string) *GTCatalog {
 	cat := &GTCatalog{
-		MinLv:       1,
-		MinMem:      1,
-		OccupySec:   10,
-		OccupyScore: 100,
-		Skills:      make(map[uint32]*GTSkillDef),
+		MinLv:        1,
+		MinMem:       1,
+		OccupySec:    10,
+		OccupyTimeMs: 60000,
+		OccupyScore:  20,
+		WinScore:     4000,
+		OccupyByMap:  make(map[uint16]GTOccupyDef),
+		MasterBuffs:  make(map[uint16]string),
+		GradeScores:  make(map[uint16][7][7]uint16),
+		Skills:       make(map[uint32]*GTSkillDef),
 	}
 	if fr := ds.loadSHNWithFallback(dataDir, "GuildTournamentRequire"); fr != nil && len(fr.Rows) > 0 {
 		r := fr.Rows[0]
@@ -535,25 +567,73 @@ func BuildGTCatalog(ds *DataStore, dataDir string) *GTCatalog {
 		cat.JoinMoney = uint64(r.GetInt("JoinMoney"))
 	}
 	if fo := ds.loadSHNWithFallback(dataDir, "GuildTournamentOccupy"); fo != nil && len(fo.Rows) > 0 {
-		r := fo.Rows[0]
-		if v := r.GetInt("OccupyTime"); v > 0 {
-			cat.OccupySec = uint32(v)
+		for i, r := range fo.Rows {
+			mt := uint16(r.GetInt("MAP_TYPE"))
+			occMs := uint32(r.GetInt("OccupyTime"))
+			sc := uint32(r.GetInt("Score"))
+			cat.OccupyByMap[mt] = GTOccupyDef{MapType: mt, OccupyTimeMs: occMs, Score: sc}
+			if i == 0 {
+				if occMs > 0 {
+					cat.OccupySec = occMs
+					cat.OccupyTimeMs = occMs
+				}
+				if sc > 0 {
+					cat.OccupyScore = sc
+				}
+			}
 		}
-		if v := r.GetInt("Score"); v > 0 {
-			cat.OccupyScore = uint32(v)
+	}
+	if fw := ds.loadSHNWithFallback(dataDir, "GTWinScore"); fw != nil && len(fw.Rows) > 0 {
+		if v := uint32(fw.Rows[0].GetInt("WinScore")); v > 0 {
+			cat.WinScore = v
+		}
+	}
+	if fm := ds.loadSHNWithFallback(dataDir, "GuildTournamentMasterBuff"); fm != nil {
+		for _, r := range fm.Rows {
+			mt := uint16(r.GetInt("MAP_TYPE"))
+			st := strings.TrimSpace(r.GetString("StateName"))
+			if st != "" {
+				cat.MasterBuffs[mt] = st
+			}
+		}
+	}
+	if flg := ds.loadSHNWithFallback(dataDir, "GuildTournamentLvGap"); flg != nil {
+		for _, r := range flg.Rows {
+			cat.LvGaps = append(cat.LvGaps, GTLvGapDef{
+				MapType:   uint16(r.GetInt("MAP_TYPE")),
+				LvGap:     uint32(r.GetInt("LvGap")),
+				PointRate: uint16(r.GetInt("PointRate")),
+			})
+		}
+	}
+	if fsc := ds.loadSHNWithFallback(dataDir, "GuildTournamentScore"); fsc != nil {
+		rowByMap := make(map[uint16]int)
+		for _, r := range fsc.Rows {
+			mt := uint16(r.GetInt("MAP_TYPE"))
+			idx := rowByMap[mt]
+			if idx < 7 {
+				mat := cat.GradeScores[mt]
+				for col := 0; col < 7; col++ {
+					mat[idx][col] = uint16(r.GetIntAt(1 + col))
+				}
+				cat.GradeScores[mt] = mat
+				rowByMap[mt] = idx + 1
+			}
 		}
 	}
 	if fs := ds.loadSHNWithFallback(dataDir, "GuildTournamentSkill"); fs != nil {
 		for _, r := range fs.Rows {
 			idx := uint32(r.GetInt("Index"))
 			if idx == 0 {
-				idx = uint32(r.GetIntAt(0))
+				idx = uint32(r.GetIntAt(1))
 			}
 			if idx > 0 {
 				cat.Skills[idx] = &GTSkillDef{
+					MapType:    uint16(r.GetInt("MAP_TYPE")),
 					Index:      idx,
 					DeathPoint: uint32(r.GetInt("DeathPoint")),
 					StaName:    strings.TrimSpace(r.GetString("StaName")),
+					TargetType: uint32(r.GetInt("TargetType")),
 					DelayTime:  uint32(r.GetInt("DlyTime")),
 				}
 			}
@@ -568,10 +648,261 @@ func BuildGTCatalog(ds *DataStore, dataDir string) *GTCatalog {
 				Value1:      uint32(r.GetInt("Value1")),
 				Value2:      uint32(r.GetInt("Value2")),
 				Value3:      uint32(r.GetInt("Value3")),
+				IOStr:       uint32(r.GetInt("IO_Str")),
+				IOCon:       uint32(r.GetInt("IO_Con")),
+				IODex:       uint32(r.GetInt("IO_Dex")),
+				IOInt:       uint32(r.GetInt("IO_Int")),
+				IOMen:       uint32(r.GetInt("IO_Men")),
 			})
 		}
 	}
 	return cat
+}
+
+// KillScore calcula los puntos por baja en GT usando GuildTournamentScore.shn y GuildTournamentLvGap.shn.
+func (c *GTCatalog) KillScore(mapType uint16, killerGrade, victimGrade uint8, levelGap int) uint32 {
+	if c == nil {
+		return 10
+	}
+	var base uint32 = 10
+	mat, ok := c.GradeScores[mapType]
+	if !ok {
+		mat = c.GradeScores[0]
+	}
+	if killerGrade < 7 && victimGrade < 7 && mat[killerGrade][victimGrade] > 0 {
+		base = uint32(mat[killerGrade][victimGrade])
+	}
+	if levelGap < 0 {
+		levelGap = -levelGap
+	}
+	var rate uint32 = 100
+	for _, g := range c.LvGaps {
+		if (g.MapType == mapType || g.MapType == 0) && uint32(levelGap) >= g.LvGap && g.PointRate > 0 {
+			rate = uint32(g.PointRate)
+		}
+	}
+	score := (base * rate) / 100
+	if score == 0 {
+		score = 1
+	}
+	return score
+}
+
+// MasterBuffName retorna el AbState oficial de GuildTournamentMasterBuff.shn para mapType.
+func (c *GTCatalog) MasterBuffName(mapType uint16) string {
+	if c == nil {
+		return ""
+	}
+	if st, ok := c.MasterBuffs[mapType]; ok && st != "" {
+		return st
+	}
+	return c.MasterBuffs[0]
+}
+
+// RewardsForRank retorna las recompensas configuradas en GuildTournamentReward.shn para rank.
+func (c *GTCatalog) RewardsForRank(rank uint8) []GTRewardDef {
+	if c == nil {
+		return nil
+	}
+	var out []GTRewardDef
+	for _, rw := range c.Rewards {
+		if rw.Rank == rank {
+			out = append(out, rw)
+		}
+	}
+	return out
+}
+
+// GTIServerDef modela una fila completa de data/GTIServer.shn (7 cols).
+type GTIServerDef struct {
+	ID            uint32
+	InxName       string
+	SubjectTarget uint8
+	EnemyNumber   uint8
+	GTIActionType uint8
+	Index         string
+	Value         int
+}
+
+// GTIViewDef modela una fila completa de data/View/GTIView.shn (4 cols).
+type GTIViewDef struct {
+	ID        uint32
+	InxName   string
+	Name      string
+	Advantage uint8
+}
+
+// GTIGetRateDef modela una fila completa de data/GTIGetRate.shn (7 cols).
+type GTIGetRateDef struct {
+	ID    uint32
+	Win1  uint8
+	Lose1 uint8
+	Win2  uint8
+	Lose2 uint8
+	Win3  uint8
+	Lose3 uint8
+}
+
+// GTICatalog indexa las 5 tablas oficiales de Guild Tournament Items (GTI*.shn).
+type GTICatalog struct {
+	ServerByID    map[uint32]*GTIServerDef
+	ServerByInx   map[string][]*GTIServerDef
+	ViewByID      map[uint32]*GTIViewDef
+	BreedMobByInx map[string]string
+	GetRates      []GTIGetRateDef
+	RateGaps      map[uint32]uint16
+}
+
+// BuildGTICatalog carga GTIServer.shn, GTIView.shn, GTIBreedSubject.shn, GTIGetRate.shn y GTIGetRateGap.shn.
+func BuildGTICatalog(ds *DataStore, dataDir string) *GTICatalog {
+	cat := &GTICatalog{
+		ServerByID:    make(map[uint32]*GTIServerDef),
+		ServerByInx:   make(map[string][]*GTIServerDef),
+		ViewByID:      make(map[uint32]*GTIViewDef),
+		BreedMobByInx: make(map[string]string),
+		RateGaps:      make(map[uint32]uint16),
+	}
+	if f := ds.loadSHNWithFallback(dataDir, "GTIServer"); f != nil {
+		for _, r := range f.Rows {
+			id := uint32(r.GetInt("ID"))
+			inx := strings.TrimSpace(r.GetString("InxName"))
+			def := &GTIServerDef{
+				ID:            id,
+				InxName:       inx,
+				SubjectTarget: uint8(r.GetInt("SubjectTarget")),
+				EnemyNumber:   uint8(r.GetInt("EnemyNumber")),
+				GTIActionType: uint8(r.GetInt("GTIActionType")),
+				Index:         strings.TrimSpace(r.GetString("Index")),
+				Value:         r.GetInt("Value"),
+			}
+			if id > 0 {
+				cat.ServerByID[id] = def
+			}
+			if inx != "" {
+				key := strings.ToLower(inx)
+				cat.ServerByInx[key] = append(cat.ServerByInx[key], def)
+			}
+		}
+	}
+	if fv := ds.loadSHNWithFallback(dataDir, "GTIView"); fv != nil {
+		for _, r := range fv.Rows {
+			id := uint32(r.GetInt("ID"))
+			if id > 0 {
+				cat.ViewByID[id] = &GTIViewDef{
+					ID:        id,
+					InxName:   strings.TrimSpace(r.GetString("InxName")),
+					Name:      strings.TrimSpace(r.GetString("Name")),
+					Advantage: uint8(r.GetInt("Advantage")),
+				}
+			}
+		}
+	}
+	if fb := ds.loadSHNWithFallback(dataDir, "GTIBreedSubject"); fb != nil {
+		for _, r := range fb.Rows {
+			inx := strings.TrimSpace(r.GetString("InxName"))
+			mob := strings.TrimSpace(r.GetString("MobIndex"))
+			if inx != "" && mob != "" {
+				cat.BreedMobByInx[strings.ToLower(inx)] = mob
+			}
+		}
+	}
+	if fg := ds.loadSHNWithFallback(dataDir, "GTIGetRate"); fg != nil {
+		for _, r := range fg.Rows {
+			id := uint32(r.GetInt("ID"))
+			if id == 0 {
+				id = uint32(r.GetIntAt(0))
+			}
+			if id > 0 {
+				cat.GetRates = append(cat.GetRates, GTIGetRateDef{
+					ID:    id,
+					Win1:  uint8(r.GetInt("Win1")),
+					Lose1: uint8(r.GetInt("Lose1")),
+					Win2:  uint8(r.GetInt("Win2")),
+					Lose2: uint8(r.GetInt("Lose2")),
+					Win3:  uint8(r.GetInt("Win3")),
+					Lose3: uint8(r.GetInt("Lose3")),
+				})
+			}
+		}
+	}
+	if fgg := ds.loadSHNWithFallback(dataDir, "GTIGetRateGap"); fgg != nil {
+		for _, r := range fgg.Rows {
+			id := uint32(r.GetInt("ID"))
+			if id == 0 {
+				id = uint32(r.GetIntAt(0))
+			}
+			gap := uint16(r.GetInt("Gap"))
+			if id > 0 {
+				cat.RateGaps[id] = gap
+			}
+		}
+	}
+	return cat
+}
+
+// RollGTIItem selecciona un GTI usando GTIGetRateGap.shn y GTIGetRate.shn según la diferencia de puntaje.
+func (c *GTICatalog) RollGTIItem(scoreDiff int, isWinning bool, rollFn func(int) int) *GTIServerDef {
+	if c == nil || len(c.GetRates) == 0 {
+		return nil
+	}
+	if scoreDiff < 0 {
+		scoreDiff = -scoreDiff
+	}
+	tier := 1
+	if g2, ok := c.RateGaps[2]; ok && scoreDiff >= int(g2) {
+		tier = 2
+	}
+	if g3, ok := c.RateGaps[3]; ok && scoreDiff >= int(g3) {
+		tier = 3
+	}
+	weightOf := func(gr GTIGetRateDef) int {
+		switch tier {
+		case 1:
+			if isWinning {
+				return int(gr.Win1)
+			}
+			return int(gr.Lose1)
+		case 2:
+			if isWinning {
+				return int(gr.Win2)
+			}
+			return int(gr.Lose2)
+		default:
+			if isWinning {
+				return int(gr.Win3)
+			}
+			return int(gr.Lose3)
+		}
+	}
+	total := 0
+	for _, gr := range c.GetRates {
+		total += weightOf(gr)
+	}
+	if total <= 0 {
+		return nil
+	}
+	pick := 0
+	if rollFn != nil {
+		pick = rollFn(total)
+	}
+	acc := 0
+	for _, gr := range c.GetRates {
+		acc += weightOf(gr)
+		if pick < acc {
+			if def, ok := c.ServerByID[gr.ID]; ok {
+				return def
+			}
+		}
+	}
+	return nil
+}
+
+// BreedMobForInx resuelve el MobIndex de GTIBreedSubject.shn para un GTI_Breed*.
+func (c *GTICatalog) BreedMobForInx(inxName string) string {
+	if c == nil {
+		return ""
+	}
+	return c.BreedMobByInx[strings.ToLower(strings.TrimSpace(inxName))]
 }
 
 // MiniHouseDef define un tipo de MiniHouse desde MiniHouse.shn.
@@ -916,6 +1247,7 @@ func (ds *DataStore) BuildPhase15Catalogs(dataDir string) {
 	ds.QuestCatalog = BuildQuestCatalog(ds, dataDir)
 	ds.KQCatalog = BuildKQCatalog(ds, dataDir)
 	ds.GTCatalog = BuildGTCatalog(ds, dataDir)
+	ds.GTICatalog = BuildGTICatalog(ds, dataDir)
 	ds.MiniHouseCatalog = BuildMiniHouseCatalog(ds, dataDir)
 	ds.PetCatalog = BuildPetCatalog(ds, dataDir)
 	ds.PupCatalog = BuildPupCatalog(ds, dataDir)
