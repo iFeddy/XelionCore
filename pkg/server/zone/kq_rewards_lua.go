@@ -159,6 +159,7 @@ type KQRewardOrder struct {
 	RewardID   uint32
 	RewardName string
 	BoxItemID  uint16
+	BoxItemKey int64 // ItemKey del cofre KQBoxItemIDX creado (tcm_PutInto @ 0x00595F50)
 	Exp        uint32
 	Money      uint64
 	Fame       uint32
@@ -510,47 +511,58 @@ func (h *Handler) fc_NC_KQ_REWARD_REQ(player *ZonePlayer, order *KQRewardOrder) 
 	charNo := int(order.CharNo)
 
 	// Paso 1: Crear ítems de recompensa (exe: 0x00432215..0x00432232)
-	// Aplica RandomOptionTable::rot_FillOption (exe: 0x00595EEF) cuando OptionDegree > 0
-	// y ponderación ShineReward.Upgrade[0..9] vía iotUpgradeGrade.
+	// Si la fila define KQBoxItemIDX (order.BoxItemID válido) y se sortearon ítems (>0, tcm_PutInto @ 0x00595FB7),
+	// se entrega el cofre oficial KQBox_* (que al abrirse vía openTreasureChestItem otorga los ítems con Upgrade/Options).
+	// Si no hay KQBoxItemIDX (0 o 0xFFFF), se entregan los ítems individuales con rot_FillOption (0x00595EEF) y Upgrade[0..9].
 	rt := h.kqRewardTracker()
-	createdKeys := make([]int64, 0, len(order.Items))
-	for i := range order.Items {
-		spec := &order.Items[i]
-		var opts []item.ItemStatOption
-		if spec.OptionDegree > 0 && spec.ItemInx != "" {
-			opts = h.RollItemRandomOptions(spec.ItemInx) // exe: 0x00595EEF (rot_FillOption)
-		}
-		added, okAdd := h.addItemToInventory(player, spec.ItemID, spec.Quantity, opts)
-		if !okAdd || added == nil {
-			// Rollback de ítems ya creados (exe: 0x004322B5..0x00432337)
-			h.rollbackKQRewardItems(player, createdKeys)
+	createdKeys := make([]int64, 0, len(order.Items)+1)
+	if order.BoxItemID != 0 && order.BoxItemID != 0xFFFF && len(order.Items) > 0 {
+		addedBox, okBox := h.addItemToInventory(player, order.BoxItemID, 1, nil)
+		if !okBox || addedBox == nil {
 			h.gds_NC_KQ_REWARDFAIL_ACK(order.Handle, order.CharNo, order.OrderIndex, kqErrRewardItemCreate)
 			return
 		}
-		// Aplicar Upgrade[0..9] ponderado de ShineReward.shn (exe: 0x00595E69)
-		totalUpgRate := 0
-		for _, ur := range spec.Upgrade {
-			totalUpgRate += int(ur)
-		}
-		if totalUpgRate > 0 && h.charRepo != nil {
-			roll := rt.roll(totalUpgRate)
-			acc := 0
-			for lv, ur := range spec.Upgrade {
-				acc += int(ur)
-				if roll < acc {
-					if lv > 0 {
-						spec.AppliedUpg = lv
-						_ = h.charRepo.SetItemOption(added.ItemKey, iotUpgradeGrade, int64(lv))
-						if player.Client != nil {
-							h.sendCellChangeFull(player.Client, kqRemoveBoxInven, added.Storage, added, kqInvalidID)
+		order.BoxItemKey = addedBox.ItemKey
+		createdKeys = append(createdKeys, addedBox.ItemKey)
+	} else {
+		for i := range order.Items {
+			spec := &order.Items[i]
+			var opts []item.ItemStatOption
+			if spec.OptionDegree > 0 && spec.ItemInx != "" {
+				opts = h.RollItemRandomOptions(spec.ItemInx) // exe: 0x00595EEF (rot_FillOption)
+			}
+			added, okAdd := h.addItemToInventory(player, spec.ItemID, spec.Quantity, opts)
+			if !okAdd || added == nil {
+				// Rollback de ítems ya creados (exe: 0x004322B5..0x00432337)
+				h.rollbackKQRewardItems(player, createdKeys)
+				h.gds_NC_KQ_REWARDFAIL_ACK(order.Handle, order.CharNo, order.OrderIndex, kqErrRewardItemCreate)
+				return
+			}
+			// Aplicar Upgrade[0..9] ponderado de ShineReward.shn (exe: 0x00595E69)
+			totalUpgRate := 0
+			for _, ur := range spec.Upgrade {
+				totalUpgRate += int(ur)
+			}
+			if totalUpgRate > 0 && h.charRepo != nil {
+				roll := rt.roll(totalUpgRate)
+				acc := 0
+				for lv, ur := range spec.Upgrade {
+					acc += int(ur)
+					if roll < acc {
+						if lv > 0 {
+							spec.AppliedUpg = lv
+							_ = h.charRepo.SetItemOption(added.ItemKey, iotUpgradeGrade, int64(lv))
+							if player.Client != nil {
+								h.sendCellChangeFull(player.Client, kqRemoveBoxInven, added.Storage, added, kqInvalidID)
+							}
 						}
+						break
 					}
-					break
 				}
 			}
+			spec.ItemKey = added.ItemKey
+			createdKeys = append(createdKeys, added.ItemKey)
 		}
-		spec.ItemKey = added.ItemKey
-		createdKeys = append(createdKeys, added.ItemKey)
 	}
 
 	// Paso 2: Si money > 0 -> p_Char_MoneyAdd (exe: 0x00432233..0x00432269)

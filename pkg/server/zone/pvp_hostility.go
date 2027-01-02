@@ -402,8 +402,12 @@ func ApplyDeathExpLoss(h *Handler, victim *ZonePlayer, killedByPlayer bool) uint
 	return loss
 }
 
-// ApplyItemDropByKilled evalúa la regla FieldAttr.Combat.ItemDropByKilled (offset +0x61) al morir en campo PK.
+// ApplyItemDropByKilled evalúa la regla FieldAttr.Combat.ItemDropByKilled (offset +0x61) al morir en campo PK
+// y notifica bajas PvP de Guild Tournament (RecordGTKill + GTI) y Guild War (wms_NC_GUILD_ZONE_WAR_KILL_CMD).
 func ApplyItemDropByKilled(zMap *ZoneMap, victim, killer *ZonePlayer) bool {
+	if zMap != nil && zMap.handler != nil && killer != nil && victim != nil && killer != victim {
+		zMap.handler.OnPvPPlayerKilled(zMap, killer, victim)
+	}
 	if zMap == nil || victim == nil || victim.Char == nil || zMap.FieldEntry == nil {
 		return false
 	}

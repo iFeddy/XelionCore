@@ -136,6 +136,14 @@ func TestKQRewards_AxialListAndShineRewardPipeline(t *testing.T) {
 	if len(h.kqRewardTracker().pending) != 0 {
 		t.Fatalf("expected pending reward orders drained after gds_NC_KQ_REWARDSUC_ACK, got %d", len(h.kqRewardTracker().pending))
 	}
+	// Verify KQBoxItemIDX delivery when configured on rewRow (tcm_PutInto @ 0x00595F50)
+	orders := h.LastKQRewardOrders()
+	if len(orders) == 0 {
+		t.Fatalf("expected at least 1 recorded KQRewardOrder")
+	}
+	if orders[0].BoxItemID != 0 && orders[0].BoxItemID != 0xFFFF && len(orders[0].Items) > 0 && orders[0].BoxItemKey == 0 {
+		t.Fatalf("expected KQBoxItemIDX (ID=%d) to be created in inventory (BoxItemKey != 0)", orders[0].BoxItemID)
+	}
 
 	// Verify cKQRewardIndex (exe: 0x005E4000 -> so_ply_KQRewardIndex 0x0052EA80) resolves by IndexName
 	namedIdx := ""

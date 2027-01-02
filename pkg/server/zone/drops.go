@@ -842,6 +842,12 @@ func (h *Handler) AddPlayerExpAndCheckLevelUp(p *ZonePlayer, expGain uint64, mob
 			p.CurrentMap.Broadcast(someoneLv, p.MapObjectID)
 		}
 
+		// Notificar a WorldService subida de nivel para puntos/buffs/graduación de Guild Academy
+		h.DispatchWMS("wms_NC_GUILD_ACADEMY_MEMBER_LEVELUP_CMD", map[string]interface{}{
+			"char_id": p.Char.ID,
+			"level":   int(p.Char.Level),
+		})
+
 		if h.gameLogDispatcher != nil {
 			h.gameLogDispatcher.EnqueueType2(1, p.Char.ID, mapID, int(mobX), int(mobY), 0, int(p.Char.Level), 0)
 		}

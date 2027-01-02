@@ -892,7 +892,7 @@ func buildOfficialGDSStoredProcMap() map[string]string {
 		case strings.Contains(sym, "CHARGED_"):
 			m[sym] = "usp_Charge_ItemWithdraw"
 		case strings.Contains(sym, "KQ_"):
-			m[sym] = "p_KQ_Set"
+			m[sym] = "p_Char_SaveLocation"
 		case strings.Contains(sym, "MISC_"):
 			m[sym] = "usp_WorldZone_Heartbeat"
 		default:

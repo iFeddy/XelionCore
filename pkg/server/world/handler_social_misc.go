@@ -516,6 +516,7 @@ func (h *Handler) RunWorldTick(now time.Time) {
 	}
 	if h.guildMgr != nil {
 		h.guildMgr.UpdateGuildWars(now)
+		h.guildMgr.UpdateGuildTournaments(now)
 	}
 	h.OnPrisonTimer(now)
 }

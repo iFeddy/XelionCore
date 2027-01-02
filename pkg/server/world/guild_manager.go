@@ -636,15 +636,25 @@ func (gm *GuildManager) HandleDismiss(client *network.Client) {
 		return
 	}
 
-	err = gm.charRepo.DismissGuild(guild.ID)
-	if err != nil {
-		_ = client.SendPacket(protocol.New_PROTO_NC_GUILD_DISMISS_ACK(1))
-		return
+	if err := gm.charRepo.SetGuildDismiss(guild.ID, 1); err != nil {
+		_ = gm.charRepo.DismissGuild(guild.ID)
 	}
 
 	now := time.Now()
 	_ = client.SendPacket(protocol.New_PROTO_NC_GUILD_DISMISS_ACK(0))
 	gm.BroadcastToGuild(guild.ID, protocol.New_PROTO_NC_GUILD_DISMISS_CMD(guild.Name, 1, now), 0)
+}
+
+// HandleGuildIntroReq actualiza la descripción general del gremio vía p_Guild_SetIntro.
+func (gm *GuildManager) HandleGuildIntroReq(client *network.Client, intro string) {
+	if gm.charRepo == nil || client.CharacterID <= 0 {
+		return
+	}
+	g, m, err := gm.charRepo.GetGuildByCharID(client.CharacterID)
+	if err != nil || g == nil || m == nil || m.Grade > 1 {
+		return
+	}
+	_ = gm.charRepo.SetGuildIntro(g.ID, intro)
 }
 
 // HandleChat transmite un mensaje por el canal oficial de chat del gremio (OpCode 0x7473).
@@ -1159,6 +1169,45 @@ func (gm *GuildManager) UpdateGuildWars(now time.Time) int {
 	return ended
 }
 
+// UpdateGuildTournaments verifica el calendario de GuildTournament.shn y lanza wms_NC_GUILD_TOURNAMENT_START_CMD.
+func (gm *GuildManager) UpdateGuildTournaments(now time.Time) int {
+	if gm.shnCat == nil || gm.charRepo == nil {
+		return 0
+	}
+	ts := gm.shnCat.TournamentScheduleTimestamps(now)
+	if now.Before(ts[3]) || now.After(ts[8]) {
+		return 0
+	}
+	gm.mu.Lock()
+	var guildIDs []int
+	for gid, gtNo := range gm.tournamentJoined {
+		if gtNo > 0 {
+			guildIDs = append(guildIDs, gid)
+		}
+	}
+	if len(guildIDs) < 2 {
+		gm.mu.Unlock()
+		return 0
+	}
+	started := 0
+	for i := 0; i+1 < len(guildIDs); i += 2 {
+		gA, gB := guildIDs[i], guildIDs[i+1]
+		delete(gm.tournamentJoined, gA)
+		delete(gm.tournamentJoined, gB)
+		started++
+		seed := started
+		gm.mu.Unlock()
+		gm.notifyZones("wms_NC_GUILD_TOURNAMENT_START_CMD", map[string]interface{}{
+			"guild_a": gA,
+			"guild_b": gB,
+			"seed":    seed,
+		})
+		gm.mu.Lock()
+	}
+	gm.mu.Unlock()
+	return started
+}
+
 // ForceWarExpiryForTest expira manualmente una guerra activa (para pruebas de CGuildWar::Update).
 func (gm *GuildManager) ForceWarExpiryForTest(guildID int) {
 	gm.mu.Lock()
@@ -1565,6 +1614,16 @@ func (gm *GuildManager) HandleAcademyRankInfo(client *network.Client) {
 						}
 						break
 					}
+				}
+			}
+			// Aplicar buff de ranking de academia desde GuildAcademyRank.shn si corresponde
+			if gm.shnCat != nil {
+				if rankBuff, needPt, ok := gm.shnCat.AcademyRankBuff(rank); ok && rankBuff != "" && point >= needPt {
+					gm.notifyZones("wms_NC_GUILD_ACADEMY_ZONE_GUILD_ACADEMY_MASTER_BUFF_CMD", map[string]interface{}{
+						"guild_id":  gid,
+						"buff_name": rankBuff,
+						"buff_sec":  3600,
+					})
 				}
 			}
 		}

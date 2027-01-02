@@ -940,6 +940,47 @@ func (h *Handler) RecordGTKill(zMap *ZoneMap, killer, victim *ZonePlayer) uint32
 	return pts
 }
 
+// OnPvPPlayerKilled procesa bajas PvP en vivo para Guild Tournament (puntaje + GTI) y Guild War (S2S a World).
+func (h *Handler) OnPvPPlayerKilled(zMap *ZoneMap, killer, victim *ZonePlayer) {
+	if zMap == nil || killer == nil || victim == nil || killer.Char == nil || victim.Char == nil {
+		return
+	}
+	// 1. Baja dentro de arena Guild Tournament
+	if zMap.GTState != nil && !zMap.GTState.Finished {
+		h.RecordGTKill(zMap, killer, victim)
+		if h.dataStore != nil && h.dataStore.GTICatalog != nil {
+			zMap.mu.RLock()
+			sA, sB, gA := zMap.GTState.ScoreA, zMap.GTState.ScoreB, zMap.GTState.GuildAID
+			zMap.mu.RUnlock()
+			isWinning := (uint32(killer.GuildID) == gA && sA >= sB) || (uint32(killer.GuildID) != gA && sB >= sA)
+			diff := int(sA) - int(sB)
+			if gti := h.dataStore.GTICatalog.RollGTIItem(diff, isWinning, rand.Intn); gti != nil {
+				h.HandleGTIPickup(killer, gti.ID)
+			}
+		}
+		return
+	}
+	// 2. Baja en Guild War activa (emite S2S wms_NC_GUILD_ZONE_WAR_KILL_CMD hacia WorldService)
+	if killer.GuildID > 0 && victim.GuildID > 0 && killer.GuildWarEnemyGuildID == victim.GuildID {
+		var killerGrade, victimGrade int = 4, 4
+		if h.charRepo != nil {
+			if _, km, err := h.charRepo.GetGuildByCharID(killer.Char.ID); err == nil && km != nil {
+				killerGrade = int(km.Grade)
+			}
+			if _, vm, err := h.charRepo.GetGuildByCharID(victim.Char.ID); err == nil && vm != nil {
+				victimGrade = int(vm.Grade)
+			}
+		}
+		h.DispatchWMS("wms_NC_GUILD_ZONE_WAR_KILL_CMD", map[string]interface{}{
+			"killer_guild_id": killer.GuildID,
+			"victim_guild_id": victim.GuildID,
+			"killer_grade":    killerGrade,
+			"victim_grade":    victimGrade,
+			"victim_level":    int(victim.Char.Level),
+		})
+	}
+}
+
 // HandleGTIPickup ejecuta un Guild Tournament Item desde GTICatalog (GTIServer.shn, GTIView.shn, GTIBreedSubject.shn).
 func (h *Handler) HandleGTIPickup(player *ZonePlayer, gtiID uint32) bool {
 	if player == nil || player.Char == nil || player.CurrentMap == nil || h.dataStore == nil || h.dataStore.GTICatalog == nil {
@@ -1043,6 +1084,16 @@ func (h *Handler) handleGuildTournamentFlagCaptureReq(client *network.Client, pk
 	for _, pl := range player.CurrentMap.GetPlayers() {
 		if pl.Client != nil {
 			_ = pl.Client.SendPacket(res)
+		}
+	}
+	// Otorgar posible GTI al capturar bandera según GTIGetRate.shn / GTIGetRateGap.shn
+	if h.dataStore != nil && h.dataStore.GTICatalog != nil {
+		player.CurrentMap.mu.RLock()
+		sA, sB, gA := gt.ScoreA, gt.ScoreB, gt.GuildAID
+		player.CurrentMap.mu.RUnlock()
+		isWinning := (guildNo == gA && sA >= sB) || (guildNo != gA && sB >= sA)
+		if gti := h.dataStore.GTICatalog.RollGTIItem(int(sA)-int(sB), isWinning, rand.Intn); gti != nil {
+			h.HandleGTIPickup(player, gti.ID)
 		}
 	}
 	h.broadcastGTScore(player.CurrentMap)
