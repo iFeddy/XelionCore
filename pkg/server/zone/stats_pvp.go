@@ -104,7 +104,7 @@ func (h *Handler) handleCharStatIncPointReq(client *network.Client, pkt *protoco
 		return
 	}
 
-	if h.calcRemainStatPoints(player) == 0 {
+	if stat > 4 || h.calcRemainStatPoints(player) == 0 {
 		failAck := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_INCPOINTFAIL_ACK)
 		failAck.WriteUint8(stat)
 		_ = client.SendPacket(failAck)
@@ -173,39 +173,57 @@ func (h *Handler) handleCharStatDecPointReq(client *network.Client, pkt *protoco
 		return
 	}
 
+	sendDecFail := func() {
+		failAck := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_STAT_DECPOINTFAIL_ACK)
+		failAck.WriteUint8(stat)
+		_ = client.SendPacket(failAck)
+	}
+	if stat > 4 {
+		sendDecFail()
+		return
+	}
+
 	oldSnap := snapshotPlayerParams(player)
 
 	switch stat {
 	case 0:
 		if player.Char.TCharacter.Strength <= 0 {
+			sendDecFail()
 			return
 		}
 		player.Char.TCharacter.Strength--
 		player.Str = byte(player.Char.TCharacter.Strength)
 	case 1:
 		if player.Char.TCharacter.Constitute <= 0 {
+			sendDecFail()
 			return
 		}
 		player.Char.TCharacter.Constitute--
 		player.End = byte(player.Char.TCharacter.Constitute)
 	case 2:
 		if player.Char.TCharacter.Dexterity <= 0 {
+			sendDecFail()
 			return
 		}
 		player.Char.TCharacter.Dexterity--
 		player.Dex = byte(player.Char.TCharacter.Dexterity)
 	case 3:
 		if player.Char.TCharacter.Intelligence <= 0 {
+			sendDecFail()
 			return
 		}
 		player.Char.TCharacter.Intelligence--
 		player.Int = byte(player.Char.TCharacter.Intelligence)
 	case 4:
 		if player.Char.TCharacter.MentalPower <= 0 {
+			sendDecFail()
 			return
 		}
 		player.Char.TCharacter.MentalPower--
 		player.Spr = byte(player.Char.TCharacter.MentalPower)
+	default:
+		sendDecFail()
+		return
 	}
 
 	player.Char.TCharacter.RedistributePoint++
@@ -573,11 +591,25 @@ func (h *Handler) handleCharRebirthCmd(client *network.Client, pkt *protocol.Pac
 	if !ok || player == nil || player.Char == nil {
 		return
 	}
+	if player.State != 3 || !player.PendingRevive {
+		return
+	}
+
+	rate := int(player.PendingReviveRate)
+	player.PendingRevive = false
+	player.PendingReviveRate = 0
 
 	player.State = 1
-	player.Char.CurHP = player.MaxHP / 2
+	if rate > 0 {
+		player.Char.CurHP = (player.MaxHP * rate) / 1000
+	} else {
+		player.Char.CurHP = player.MaxHP / 2
+	}
 	if player.Char.CurHP <= 0 {
 		player.Char.CurHP = 50
+	}
+	if player.MaxHP > 0 && player.Char.CurHP > player.MaxHP {
+		player.Char.CurHP = player.MaxHP
 	}
 
 	hpCmd := protocol.NewPacketWriter(protocol.PROTO_NC_BAT_HPCHANGE_CMD)

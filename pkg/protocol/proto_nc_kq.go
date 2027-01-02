@@ -346,7 +346,7 @@ func New_PROTO_NC_KQ_VOTE_BAN_MSG_CMD(voteRate, yesNum, noNum, cancelNum byte) *
 }
 
 // New_PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD notifica en el siguiente link-end al jugador que se desconectó expulsado (0x5830).
-// WorldManager.exe @ 0x004530E0 (CSendPacket::ID con size=1)
+// WorldManager.exe @ 0x004530E0 (CSendPacket::ID con size=1 por sizeof(struct vacío)==1 en C++).
 func New_PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD() *PacketWriter {
 	pw := NewPacketWriter(PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD)
 	pw.WriteByte(0)

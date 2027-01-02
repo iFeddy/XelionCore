@@ -148,13 +148,35 @@ func (h *Handler) handleCharLogoutReadyCmd(client *network.Client, pkt *protocol
 		return
 	}
 	player.LogoutPending = true
-	if player.CurrentMap != nil && player.CurrentMap.MapID != "" {
-		player.Char.TownName = player.CurrentMap.MapID
-	}
 	if h.charRepo != nil {
-		_ = h.charRepo.SaveCharLocation(player.Char.ID, player.Char.TownName, player.Char.XPos, player.Char.YPos, player.Rotation)
-		_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
-		_ = h.charRepo.UpdateCharacter(player.Char)
+		saveChar := *player.Char
+		if h.isPlayerOnKQMap(player) {
+			if loginMap, loginX, loginY, _, _, _, _, ok := h.so_SaveLocation(player); ok {
+				saveChar.TownName = loginMap
+				saveChar.XPos = loginX
+				saveChar.YPos = loginY
+				saveChar.TCharacterState.XPos = loginX
+				saveChar.TCharacterState.YPos = loginY
+			}
+		} else if IsEphemeralMap(player.CurrentMap) {
+			retMap, retX, retY := SafeReturnPosForInstance(h, player, player.CurrentMap)
+			if retMap != "" {
+				saveChar.TownName = retMap
+				saveChar.XPos = retX
+				saveChar.YPos = retY
+				saveChar.TCharacterState.XPos = retX
+				saveChar.TCharacterState.YPos = retY
+				_ = h.charRepo.SaveCharLocation(player.Char.ID, retMap, retX, retY, player.Rotation)
+			}
+		} else {
+			if player.CurrentMap != nil && player.CurrentMap.MapID != "" {
+				player.Char.TownName = player.CurrentMap.MapID
+				saveChar.TownName = player.CurrentMap.MapID
+			}
+			_ = h.charRepo.SaveCharLocation(player.Char.ID, saveChar.TownName, saveChar.XPos, saveChar.YPos, player.Rotation)
+		}
+		_ = h.charRepo.SaveCharStats(player.Char.ID, clampHP16(player.Char.CurHP), clampHP16(player.Char.CurSP), player.StonesHP, player.StonesSP)
+		_ = h.charRepo.UpdateCharacter(&saveChar)
 	}
 	h.DispatchWMS("wms_NC_USER_GET_PLAY_MIN_ACK", map[string]interface{}{
 		"charID": player.Char.ID,

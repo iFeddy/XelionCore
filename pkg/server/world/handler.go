@@ -334,6 +334,9 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 	case protocol.PROTO_NC_CHAR_OPTION_IMPROVE_SET_GAMEOPTION_REQ:
 		h.handleImproveSetGameOption(client, pkt)
 
+	case protocol.PROTO_NC_CHAR_OPTION_IMPROVE_INIT_SHORTCUTDATA_REQ:
+		h.handleImproveInitShortcutData(client, pkt)
+
 	case protocol.PROTO_NC_CHAR_OPTION_IMPROVE_INIT_KEYMAP_REQ:
 		h.handleImproveInitKeymap(client, pkt)
 
@@ -1131,18 +1134,15 @@ func (h *Handler) handleCreateCharacter(client *network.Client, pkt *protocol.Pa
 		}
 		initExp = classData.InitExp
 
-		// Si es clase avanzada (ej. Sentinel Lv 60), leer stats exactos de ClassParam/<Class>.json
+		// Si es clase avanzada (ej. Sentinel Lv 60), leer vitales base de ClassParam/<Class>.json.
+		// Los campos Strength..MentalPower de tCharacter son puntos libres repartidos (0 al crear),
+		// nunca los stats base del nivel (que ya suma LevelParam en ZonePlayer.Effective*).
 		if classData.InitLevel > 1 && h.dataStore != nil && h.dataStore.ClassParams != nil {
 			if param, ok := h.dataStore.ClassParams.GetParam(classData.ClassName, int(classData.InitLevel)); ok {
 				hp = param.MaxHP
 				sp = param.MaxSP
 				hpSoul = int16(param.SoulHP)
 				spSoul = int16(param.SoulSP)
-				str = param.Strength
-				con = param.Constitution
-				dex = param.Dexterity
-				intel = param.Intelligence
-				men = param.MentalPower
 			}
 		}
 	}
@@ -1928,9 +1928,8 @@ func (h *Handler) getActiveCharNo(client *network.Client) int {
 	if client.CharacterID > 0 {
 		return client.CharacterID
 	}
-	chars, err := h.charRepo.GetCharactersByAccount(client.AccountID)
-	if err == nil && len(chars) > 0 {
-		return chars[0].ID
+	if client.StyleCharID > 0 {
+		return client.StyleCharID
 	}
 	return 0
 }
@@ -2010,6 +2009,10 @@ func (h *Handler) handleSaveSettings(client *network.Client, pkt *protocol.Packe
 		optType = "shortcut_data"
 	case protocol.PROTO_NC_CHAR_OPTION_SET_SHORTCUTSIZE_CMD:
 		optType = "shortcut_size"
+	case protocol.PROTO_NC_CHAR_OPTION_SET_VIDEO_CMD:
+		optType = "video"
+	case protocol.PROTO_NC_CHAR_OPTION_SET_SOUND_CMD:
+		optType = "sound"
 	case protocol.PROTO_NC_CHAR_OPTION_SET_GAME_CMD:
 		optType = "game"
 	case protocol.PROTO_NC_CHAR_OPTION_SET_WINDOWPOS_CMD:

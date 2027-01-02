@@ -297,6 +297,9 @@ def check_s2c_contracts(structs, go_files):
             checked_s2c += 1
             if st["is_empty"]:
                 writes = re.findall(r"\bpw\.(Write\w+|Fill)\(", body)
+                # WorldManager.exe @ 0x004530E0 (CSendPacket::ID con size=1 por sizeof(empty struct)==1)
+                if proto == "PROTO_NC_KQ_VOTE_BAN_MSG_LOGOFF_CMD" and writes == ["WriteByte"]:
+                    continue
                 if writes:
                     discrepancies.append(
                         f"[S2C EMPTY STRUCT WRITE] {rel}: New_{proto} escribe {writes} en struct PDB vacío"
@@ -329,9 +332,9 @@ def check_s2c_contracts(structs, go_files):
         ),
         (
             "pkg/server/zone/stats_pvp.go",
-            "PROTO_NC_CHAR_REVIVEOTHER_CMD",
-            r"NewPacketWriter\(protocol\.PROTO_NC_CHAR_REVIVEOTHER_CMD\)\s*\n\s*otherCmd\.WriteUint16\(targetMap\.ID\)\s*\n\s*otherCmd\.WriteInt32\(int32\(player\.Char\.XPos\)\)\s*\n\s*otherCmd\.WriteInt32\(int32\(player\.Char\.YPos\)\)\s*\n\s*writeFixedStr\(otherCmd,\s*\"127\.0\.0\.1\",\s*16\)\s*\n\s*otherCmd\.WriteUint16\(9013\)\s*\n\s*otherCmd\.WriteUint16\(player\.MapObjectID\)",
-            "PROTO_NC_CHAR_REVIVEOTHER_CMD debe escribir 30B exactos",
+            "PROTO_NC_CHAR_REVIVESAME_CMD",
+            r"NewPacketWriter\(protocol\.PROTO_NC_CHAR_REVIVESAME_CMD\)\s*\n\s*sameCmd\.WriteUint16\([^\n]+\)\s*\n\s*sameCmd\.WriteInt32\(int32\(x\)\)\s*\n\s*sameCmd\.WriteInt32\(int32\(y\)\)",
+            "PROTO_NC_CHAR_REVIVESAME_CMD debe escribir 10B exactos",
         ),
     ]
     for rel, proto, pat, desc in critical_s2c_checks:

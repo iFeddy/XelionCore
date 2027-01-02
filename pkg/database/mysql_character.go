@@ -455,6 +455,10 @@ func (r *MySQLCharacterRepository) CreateCharacter(ch *Character) error {
 // UpdateCharacter sincroniza el estado completo del personaje en tCharacter y tCharacterShape invocando p_Char_SetAllData y p_Char_SetShape.
 func (r *MySQLCharacterRepository) UpdateCharacter(ch *Character) error {
 	ch.SyncToCanonical()
+	var deletedAt any
+	if ch.DeletedAt != nil {
+		deletedAt = *ch.DeletedAt
+	}
 	var ret int
 	err := r.db.QueryRow(
 		"CALL p_Char_SetAllData(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @out_nRet)",
@@ -465,7 +469,7 @@ func (r *MySQLCharacterRepository) UpdateCharacter(ch *Character) error {
 		0, ch.TCharacterState.PKCount, 0,
 		ch.TCharacter.Strength, ch.TCharacter.Constitute, ch.TCharacter.Dexterity,
 		ch.TCharacter.Intelligence, ch.TCharacter.MentalPower, ch.TCharacter.RedistributePoint,
-		0, 0, time.Now(), time.Now(), 1, ch.TCharacter.IsDelete, time.Now(),
+		0, 0, nil, nil, ch.CreateWorld, ch.TCharacter.IsDelete, deletedAt,
 	).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Char_SetAllData: %w", err)

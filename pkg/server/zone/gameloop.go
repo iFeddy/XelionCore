@@ -584,32 +584,40 @@ func (gl *MapGameLoop) tick30s() {
 					p.Char.TCharacterState.HPStones = p.StonesHP
 					p.Char.TCharacterState.SPStones = p.StonesSP
 					p.Char.TCharacterState.Rotation = p.Rotation
+					saveChar := *p.Char
 					if gl.zMap.handler.isPlayerOnKQMap(p) {
 						// exe: 0x004542F0 (so_SaveLocation: preserva sLoginZone previo y guarda nKQHandle/sKQMap/nKQX/nKQY)
 						if loginMap, loginX, loginY, _, _, _, _, ok := gl.zMap.handler.so_SaveLocation(p); ok {
-							p.Char.TownName = loginMap
-							p.Char.TCharacterState.XPos = loginX
-							p.Char.TCharacterState.YPos = loginY
+							saveChar.TownName = loginMap
+							saveChar.XPos = loginX
+							saveChar.YPos = loginY
+							saveChar.TCharacterState.XPos = loginX
+							saveChar.TCharacterState.YPos = loginY
 						}
 					} else if IsEphemeralMap(gl.zMap) {
-						// Nunca sobrescribir TownName en MySQL con clave efímera de instancia/tutorial/SystemMap
+						// Nunca sobrescribir TownName/XPos/YPos en MySQL con clave/coords efímeras de instancia/tutorial/SystemMap
 						retMap, retX, retY := SafeReturnPosForInstance(gl.zMap.handler, p, gl.zMap)
 						if retMap != "" {
-							p.Char.TownName = retMap
-							p.Char.TCharacterState.XPos = retX
-							p.Char.TCharacterState.YPos = retY
+							saveChar.TownName = retMap
+							saveChar.XPos = retX
+							saveChar.YPos = retY
+							saveChar.TCharacterState.XPos = retX
+							saveChar.TCharacterState.YPos = retY
 							_ = gl.zMap.handler.charRepo.SaveCharLocation(p.Char.ID, retMap, retX, retY, p.Rotation)
 						}
 					} else {
 						if gl.zMap.MapID != "" {
 							p.Char.TownName = gl.zMap.MapID
+							saveChar.TownName = gl.zMap.MapID
 						}
 						p.Char.TCharacterState.XPos = p.Char.XPos
 						p.Char.TCharacterState.YPos = p.Char.YPos
+						saveChar.TCharacterState.XPos = p.Char.XPos
+						saveChar.TCharacterState.YPos = p.Char.YPos
 						_ = gl.zMap.handler.charRepo.SaveCharLocation(p.Char.ID, p.Char.TownName, p.Char.XPos, p.Char.YPos, p.Rotation)
 					}
-					_ = gl.zMap.handler.charRepo.SaveCharStats(p.Char.ID, int16(p.Char.CurHP), int16(p.Char.CurSP), p.StonesHP, p.StonesSP)
-					_ = gl.zMap.handler.charRepo.UpdateCharacter(p.Char)
+					_ = gl.zMap.handler.charRepo.SaveCharStats(p.Char.ID, clampHP16(p.Char.CurHP), clampHP16(p.Char.CurSP), p.StonesHP, p.StonesSP)
+					_ = gl.zMap.handler.charRepo.UpdateCharacter(&saveChar)
 					p.LastSaveAt = now
 				}
 			}

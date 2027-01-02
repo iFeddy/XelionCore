@@ -1659,13 +1659,29 @@ func (p *ZonePlayer) RecalculateEquipmentStatsWithDetails(itemStore *item.Store,
 	p.RecalculateBaseVitals(ds)
 }
 
+// clampHP16 acota un valor entero de HP/SP al rango no-negativo de int16 [0..32767]
+// para llamadas a SaveCharStats sin riesgo de desbordamiento negativo en niveles altos.
+func clampHP16(v int) int16 {
+	if v < 0 {
+		return 0
+	}
+	if v > 32767 {
+		return 32767
+	}
+	return int16(v)
+}
+
 // WriteLook serializa la apariencia visual del avatar según PROTO_AVATAR_SHAPE_INFO (4 bytes).
 func (p *ZonePlayer) WriteLook(pw *protocol.PacketWriter) {
 	var genderBit byte = 0
 	if p.Char.Male {
 		genderBit = 1
 	}
-	val := byte((1 & 0x03) | ((p.Char.Job & 0x1F) << 2) | ((genderBit & 0x01) << 7))
+	race := p.Char.Race
+	if race == 0 {
+		race = 1
+	}
+	val := byte((race & 0x03) | ((p.Char.Job & 0x1F) << 2) | ((genderBit & 0x01) << 7))
 	pw.WriteByte(val)
 	pw.WriteByte(p.Char.Hair)
 	pw.WriteByte(p.Char.HairColor)

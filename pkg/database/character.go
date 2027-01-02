@@ -481,7 +481,9 @@ func (c *Character) SyncToCanonical() {
 	c.TCharacterShape.HairColor = c.HairColor
 	c.TCharacterShape.Face = c.Face
 
-	c.TCharacterState.Map = c.Map
+	if c.Map != 0 || c.TCharacterState.Map == 0 {
+		c.TCharacterState.Map = c.Map
+	}
 	c.TCharacterState.XPos = c.XPos
 	c.TCharacterState.YPos = c.YPos
 	if c.TCharacterState.Rotation == 0 {

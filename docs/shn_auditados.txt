@@ -167,3 +167,22 @@ data/KQTeam.shn                  # 8 filas     | 24B      (8/8 cols: ID, MaxMemb
 data/KQVoteMajorityRate.shn      # 2 filas     | 3B       (1/1 col: VoteAgreeRate [70, 50] con clamp seguro para VoteCount >= len en VoteProcessing)
 data/Client/KQVoteDesc.shn       # 4 filas     | 323B     (3 cols | Referencia cliente: ID, KQVoteTitle, KQVoteDescription para nVoteType en 0x5829)
 data/Client/KingdomQuestDesc.shn # 39 filas    | 3B var   (1 col | Referencia cliente: Desc VARSTR indexada localmente por KQ ID)
+
+## Departamento de Personaje, Avatares, Opciones y Persistencia MySQL / SPs (NC_CHAR Dept 04, NC_AVATAR Dept 05, NC_CHARSAVE Dept 16, NC_CHAR_OPTION Dept 28 + Fase 28)
+# Nota: Auditoría 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + re/pdo/WorldManager.pdb + database/procedures_character.sql + verify_c2s_s2c_pdb_contracts.py (0 discrepancias).
+# Recursos JSON verificados: data/World/ClassParam/*.json (27/27 clases, niveles 1..150, 34 campos), data/World/Combat/ExpTable.json, ExpRecalculation.json, FreeStatTable.json, data/default_character_data.json, data/tutorial_character_data.json.
+# Features custom preservadas intactas: charselect_info.go (0xFC01/0xFC02), attendance.go (AttendanceReward.json), shop.go (Item Mall).
+
+data/ClassName.shn               # 28 filas    | 55B      (4 cols: ClassID, acPrefix, acEngName -> WorldDataStore.classNames; acLocalName localización cliente)
+data/RaceNameInfo.shn            # 4 filas     | 39B      (4 cols: RaceID 1=Human/2=Elf/3=DarkElf -> WriteLook en pkg/server/zone/character.go usando p.Char.Race)
+data/FaceInfo.shn                # 87 filas    | 60B      (27 cols: ID, Grade != 255/==0 -> ValidateAppearance/ValidateStyleChange en static_data.go; FM_*/FT_* índices de malla cliente)
+data/HairInfo.shn                # 90 filas    | 490B     (30 cols: ID, Grade != 255/==0 -> ValidateAppearance/ValidateStyleChange en static_data.go; fighter..Sentinel flags de modelo cliente)
+data/HairColorInfo.shn           # 56 filas    | 64B      (5 cols: ID, Grade != 255/==0 -> ValidateAppearance/ValidateStyleChange en static_data.go; textura cliente)
+data/ColorInfo.shn               # 55 filas    | 9B       (4 cols: eColorID, ColorR/G/B cargada en DataStore; paleta RGB cliente)
+data/BadNameFilter.shn           # 1175 filas  | 38B      (2/2 cols: BadName, Type [346 exactos Type=0, 829 subcadenas Type=1] -> LoadBadNameFilter/IsBadName)
+data/JobEquipInfo.shn            # 5 filas     | 230B     (8 cols: equipamiento base de referencia por clase; creación real vía default_character_data.json / tutorial_character_data.json)
+data/ErrorCodeTable.shn          # 709 filas   | 70B      (2 cols | Referencia cliente: ErrorCode, ErrorMessageIndex)
+data/MsgWorldManager.shn         # 3 filas     | 3B var   (1 col: Desc VARSTR cargada en WorldDataStore.MsgWorldManager)
+data/Client/ChrBasicEquip.shn    # 6 filas     | 8B       (3 cols | Referencia cliente: MSetNo/FSetNo)
+data/Client/ChrCreateEquip.shn   # 12 filas    | 199B     (8 cols | Referencia cliente: preview de equipo en pantalla de creación)
+data/Client/SlanderFilter.shn    # 1227 filas  | 66B      (2 cols | Referencia cliente: Slander -> Alternate)

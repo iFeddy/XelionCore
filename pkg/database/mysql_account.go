@@ -121,12 +121,8 @@ func (r *MySQLAccountRepository) LoginNetmarble(uniID, userID string) (*Account,
 
 // CheckBlock consulta el estado de sanción/bloqueo de una cuenta mediante usp_User_chkBlock.
 func (r *MySQLAccountRepository) CheckBlock(userNo int) (*BlockInfo, error) {
-	var bIsBlock int
-	var sReason sql.NullString
-	var dBlockDate sql.NullTime
-
-	err := r.db.QueryRow("CALL usp_User_chkBlock(?)", userNo).
-		Scan(&bIsBlock, &sReason, &dBlockDate)
+	var ret int
+	err := r.db.QueryRow("CALL usp_User_chkBlock(?, @out_RET)", userNo).Scan(&ret)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return &BlockInfo{UserNo: userNo, IsBlock: 0}, nil
@@ -134,17 +130,14 @@ func (r *MySQLAccountRepository) CheckBlock(userNo int) (*BlockInfo, error) {
 		return nil, fmt.Errorf("usp_User_chkBlock failed: %w", err)
 	}
 
-	info := &BlockInfo{
+	isBlock := 0
+	if ret == 0 {
+		isBlock = 1
+	}
+	return &BlockInfo{
 		UserNo:  userNo,
-		IsBlock: bIsBlock,
-	}
-	if sReason.Valid {
-		info.Reason = sReason.String
-	}
-	if dBlockDate.Valid {
-		info.BlockDate = dBlockDate.Time
-	}
-	return info, nil
+		IsBlock: isBlock,
+	}, nil
 }
 
 // GetAccountByUsername recupera los datos completos del perfil de tUser mediante usp_User_getUser.
@@ -211,7 +204,7 @@ func (r *MySQLAccountRepository) CreateAccount(username, password string) (*Acco
 	}
 
 	// Inicializar registro de opciones de usuario
-	_, _ = r.db.Exec("CALL usp_User_insertOption(?, '', '', '', '', '')", newUserNo)
+	_, _ = r.db.Exec("CALL usp_User_insertOption(?, '', '', '', 0, '', 0, '', '')", newUserNo)
 
 	acc := &Account{
 		ID:       newUserNo,
@@ -232,7 +225,11 @@ func (r *MySQLAccountRepository) UpdatePassword(userNo int, newPassword string) 
 		pwHash = hex.EncodeToString(h[:])
 	}
 
-	_, err := r.db.Exec("CALL usp_User_updatePassword(?, ?)", userNo, pwHash)
+	prevPW := ""
+	if acc, errAcc := r.GetAccountByUserNo(userNo); errAcc == nil && acc != nil {
+		prevPW = acc.Password
+	}
+	_, err := r.db.Exec("CALL usp_User_updatePassword(?, ?, ?, '127.0.0.1')", userNo, prevPW, pwHash)
 	if err != nil {
 		return fmt.Errorf("usp_User_updatePassword failed: %w", err)
 	}
@@ -250,7 +247,7 @@ func (r *MySQLAccountRepository) DeleteAccount(userNo int) error {
 
 // SetDrawComment registra el motivo de baja en tDrawComment mediante usp_User_setDrawComment.
 func (r *MySQLAccountRepository) SetDrawComment(userNo int, comment string) error {
-	_, err := r.db.Exec("CALL usp_User_setDrawComment(?, ?)", userNo, comment)
+	_, err := r.db.Exec("CALL usp_User_setDrawComment(?, 0, ?, '127.0.0.1')", userNo, comment)
 	if err != nil {
 		return fmt.Errorf("usp_User_setDrawComment failed: %w", err)
 	}
@@ -259,7 +256,7 @@ func (r *MySQLAccountRepository) SetDrawComment(userNo int, comment string) erro
 
 // SetChannelLog registra el canal seleccionado en tChannelLog mediante usp_User_setChannelLog.
 func (r *MySQLAccountRepository) SetChannelLog(userNo int, channelID int) error {
-	_, err := r.db.Exec("CALL usp_User_setChannelLog(?, ?)", userNo, channelID)
+	_, err := r.db.Exec("CALL usp_User_setChannelLog(?, ?, DATE_FORMAT(NOW(), '%Y-%m-%d'))", userNo, fmt.Sprintf("%d", channelID))
 	if err != nil {
 		return fmt.Errorf("usp_User_setChannelLog failed: %w", err)
 	}
@@ -268,12 +265,12 @@ func (r *MySQLAccountRepository) SetChannelLog(userNo int, channelID int) error 
 
 // CheckPcbangIP verifica si una dirección IP pertenece a un cibercafé/PC Bang mediante usp_Pcbang_chkIP.
 func (r *MySQLAccountRepository) CheckPcbangIP(ip string) (bool, error) {
-	var isPcbang int
-	err := r.db.QueryRow("CALL usp_Pcbang_chkIP(?)", ip).Scan(&isPcbang)
+	var pcbangNo int
+	err := r.db.QueryRow("CALL usp_Pcbang_chkIP(?, @out_nPcbangNo)", ip).Scan(&pcbangNo)
 	if err != nil {
 		return false, fmt.Errorf("usp_Pcbang_chkIP failed: %w", err)
 	}
-	return isPcbang == 1, nil
+	return pcbangNo > 0, nil
 }
 
 // GetWebKey recupera la clave de autenticación web de tUserKey mediante p_UserKey_Get_FromAccount.
@@ -353,29 +350,30 @@ func (r *MySQLAccountRepository) SetReturnUserItem(userNo int, itemNo ...int) er
 // LoginOutspark autentica un usuario mediante su LogonToken de Outspark invocando usp_UserKey_AuthenticateToken.
 func (r *MySQLAccountRepository) LoginOutspark(token string, ip string) (*Account, error) {
 	var (
-		outUserNo int
-		outAdmin  byte
-		outBlock  byte
 		nRet      int
+		outUserNo int
+		outUserID string
+		outAdmin  byte
 	)
-	err := r.db.QueryRow("CALL usp_UserKey_AuthenticateToken(?, ?, @u, @a, @b, @r)", token, ip).
-		Scan(&outUserNo, &outAdmin, &outBlock, &nRet)
+	err := r.db.QueryRow("CALL usp_UserKey_AuthenticateToken(?, ?)", token, ip).
+		Scan(&nRet, &outUserNo, &outUserID, &outAdmin)
 	if err != nil {
 		return nil, fmt.Errorf("usp_UserKey_AuthenticateToken failed: %w", err)
 	}
+	if nRet == -3 {
+		return nil, ErrAccountBlocked
+	}
 	if nRet != 0 || outUserNo <= 0 {
 		return nil, fmt.Errorf("outspark authentication failed (ret=%d)", nRet)
-	}
-	if outBlock != 0 {
-		return nil, ErrAccountBlocked
 	}
 
 	acc, err := r.GetAccountByUserNo(outUserNo)
 	if err != nil {
 		return &Account{
-			ID:     outUserNo,
-			Admin:  outAdmin,
-			Banned: false,
+			ID:       outUserNo,
+			Username: outUserID,
+			Admin:    outAdmin,
+			Banned:   false,
 		}, nil
 	}
 	acc.Admin = outAdmin
@@ -478,7 +476,7 @@ func (r *MySQLAccountRepository) CreateAccountWithIP(username, password, ip stri
 		return nil, ErrAccountExists
 	}
 
-	_, _ = r.db.Exec("CALL usp_User_insertOption(?, '', '', '', '', '')", newUserNo)
+	_, _ = r.db.Exec("CALL usp_User_insertOption(?, '', '', '', 0, '', 0, '', '')", newUserNo)
 
 	acc := &Account{
 		ID:       newUserNo,

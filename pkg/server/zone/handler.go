@@ -712,6 +712,8 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 				retMap, retX, retY := SafeReturnPosForInstance(h, player, player.CurrentMap)
 				if retMap != "" {
 					player.Char.TownName = retMap
+					player.Char.XPos = retX
+					player.Char.YPos = retY
 					player.Char.TCharacterState.XPos = retX
 					player.Char.TCharacterState.YPos = retY
 					_ = h.charRepo.SaveCharLocation(player.Char.ID, retMap, retX, retY, player.Rotation)
@@ -722,7 +724,7 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 				player.Char.TCharacterState.YPos = player.Char.YPos
 				_ = h.charRepo.SaveCharLocation(player.Char.ID, mapID, player.Char.XPos, player.Char.YPos, player.Rotation)
 			}
-			_ = h.charRepo.SaveCharStats(player.Char.ID, int16(player.Char.CurHP), int16(player.Char.CurSP), player.StonesHP, player.StonesSP)
+			_ = h.charRepo.SaveCharStats(player.Char.ID, clampHP16(player.Char.CurHP), clampHP16(player.Char.CurSP), player.StonesHP, player.StonesSP)
 			_ = h.charRepo.SaveCharLevelExp(player.Char.ID, int16(player.Char.Level), player.Char.TCharacterState.Exp)
 			_ = h.charRepo.SaveCharMoney(player.Char.ID, player.Char.TCharacterState.Money)
 
@@ -1125,16 +1127,27 @@ func (h *Handler) sendInGameChunk(p *ZonePlayer) {
 
 	// 9. 0x103D - PROTO_NC_CHAR_CLIENT_SKILL_CMD (Solo si tiene skills activas, con PartMark = 3)
 	if len(activeSkills) > 0 {
+		restEmpow := p.MaxEmpowerPoints() - p.TotalEmpowerUsed()
+		if restEmpow < 0 {
+			restEmpow = 0
+		}
+		if restEmpow > 255 {
+			restEmpow = 255
+		}
 		skillPkt := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_CLIENT_SKILL_CMD)
-		skillPkt.WriteByte(0)                           // restempow (1 byte)
+		skillPkt.WriteByte(byte(restEmpow))             // restempow (1 byte)
 		skillPkt.WriteByte(3)                           // PartMark = 3 (first=1 | last=1, 1 byte)
 		skillPkt.WriteUint16(uint16(len(activeSkills))) // nMaxNum (2 bytes)
 		skillPkt.WriteUint32(uint32(p.Char.ID))         // chrregnum (4 bytes)
 		skillPkt.WriteUint16(uint16(len(activeSkills))) // number (2 bytes)
 		for _, sk := range activeSkills {
+			empow := uint16(sk.SkillPowerDemage&0x0F) |
+				(uint16(sk.SkillPowerSP&0x0F) << 4) |
+				(uint16(sk.SkillPowerKeepTime&0x0F) << 8) |
+				(uint16(sk.SkillPowerCoolTime&0x0F) << 12)
 			skillPkt.WriteUint16(sk.SkillNo)               // skillid (2 bytes)
 			skillPkt.WriteUint32(uint32(sk.SkillCoolTime)) // cooltime (4 bytes)
-			skillPkt.WriteUint16(0)                        // empow (2 bytes)
+			skillPkt.WriteUint16(empow)                    // empow (2 bytes: 4 nibbles dmg/sp/keep/cool)
 			skillPkt.WriteUint32(uint32(sk.SkillExp))      // mastery (4 bytes)
 		}
 		_ = p.Client.SendPacket(skillPkt)

@@ -193,7 +193,7 @@ func (h *Handler) handleChangeCharID(client *network.Client, pkt *protocol.Packe
 	}
 	newName = strings.TrimSpace(newName)
 
-	if len(newName) < 3 || len(newName) > 16 {
+	if len(newName) < 3 || len(newName) > 16 || strings.Contains(newName, " ") {
 		resp := protocol.New_PROTO_NC_USER_CONNECTION_CHANGE_CHAR_ID_ACK(1, slot, newName)
 		_ = client.SendPacket(resp)
 		return
@@ -305,7 +305,7 @@ func (h *Handler) handleSetStyleGetInfo(client *network.Client, _ *protocol.Pack
 			}
 			var count uint16
 			for _, item := range charItems {
-				if item != nil && item.ItemID == couponID {
+				if item != nil && item.StorageType == 9 && item.ItemID == couponID {
 					if item.Flags > 0 {
 						count += uint16(item.Flags)
 					} else {
@@ -397,7 +397,7 @@ func (h *Handler) handleSetStyle(client *network.Client, pkt *protocol.Packet) {
 					continue
 				}
 				for _, it := range charItems {
-					if it != nil && it.ItemID == couponID {
+					if it != nil && it.StorageType == 9 && it.ItemID == couponID {
 						couponItem = it
 						usedGrade = g
 						break
@@ -601,6 +601,38 @@ func (h *Handler) handleImproveSetGameOption(client *network.Client, pkt *protoc
 		}
 	}
 	resp := protocol.New_PROTO_NC_CHAR_OPTION_IMPROVE_SET_GAMEOPTION_ACK(0)
+	_ = client.SendPacket(resp)
+}
+
+// handleImproveInitShortcutData restaura accesos directos mejorados (PROTO_NC_CHAR_OPTION_IMPROVE_INIT_SHORTCUTDATA_REQ - 0x7041).
+func (h *Handler) handleImproveInitShortcutData(client *network.Client, pkt *protocol.Packet) {
+	if !client.IsAuthenticated || client.CharacterID <= 0 {
+		resp := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_OPTION_IMPROVE_INIT_SHORTCUTDATA_ACK)
+		resp.WriteUint16(1)
+		resp.WriteByte(0)
+		_ = client.SendPacket(resp)
+		return
+	}
+	var entries []protocol.SHORT_CUT_DATA
+	if progRepo := h.getProgRepo(); progRepo != nil {
+		if dbEntries, err := progRepo.GetImproveShortCutList(client.CharacterID); err == nil {
+			for _, e := range dbEntries {
+				entries = append(entries, protocol.SHORT_CUT_DATA{
+					SlotNo: e.SlotNo,
+					CodeNo: e.CodeNo,
+					Value:  e.Value,
+				})
+			}
+		}
+	}
+	resp := protocol.NewPacketWriter(protocol.PROTO_NC_CHAR_OPTION_IMPROVE_INIT_SHORTCUTDATA_ACK)
+	resp.WriteUint16(0)
+	resp.WriteByte(byte(len(entries)))
+	for _, e := range entries {
+		resp.WriteByte(e.SlotNo)
+		resp.WriteUint16(e.CodeNo)
+		resp.WriteInt32(e.Value)
+	}
 	_ = client.SendPacket(resp)
 }
 

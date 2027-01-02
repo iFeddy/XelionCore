@@ -1634,7 +1634,7 @@ CREATE PROCEDURE `p_Char_SaveLocation`(
 )
 sp_body: BEGIN
     proc_logic: BEGIN
-        UPDATE tCharacter SET sLoginZone=in_sLoginZone,nLoginZoneX=in_nLoginZoneX,nLoginZoneY=in_nLoginZoneY,nKQHandle=in_nKQHandle,sKQMap=in_sKQMap,nKQX=in_nKQX,nKQY=in_nKQY,dKQDate=NOW() WHERE nCharNo=in_nCharNo;
+        UPDATE tCharacter SET sLoginZone=in_sLoginZone,nLoginZoneX=in_nLoginZoneX,nLoginZoneY=in_nLoginZoneY,nKQHandle=in_nKQHandle,sKQMap=in_sKQMap,nKQX=in_nKQX,nKQY=in_nKQY,dKQDate=IF(in_nKQHandle<>0,NOW(),dKQDate) WHERE nCharNo=in_nCharNo;
         LEAVE proc_logic;
     END proc_logic;
 END$$
@@ -1668,8 +1668,8 @@ CREATE PROCEDURE `p_Char_SaveStat`(
     IN in_nGS INT,
     IN in_nHPS SMALLINT,
     IN in_nSPS SMALLINT,
-    IN in_nHP SMALLINT,
-    IN in_nSP SMALLINT
+    IN in_nHP INT,
+    IN in_nSP INT
 )
 sp_body: BEGIN
     proc_logic: BEGIN
@@ -1718,8 +1718,8 @@ CREATE PROCEDURE `p_Char_SetAllData`(
     IN in_sID VARCHAR(40),
     IN in_nLevel SMALLINT,
     IN in_nExp BIGINT,
-    IN in_nHP SMALLINT,
-    IN in_nSP SMALLINT,
+    IN in_nHP INT,
+    IN in_nSP INT,
     IN in_nAP SMALLINT,
     IN in_nHPS SMALLINT,
     IN in_nSPS SMALLINT,
@@ -1754,7 +1754,7 @@ CREATE PROCEDURE `p_Char_SetAllData`(
 sp_body: BEGIN
     proc_logic: BEGIN
         SET out_nRet = 0;
-        UPDATE tCharacter SET nUserNo=in_nUserNo,nSlotNo=in_nSlotNo,sID=in_sID,nLevel=in_nLevel,nExp=in_nExp,nHP=in_nHP,nSP=in_nSP,nAP=in_nAP,nHPS=in_nHPS,nSPS=in_nSPS,nPS=in_nPS,nGS=in_nGS,nMoney=in_nMoney,nFame=in_nFame,nFlags=in_nFlags,nAdminLevel=in_nAdminLevel,sLoginZone=in_sLoginZone,nLoginZoneX=in_nLoginZoneX,nLoginZoneY=in_nLoginZoneY,nLoginZoneD=in_nLoginZoneD,nPrisonMin=in_nPrisonMin,nPKCount=in_nPKCount,nPKYellowTime=in_nPKYellowTime,nStrength=in_nStrength,nConstitute=in_nConstitute,nDexterity=in_nDexterity,nIntelligence=in_nIntelligence,nMentalPower=in_nMentalPower,nRedistributePoint=in_nRedistributePoint,nPlayMin=in_nPlayMin,nLoginCount=in_nLoginCount,dLastLoginDate=in_dLastLoginDate,dCreateDate=in_dCreateDate,nCreateWorld=in_nCreateWorld,bDeleted=in_bDeleted,dDeletedDate=in_dDeletedDate WHERE nCharNo=in_nCharNo;
+        UPDATE tCharacter SET nUserNo=in_nUserNo,nSlotNo=in_nSlotNo,sID=in_sID,nLevel=in_nLevel,nExp=in_nExp,nHP=in_nHP,nSP=in_nSP,nAP=in_nAP,nHPS=in_nHPS,nSPS=in_nSPS,nPS=in_nPS,nGS=in_nGS,nMoney=in_nMoney,nFame=in_nFame,nFlags=IF(in_nFlags<>0,in_nFlags,nFlags),nAdminLevel=in_nAdminLevel,sLoginZone=in_sLoginZone,nLoginZoneX=in_nLoginZoneX,nLoginZoneY=in_nLoginZoneY,nLoginZoneD=in_nLoginZoneD,nPrisonMin=IF(in_nPrisonMin<>0,in_nPrisonMin,nPrisonMin),nPKCount=in_nPKCount,nPKYellowTime=IF(in_nPKYellowTime<>0,in_nPKYellowTime,nPKYellowTime),nStrength=in_nStrength,nConstitute=in_nConstitute,nDexterity=in_nDexterity,nIntelligence=in_nIntelligence,nMentalPower=in_nMentalPower,nRedistributePoint=in_nRedistributePoint,nPlayMin=IF(in_nPlayMin>0,in_nPlayMin,nPlayMin),nLoginCount=IF(in_nLoginCount>0,in_nLoginCount,nLoginCount),dLastLoginDate=IFNULL(in_dLastLoginDate,dLastLoginDate),dCreateDate=IFNULL(in_dCreateDate,dCreateDate),nCreateWorld=IF(in_nCreateWorld>0,in_nCreateWorld,nCreateWorld),bDeleted=in_bDeleted,dDeletedDate=IFNULL(in_dDeletedDate,dDeletedDate) WHERE nCharNo=in_nCharNo;
         IF NOT EXISTS (SELECT 1 FROM tCharacter WHERE nCharNo=in_nCharNo) THEN
             SET out_nRet=0;
             LEAVE proc_logic;
@@ -2267,7 +2267,7 @@ CREATE PROCEDURE `p_Char_StatPoint_Dec`(
     OUT out_nRet INT
 )
 sp_body: BEGIN
-    DECLARE v_nStatPoint TINYINT;
+    DECLARE v_nStatPoint TINYINT UNSIGNED;
     DECLARE CONTINUE HANDLER FOR NOT FOUND BEGIN END;
 
     proc_logic: BEGIN
