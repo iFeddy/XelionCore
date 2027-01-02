@@ -1,6 +1,7 @@
 package zone
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -124,7 +125,7 @@ func (gl *MapGameLoop) tick100ms() {
 			gl.zMap.handler.TickPetCombat(p, now)
 			gl.zMap.handler.TickActivePetWithDT(p, 0.1)
 		}
-		if p.State == 4 {
+		if p.State == 4 || p.InsideMiniHouseOwner != 0 {
 			gl.tickPlayerHouseRegen(p, 100)
 		}
 		if !p.PendingCeaseFireAt.IsZero() && !now.Before(p.PendingCeaseFireAt) {
@@ -146,19 +147,29 @@ func (gl *MapGameLoop) tick100ms() {
 //   - HPTick / SPTick en milisegundos exactos desde MiniHouse.shn (ej. 1500ms para Lucky Cat, 3000ms para House_MushRoom).
 //   - HPRecovery / SPRecovery en permille de MaxHP / MaxSP (50 = 5% de MaxHP/MaxSP por tick: (MaxHP * HPRecovery) / 1000).
 func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
-	if p == nil || p.Char == nil || p.State != 4 {
+	if p == nil || p.Char == nil || (p.State != 4 && p.InsideMiniHouseOwner == 0) {
 		return
 	}
 	var mhDef *MiniHouseDef
+	var dummyDef *MiniHouseDummyDef
 	if gl.zMap.handler != nil && gl.zMap.handler.dataStore != nil && gl.zMap.handler.dataStore.MiniHouseCatalog != nil {
 		cat := gl.zMap.handler.dataStore.MiniHouseCatalog
-		// p.TentID guarda el Handle oficial de MiniHouse.shn (0=House_MushRoom, 44=GoldCat, 494=WhiteCat01_P).
-		mhDef = cat.ByHandle[p.TentID]
-		if mhDef == nil && p.TentID > 0 {
-			mhDef = cat.ByItemID[p.TentID]
+		houseID := p.TentID
+		if p.InsideMiniHouseOwner != 0 {
+			if st := gl.zMap.handler.currentMiniHouseOf(p); st != nil {
+				houseID = st.HouseID
+			}
+		}
+		// houseID guarda el Handle oficial de MiniHouse.shn (0=House_MushRoom, 44=GoldCat, 494=WhiteCat01_P).
+		mhDef = cat.ByHandle[houseID]
+		if mhDef == nil && houseID > 0 {
+			mhDef = cat.ByItemID[houseID]
 		}
 		if mhDef == nil {
 			mhDef = cat.ByHandle[0] // House_MushRoom (default oficial)
+		}
+		if mhDef != nil && mhDef.DummyType != "" {
+			dummyDef = cat.DummyByIndex[strings.ToLower(mhDef.DummyType)]
 		}
 	}
 
@@ -178,6 +189,20 @@ func (gl *MapGameLoop) tickPlayerHouseRegen(p *ZonePlayer, dtMs uint32) {
 		}
 		if mhDef.SPRecovery > 0 {
 			spPermille = int(mhDef.SPRecovery)
+		}
+	}
+	if dummyDef != nil {
+		if dummyDef.HPTick > 0 {
+			hpTick = dummyDef.HPTick
+		}
+		if dummyDef.SPTick > 0 {
+			spTick = dummyDef.SPTick
+		}
+		if dummyDef.HPRecovery > 0 {
+			hpPermille = int(dummyDef.HPRecovery)
+		}
+		if dummyDef.SPRecovery > 0 {
+			spPermille = int(dummyDef.SPRecovery)
 		}
 	}
 

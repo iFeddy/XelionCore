@@ -6,8 +6,12 @@ Hacé una auditoría exhaustiva del departamento de **Casino, Dados (Dice / Tais
   ```bash
   python3 scripts/audit_dept_fast.py --depts NC_DICE_TAISAI,NC_GAMBLE --shns data/BelongDice.shn,data/DiceGame.shn,data/DiceDividind.shn,data/DiceRate.shn,data/GBBanTime.shn,data/GBDiceDividind.shn,data/GBDiceGame.shn,data/GBDiceRate.shn,data/GBEventCode.shn,data/GBExchangeMaxCoin.shn,data/GBHouse.shn,data/GBJoinGameMember.shn,data/GBReward.shn,data/GBTaxRate.shn,data/GBSMAll.shn,data/GBSMBetCoin.shn,data/GBSMCardRate.shn,data/GBSMCenter.shn,data/GBSMGroup.shn,data/GBSMJPRate.shn,data/GBSMLine.shn,data/GBSMNPC.shn --go pkg/server/zone/casino.go --max-pdb 40 ; go test -v -count=1 ./pkg/server/zone -run "^TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine$"
   ```
-- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Leé `pkg/server/zone/casino.go` (1,166 líneas, entra en 2 `read_file` paralelos) y ubicá con `rg -n` únicamente `UseItemGBCoin` en `items_use_effects.go`, los ticks de casino en `gameloop.go`, el test `TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine` y los SPs de `CasinoCoin` en `procedures_character.sql`.
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Leé `pkg/server/zone/casino.go` (1,166 líneas, entra en 2 `read_file` paralelos) y ubicá con `grep -nE` únicamente `UseItemGBCoin` en `items_use_effects.go`, los ticks de casino en `gameloop.go`, el test `TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine` y los SPs de `CasinoCoin` en `procedures_character.sql`.
 - **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` sobre los handlers `sp_NC_DICE_*` y `sp_NC_GAMBLE_*` listados en el Turno 1, agrupando varios por comando.
+- **REGLAS ANTI-FALSO-100% (OBLIGATORIAS en auditoría y al cerrar fixes):**
+  1. **No confundir "cargado en RAM" con "usado en runtime" (Chequeo Inverso):** `audit_dept_fast.py` marca columnas como referenciadas solo por aparecer en el loader. Ejecutá siempre un chequeo inverso (`python3`/`grep`) sobre **todos los campos de los structs de los 22 SHNs de Dice/Gamble/SlotMachine** contra los handlers de runtime (excluyendo el loader) y reportá explícitamente cualquier campo server-side con `0` usos reales.
+  2. **Cero suposiciones en sub-structs o paquetes no expandidos en `Zone.md`:** Si un paquete C2S/S2C contiene un sub-struct o array opaco (`Foo[0]`, `*_INFO`), **PROHIBIDO asumir sus bytes** a partir del código Go existente. Desensamblá el constructor del paquete en `re/XelZone.exe` hasta el `mov word ptr [...], <opcode>` + `push <len>` exactos y validá `len(Payload)` con un test unitario byte a byte al implementar.
+  3. **Limpieza en desconexión, reseteo de sesiones y cero deadlocks:** Verificá que ningún mapa/mutex global tenga re-entrada de locks, que las sesiones de mesa/slot/BelongDice se reseteen limpiamente al reabrirse y que `OnClientDisconnect` / `WarpPlayer` libere mesas/apuestas sin fugas ni pérdida/duplicación de monedas.
 
 ---
 
@@ -17,9 +21,9 @@ Hacé una auditoría exhaustiva del departamento de **Casino, Dados (Dice / Tais
    - **Slot Machine:** `data/GBSMAll.shn`, `data/GBSMBetCoin.shn`, `data/GBSMCardRate.shn`, `data/GBSMCenter.shn`, `data/GBSMGroup.shn`, `data/GBSMJPRate.shn`, `data/GBSMLine.shn`, `data/GBSMNPC.shn`
 
 2. **Código Go, DB y tests a auditar:**
-   - `pkg/server/zone/casino.go`, `handler.go` (solo dispatch `NC_DICE`/`NC_GAMBLE` vía `rg -n`), `gameloop.go` (solo ticks casino/dice vía `rg -n`), `items_use_effects.go` (`UseItemGBCoin`)
+   - `pkg/server/zone/casino.go`, `handler.go` (solo dispatch `NC_DICE`/`NC_GAMBLE` vía `grep -nE`), `gameloop.go` (solo ticks casino/dice vía `grep -nE`), `items_use_effects.go` (`UseItemGBCoin`)
    - `pkg/server/zone/fase15_quests_lua_minihouse_pet_casino_test.go` (solo `TestFase15_CasinoItemDiceTaisaiAndGambleSlotMachine` — diagnosticar si el fallo viene del test o del handler!)
-   - `pkg/database/` y `database/procedures_character.sql` (solo persistencia de CasinoCoins / premios / jackpot / bans vía `rg -n`)
+   - `pkg/database/` y `database/procedures_character.sql` (solo persistencia de CasinoCoins / premios / jackpot / bans vía `grep -nE`)
 
 3. **Qué chequear sin omitir nada:**
    - Todos los handlers C2S y S2C de `NC_DICE_TAISAI` (46 opcodes) y `NC_GAMBLE` (80 opcodes): ingreso a mesas (`GBHouse.shn`, `GBJoinGameMember.shn`), tiempos de ban/salida (`GBBanTime.shn`), cambio Cen <-> CasinoCoin (`GBExchangeMaxCoin.shn`, `GBTaxRate.shn`), pagos y probabilidades reales de Dados (`DiceGame`, `DiceDividind`, `DiceRate`, `GBDice*`), y líneas/cartas/apuestas/jackpot reales de Slot Machines (`GBSM*.shn`).

@@ -905,10 +905,13 @@ func (c *GTICatalog) BreedMobForInx(inxName string) string {
 	return c.BreedMobByInx[strings.ToLower(strings.TrimSpace(inxName))]
 }
 
-// MiniHouseDef define un tipo de MiniHouse desde MiniHouse.shn.
+// MiniHouseDef define un tipo de MiniHouse desde MiniHouse.shn (11/11 cols).
 type MiniHouseDef struct {
 	Handle     uint16
 	ItemID     uint16
+	ItemInx    string
+	DummyType  string
+	Backimage  string
 	KeepHours  uint32
 	HPTick     uint32
 	SPTick     uint32
@@ -918,37 +921,164 @@ type MiniHouseDef struct {
 	Slots      uint16
 }
 
-// MiniHouseFurnitureDef define un mueble de MiniHouseFurniture.shn.
+// MiniHouseDummyDef define una fila de MiniHouseDummy.shn (16/16 cols).
+type MiniHouseDummyDef struct {
+	No           uint16
+	Index        string
+	IconFileName string
+	IconNum      uint16
+	HPTick       uint32
+	SPTick       uint32
+	HPRecovery   uint32
+	SPRecovery   uint32
+	Casting      uint32
+	Slots        uint8
+	HouseAType   string
+	HouseALoc    uint32
+	HouseBType   string
+	HouseBLoc    uint32
+	HouseCType   string
+	HouseCLoc    uint32
+}
+
+// MiniHouseEndureDef define los 4 umbrales de durabilidad de MiniHouseEndure.shn (5/5 cols).
+type MiniHouseEndureDef struct {
+	Handle uint16
+	Endure [4]uint16
+}
+
+// MiniHouseFurnitureDef define un mueble de MiniHouseFurniture.shn (17/17 cols).
 type MiniHouseFurnitureDef struct {
+	Handle         uint16
+	ItemID         uint16
+	ItemInx        string
+	FurnitureType  string
+	InvenType      string
+	GameType       uint32
+	CanSet         bool
+	Backimage      string
+	Wall           bool
+	Bottom         bool
+	Ceiling        bool
+	IsAnimation    bool
+	Weight         uint16
+	KeepTimeHour   uint16
+	KeepTimeEndure uint16
+	Grip           uint8
+	MaxSlot        uint8
+	MHEmotionID    uint8
+	Endure         uint32
+	ObjEffectID    uint32
+}
+
+// MiniHouseFurnitureObjEffectDef define un efecto de mueble de MiniHouseFurnitureObjEffect.shn (18/18 cols).
+type MiniHouseFurnitureObjEffectDef struct {
+	Handle      uint16
 	ItemID      uint16
-	Endure      uint32
-	ObjEffectID uint32
+	ItemInx     string
+	EffectEnum  uint32
+	EffectIndex string
+	ApplyRange  [5]uint32
+	UseRange    [5]uint32
+	NeedItem    string
+	NeedItemID  uint16
+	NeedMoney   uint32
+	EffectName  string
+	EffectSound string
 }
 
-// MiniHouseCatalog almacena definiciones de MiniHouse.shn, Furniture, Endure, ObjEffect y Ani.
+// MiniHouseObjAniDef define una animación de objeto de MiniHouseObjAni.shn (14/14 cols).
+type MiniHouseObjAniDef struct {
+	Handle           uint16
+	ItemID           uint16
+	AniGroupIDMaxNum uint8
+	AniGroupID       uint16
+	EventCode        uint32
+	NextAniHandle    uint16
+	ActorMaxNum      uint8
+	Actors           [3]uint32
+	ActeeMaxNum      uint8
+	Actees           [3]uint32
+}
+
+// MHEmotionDef referencia de data/Client/MHEmotion.shn (8/8 cols).
+type MHEmotionDef struct {
+	MHEmotionID    uint16
+	ActionViewInfo uint8
+	ActionIndex    uint8
+	EventCode      uint32
+	LegEventCode   uint32
+	Name           string
+	IconIndex      uint8
+	IconFile       string
+}
+
+// MiniHouseCatalog almacena definiciones completas de MiniHouse*.shn y MHEmotion.shn.
 type MiniHouseCatalog struct {
-	ByItemID    map[uint16]*MiniHouseDef
-	ByHandle    map[uint16]*MiniHouseDef
-	Furniture   map[uint16]*MiniHouseFurnitureDef
-	EndureByID  map[uint16]uint32
-	ValidEmotes map[uint16]bool
+	ByItemID        map[uint16]*MiniHouseDef
+	ByHandle        map[uint16]*MiniHouseDef
+	DummyByNo       map[uint16]*MiniHouseDummyDef
+	DummyByIndex    map[string]*MiniHouseDummyDef
+	EndureByHandle  map[uint16]*MiniHouseEndureDef
+	EndureByID      map[uint16]uint32
+	Furniture       map[uint16]*MiniHouseFurnitureDef
+	FurnitureByHnd  map[uint16]*MiniHouseFurnitureDef
+	ObjEffectByHnd  map[uint16]*MiniHouseFurnitureObjEffectDef
+	ObjEffectByItem map[uint16][]*MiniHouseFurnitureObjEffectDef
+	ObjAniByHandle  map[uint16]*MiniHouseObjAniDef
+	ObjAniByItem    map[uint16][]*MiniHouseObjAniDef
+	EmotionsByID    map[uint16]*MHEmotionDef
+	ValidEmotes     map[uint16]bool
 }
 
-// BuildMiniHouseCatalog indexa todas las tablas MiniHouse*.shn.
+// CalcEndureGrade calcula el grado oficial de durabilidad (0..4) según MiniHouseEndure.shn.
+// 0 = sin degradación / máximo (o permanente), 1..4 = tramos de degradación según Endure[0..3].
+func (c *MiniHouseCatalog) CalcEndureGrade(endureHandle uint16, remainHours uint32) uint8 {
+	if c == nil || endureHandle == 0 {
+		return 0
+	}
+	ed := c.EndureByHandle[endureHandle]
+	if ed == nil {
+		return 0
+	}
+	for i := 0; i < 4; i++ {
+		if ed.Endure[i] > 0 && remainHours >= uint32(ed.Endure[i]) {
+			return uint8(i)
+		}
+	}
+	return 4
+}
+
+// BuildMiniHouseCatalog indexa todas las tablas MiniHouse*.shn (+ Client/MHEmotion.shn).
 func BuildMiniHouseCatalog(ds *DataStore, dataDir string) *MiniHouseCatalog {
 	cat := &MiniHouseCatalog{
-		ByItemID:    make(map[uint16]*MiniHouseDef),
-		ByHandle:    make(map[uint16]*MiniHouseDef),
-		Furniture:   make(map[uint16]*MiniHouseFurnitureDef),
-		EndureByID:  make(map[uint16]uint32),
-		ValidEmotes: make(map[uint16]bool),
+		ByItemID:        make(map[uint16]*MiniHouseDef),
+		ByHandle:        make(map[uint16]*MiniHouseDef),
+		DummyByNo:       make(map[uint16]*MiniHouseDummyDef),
+		DummyByIndex:    make(map[string]*MiniHouseDummyDef),
+		EndureByHandle:  make(map[uint16]*MiniHouseEndureDef),
+		EndureByID:      make(map[uint16]uint32),
+		Furniture:       make(map[uint16]*MiniHouseFurnitureDef),
+		FurnitureByHnd:  make(map[uint16]*MiniHouseFurnitureDef),
+		ObjEffectByHnd:  make(map[uint16]*MiniHouseFurnitureObjEffectDef),
+		ObjEffectByItem: make(map[uint16][]*MiniHouseFurnitureObjEffectDef),
+		ObjAniByHandle:  make(map[uint16]*MiniHouseObjAniDef),
+		ObjAniByItem:    make(map[uint16][]*MiniHouseObjAniDef),
+		EmotionsByID:    make(map[uint16]*MHEmotionDef),
+		ValidEmotes:     make(map[uint16]bool),
 	}
-	resolveItemInx := func(r shn.Row) uint16 {
-		itemInx := strings.TrimSpace(r.GetString("ItemID"))
+	resolveItemByName := func(itemInx string) uint16 {
+		itemInx = strings.TrimSpace(itemInx)
 		if itemInx != "" && ds.ItemStore != nil {
 			if info, ok := ds.ItemStore.GetItemInfoByName(itemInx); ok && info != nil {
 				return info.ID
 			}
+		}
+		return 0
+	}
+	resolveItemInx := func(r shn.Row) uint16 {
+		if id := resolveItemByName(r.GetString("ItemID")); id > 0 {
+			return id
 		}
 		if v := uint16(r.GetInt("ItemID")); v > 0 {
 			return v
@@ -958,10 +1088,14 @@ func BuildMiniHouseCatalog(ds *DataStore, dataDir string) *MiniHouseCatalog {
 	if f := ds.loadSHNWithFallback(dataDir, "MiniHouse"); f != nil {
 		for _, r := range f.Rows {
 			hnd := uint16(r.GetInt("Handle"))
+			itemInx := strings.TrimSpace(r.GetString("ItemID"))
 			itemID := resolveItemInx(r)
 			def := &MiniHouseDef{
 				Handle:     hnd,
 				ItemID:     itemID,
+				ItemInx:    itemInx,
+				DummyType:  strings.TrimSpace(r.GetString("DummyType")),
+				Backimage:  strings.TrimSpace(r.GetString("Backimage")),
 				KeepHours:  uint32(r.GetInt("KeepTime_Hour")),
 				HPTick:     uint32(r.GetInt("HPTick")),
 				SPTick:     uint32(r.GetInt("SPTick")),
@@ -976,46 +1110,181 @@ func BuildMiniHouseCatalog(ds *DataStore, dataDir string) *MiniHouseCatalog {
 			cat.ByHandle[def.Handle] = def
 		}
 	}
+	if fd := ds.loadSHNWithFallback(dataDir, "MiniHouseDummy"); fd != nil {
+		for _, r := range fd.Rows {
+			d := &MiniHouseDummyDef{
+				No:           uint16(r.GetInt("No")),
+				Index:        strings.TrimSpace(r.GetString("Index")),
+				IconFileName: strings.TrimSpace(r.GetString("IconFileName")),
+				IconNum:      uint16(r.GetInt("nIconNum")),
+				HPTick:       uint32(r.GetInt("HPTick")),
+				SPTick:       uint32(r.GetInt("SPTick")),
+				HPRecovery:   uint32(r.GetInt("HPRecovery")),
+				SPRecovery:   uint32(r.GetInt("SPRecovery")),
+				Casting:      uint32(r.GetInt("Casting")),
+				Slots:        uint8(r.GetInt("Slot")),
+				HouseAType:   strings.TrimSpace(r.GetString("HouseAType")),
+				HouseALoc:    uint32(r.GetInt("HouseALoc")),
+				HouseBType:   strings.TrimSpace(r.GetString("HouseBType")),
+				HouseBLoc:    uint32(r.GetInt("HouseBLoc")),
+				HouseCType:   strings.TrimSpace(r.GetString("HouseCType")),
+				HouseCLoc:    uint32(r.GetInt("HouseCLoc")),
+			}
+			cat.DummyByNo[d.No] = d
+			if d.Index != "" {
+				cat.DummyByIndex[strings.ToLower(d.Index)] = d
+			}
+		}
+	}
 	if fe := ds.loadSHNWithFallback(dataDir, "MiniHouseEndure"); fe != nil {
 		for _, r := range fe.Rows {
-			id := resolveItemInx(r)
-			if id == 0 {
-				id = uint16(r.GetIntAt(0))
+			hnd := uint16(r.GetInt("Handle"))
+			if hnd == 0 {
+				hnd = uint16(r.GetIntAt(0))
 			}
-			val := uint32(r.GetInt("Endure"))
-			if val == 0 {
-				val = uint32(r.GetInt("MaxEndure"))
+			ed := &MiniHouseEndureDef{Handle: hnd}
+			for i := 0; i < 4; i++ {
+				if r.ColumnCount() > i+1 {
+					ed.Endure[i] = uint16(r.GetIntAt(i + 1))
+				}
 			}
-			if id > 0 {
-				cat.EndureByID[id] = val
+			cat.EndureByHandle[hnd] = ed
+			if ed.Endure[0] > 0 {
+				cat.EndureByID[hnd] = uint32(ed.Endure[0])
 			}
 		}
 	}
 	if ff := ds.loadSHNWithFallback(dataDir, "MiniHouseFurniture"); ff != nil {
 		for _, r := range ff.Rows {
+			hnd := uint16(r.GetInt("Handle"))
+			itemInx := strings.TrimSpace(r.GetString("ItemID"))
 			id := resolveItemInx(r)
 			if id == 0 {
-				id = uint16(r.GetIntAt(0))
+				id = hnd
+			}
+			keepHour := uint16(r.GetInt("KeepTime_Hour"))
+			keepEndure := uint16(r.GetInt("KeepTime_Endure"))
+			endureVal := uint32(keepHour)
+			if endureVal == 0 && keepEndure > 0 {
+				endureVal = cat.EndureByID[keepEndure]
+			}
+			emoID := uint8(r.GetInt("MHEmotionID"))
+			def := &MiniHouseFurnitureDef{
+				Handle:         hnd,
+				ItemID:         id,
+				ItemInx:        itemInx,
+				FurnitureType:  strings.TrimSpace(r.GetString("FurnitureType")),
+				InvenType:      strings.TrimSpace(r.GetString("InvenType")),
+				GameType:       uint32(r.GetInt("GameType")),
+				CanSet:         r.GetInt("CanSet") != 0,
+				Backimage:      strings.TrimSpace(r.GetString("Backimage")),
+				Wall:           r.GetInt("WALL") != 0,
+				Bottom:         r.GetInt("BOTTOM") != 0,
+				Ceiling:        r.GetInt("CEILING") != 0,
+				IsAnimation:    r.GetInt("IsAnimation") != 0,
+				Weight:         uint16(r.GetInt("Weight")),
+				KeepTimeHour:   keepHour,
+				KeepTimeEndure: keepEndure,
+				Grip:           uint8(r.GetInt("Grip")),
+				MaxSlot:        uint8(r.GetInt("MaxSlot")),
+				MHEmotionID:    emoID,
+				Endure:         endureVal,
 			}
 			if id > 0 {
-				endure := uint32(r.GetInt("Endure"))
-				if endure == 0 {
-					endure = cat.EndureByID[id]
+				cat.Furniture[id] = def
+			}
+			cat.FurnitureByHnd[hnd] = def
+			if emoID > 0 {
+				cat.ValidEmotes[uint16(emoID)] = true
+			}
+		}
+	}
+	if foe := ds.loadSHNWithFallback(dataDir, "MiniHouseFurnitureObjEffect"); foe != nil {
+		for _, r := range foe.Rows {
+			hnd := uint16(r.GetInt("Handle"))
+			itemInx := strings.TrimSpace(r.GetString("ItemID"))
+			itemID := resolveItemInx(r)
+			needItem := strings.TrimSpace(r.GetString("NeedItem"))
+			eff := &MiniHouseFurnitureObjEffectDef{
+				Handle:      hnd,
+				ItemID:      itemID,
+				ItemInx:     itemInx,
+				EffectEnum:  uint32(r.GetInt("EffectEnum")),
+				EffectIndex: strings.TrimSpace(r.GetString("EffectIndex")),
+				NeedItem:    needItem,
+				NeedItemID:  resolveItemByName(needItem),
+				NeedMoney:   uint32(r.GetInt("NeedMoney")),
+				EffectName:  strings.TrimSpace(r.GetString("EffectName")),
+				EffectSound: strings.TrimSpace(r.GetString("EffectSound")),
+			}
+			for i := 0; i < 5; i++ {
+				if r.ColumnCount() > 4+i {
+					eff.ApplyRange[i] = uint32(r.GetIntAt(4 + i))
 				}
-				cat.Furniture[id] = &MiniHouseFurnitureDef{
-					ItemID:      id,
-					Endure:      endure,
-					ObjEffectID: uint32(r.GetInt("EffectID")),
+				if r.ColumnCount() > 9+i {
+					eff.UseRange[i] = uint32(r.GetIntAt(9 + i))
+				}
+			}
+			cat.ObjEffectByHnd[hnd] = eff
+			if itemID > 0 {
+				cat.ObjEffectByItem[itemID] = append(cat.ObjEffectByItem[itemID], eff)
+				if fDef := cat.Furniture[itemID]; fDef != nil && fDef.ObjEffectID == 0 {
+					fDef.ObjEffectID = uint32(hnd)
 				}
 			}
 		}
 	}
 	if fa := ds.loadSHNWithFallback(dataDir, "MiniHouseObjAni"); fa != nil {
 		for _, r := range fa.Rows {
-			id := uint16(r.GetIntAt(0))
-			if id > 0 {
-				cat.ValidEmotes[id] = true
+			hnd := uint16(r.GetInt("Handle"))
+			if hnd == 0 {
+				hnd = uint16(r.GetIntAt(0))
 			}
+			ani := &MiniHouseObjAniDef{
+				Handle:           hnd,
+				ItemID:           uint16(r.GetInt("ItemID")),
+				AniGroupIDMaxNum: uint8(r.GetInt("AniGroupIDMaxNum")),
+				AniGroupID:       uint16(r.GetInt("AniGroupID")),
+				EventCode:        uint32(r.GetInt("EventCode")),
+				NextAniHandle:    uint16(r.GetInt("NextAniHandle")),
+				ActorMaxNum:      uint8(r.GetInt("ActorMaxNum")),
+				Actors: [3]uint32{
+					uint32(r.GetInt("Actor01")),
+					uint32(r.GetInt("Actor02")),
+					uint32(r.GetInt("Actor03")),
+				},
+				ActeeMaxNum: uint8(r.GetInt("ActeeMaxNum")),
+				Actees: [3]uint32{
+					uint32(r.GetInt("Actee01")),
+					uint32(r.GetInt("Actee02")),
+					uint32(r.GetInt("Actee03")),
+				},
+			}
+			cat.ObjAniByHandle[hnd] = ani
+			if ani.ItemID > 0 {
+				cat.ObjAniByItem[ani.ItemID] = append(cat.ObjAniByItem[ani.ItemID], ani)
+			}
+		}
+	}
+	// Referencia cliente: data/Client/MHEmotion.shn (8/8 cols)
+	if fm := ds.loadSHNWithFallback(filepath.Join(dataDir, "Client"), "MHEmotion"); fm != nil {
+		for _, r := range fm.Rows {
+			emoID := uint16(r.GetInt("MHEmotionID"))
+			if emoID == 0 {
+				continue
+			}
+			em := &MHEmotionDef{
+				MHEmotionID:    emoID,
+				ActionViewInfo: uint8(r.GetInt("ActionViewInfo")),
+				ActionIndex:    uint8(r.GetInt("ActionIndex")),
+				EventCode:      uint32(r.GetInt("EventCode")),
+				LegEventCode:   uint32(r.GetInt("LegEventCode")),
+				Name:           strings.TrimSpace(r.GetString("Name")),
+				IconIndex:      uint8(r.GetInt("IconIndex")),
+				IconFile:       strings.TrimSpace(r.GetString("IconFile")),
+			}
+			cat.EmotionsByID[emoID] = em
+			cat.ValidEmotes[emoID] = true
 		}
 	}
 	return cat

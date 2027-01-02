@@ -219,3 +219,14 @@ data/GTIGetRateGap.shn               # 3 filas     | 5B       (2/2 cols: ID, Gap
 data/GTIServer.shn                   # 23 filas    | 78B      (7/7 cols: ID, InxName, SubjectTarget, EnemyNumber, GTIActionType, Index, Value -> GTICatalog.ServerByID/Inx + HandleGTIPickup)
 data/View/GTIView.shn                # 20 filas    | 69B      (4/4 cols: ID, InxName, Name, Advantage -> GTICatalog.ViewByID + checksum anti-cheat)
 data/Client/GuildTournamentSkillDesc.shn # 6 filas | 138B     (6 cols | Referencia cliente: MAP_TYPE, Index, IconIndex, IconFile, Name, Description)
+
+## Departamento de MiniHouse — Casas de Descanso y Muebles (NC_MINIHOUSE Dept 35 — 97 opcodes)
+# Nota: Auditoría 1:1 contra re/XelZone.exe (0x00536310, 0x005719F0..0x005769D0) + re/pdo/Zone.pdb + docs/Servicios/Zone.md + TestMiniHouseSHNCatalog_All6ServerSHNsAndClientEmotion + TestMiniHouseAudit_P0P1P2_Parity.
+# Tabla compartida ya listada arriba (ampliada a 5/5 cols con CalcEndureGrade Endure[0..3]): data/MiniHouseEndure.shn.
+
+data/MiniHouse.shn               # 495 filas   | 113B     (11/11 cols: Handle, ItemID, DummyType, Backimage, KeepTime_Hour, HPTick/SPTick, HPRecovery/SPRecovery, Casting, Slot -> BuildMiniHouseCatalog, tickPlayerHouseRegen, handleMiniHouseBuildingReq, resolveBoothSlotSize)
+data/MiniHouseDummy.shn          # 1 fila      | 189B     (16/16 cols: No, Index, IconFileName, nIconNum, HPTick/SPTick, HPRecovery/SPRecovery, Casting, Slot, HouseA/B/CType, HouseA/B/CLoc -> MiniHouseCatalog.DummyByIndex, CHARBRIEFINFO_CAMP, tickPlayerHouseRegen)
+data/MiniHouseFurniture.shn      # 101 filas   | 150B     (17/17 cols: Handle, ItemID, FurnitureType, InvenType, GameType, CanSet, Backimage, WALL/BOTTOM/CEILING, IsAnimation, Weight, KeepTime_Hour, KeepTime_Endure, Grip, MaxSlot, MHEmotionID -> Create/Emotion/Endure/Portal)
+data/MiniHouseFurnitureObjEffect.shn # 13 filas | 212B    (18/18 cols: Handle, ItemID, EffectEnum, EffectIndex, ApplyRange[0..4], UseRange[0..4], NeedItem, NeedMoney, EffectName, EffectSound -> handleMiniHouseFurnitureEffectReq + DeleteMiniHouseEffectResource + AbState)
+data/MiniHouseObjAni.shn         # 200 filas   | 41B      (14/14 cols: Handle, ItemID, AniGroupIDMaxNum, AniGroupID, EventCode, NextAniHandle, ActorMaxNum, Actor01..03, ActeeMaxNum, Actee01..03 -> handleMiniHouseCharActionReq)
+data/Client/MHEmotion.shn        # 117 filas   | 63B      (8/8 cols | Referencia cliente: MHEmotionID, ActionViewInfo, ActionIndex, EventCode, LegEventCode, Name, IconIndex, IconFile -> ValidEmotes en handleMiniHouseFurnitureEmotionReq)

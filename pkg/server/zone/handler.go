@@ -669,6 +669,7 @@ func (h *Handler) OnClientDisconnect(client *network.Client) {
 		h.clearPendingTradeProposals(player)
 		h.cancelTradeSession(player)
 		h.closePlayerBooth(player)
+		h.cleanupPlayerMiniHouseOnDisconnect(player)
 		if player.CurrentMap != nil {
 			// exe: 0x005589D1 (ShinePlayer::so_Unmark -> sp_KQItemDrop)
 			h.sp_KQItemDrop(player)
@@ -2821,20 +2822,8 @@ func (h *Handler) warpPlayerInternal(player *ZonePlayer, targetMapID string, x, 
 			_ = player.Client.SendPacket(pw)
 		}
 	}
-	if player.InsideMiniHouseOwner != 0 {
-		miniHousesMu.Lock()
-		if st, ok := miniHouses[player.InsideMiniHouseOwner]; ok && st != nil {
-			delete(st.Guests, player.MapObjectID)
-		}
-		miniHousesMu.Unlock()
-		player.InsideMiniHouseOwner = 0
-	}
-	if player.Char != nil {
-		miniHousesMu.Lock()
-		if st, ok := miniHouses[player.Char.ID]; ok && st != nil && st.Active {
-			st.Active = false
-		}
-		miniHousesMu.Unlock()
+	if player.InsideMiniHouseOwner != 0 || (player.Char != nil) {
+		h.cleanupPlayerMiniHouseOnDisconnect(player)
 	}
 	if player.DuelOpponentHandle != 0 {
 		if opp := h.findPlayerByHandle(player.DuelOpponentHandle); opp != nil && opp.DuelOpponentHandle == player.MapObjectID {

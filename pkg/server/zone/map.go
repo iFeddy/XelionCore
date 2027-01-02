@@ -2250,6 +2250,13 @@ func (m *ZoneMap) NormalChatWithLinks(p *ZonePlayer, text string, color byte, li
 	if linkCount > 0 && len(linkData) > 0 {
 		pw.WriteBytes(linkData)
 	}
+	// Chat interno aislado dentro de una MiniHouse (dueño + visitantes en la misma casa)
+	if p.InsideMiniHouseOwner != 0 && m.handler != nil {
+		if st := m.handler.currentMiniHouseOf(p); st != nil {
+			m.handler.broadcastMiniHouse(st, pw)
+			return
+		}
+	}
 	m.grid.BroadcastAOI(pw, p.Char.XPos, p.Char.YPos, 0)
 }
 

@@ -334,12 +334,32 @@ func (h *Handler) handleMHFurnitureEndureKitUseReq(client *network.Client, pkt *
 	_ = h.charRepo.FurnitureEndureUpdate(player.Char.ID, kit.ItemKey, 0, int16(kit.Flags), int64(furnHandle), iotEndureEndTime, int64(newEndure))
 	h.consumeItemUnits(player, kit, 1)
 
-	// 0x0057125A..0x005712A1: so_ply_MH_FurnitureEndureUpdate emite PROTO_NC_MINIHOUSE_FURNITURE_ENDURE_CMD (0x8C61, 7B)
+	st := h.currentMiniHouseOf(player)
+	var furItemID uint16
+	if st != nil {
+		miniHousesMu.Lock()
+		st.FurnitureEndure[furnHandle] = newEndure
+		furItemID = st.FurnitureItems[furnHandle]
+		miniHousesMu.Unlock()
+	}
+	endureGrade := h.resolveFurnitureEndureGrade(st, furnHandle, furItemID)
+
+	// Zone.exe so_ply_MH_FurnitureEndureUpdate @ 0x00571265..0x0057128C:
+	// PROTO_NC_MINIHOUSE_FURNITURE_ENDURE_CMD (0x8C61, 7B total = 2B opcode + 5B payload):
+	//   [+0x02] uint8  nEndureFurnitureCnt = 1
+	//   [+0x03] uint16 furniturehandle
+	//   [+0x05] uint8  nEndureGrade
+	//   [+0x06] uint8  bEffect = 1
 	endCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_ENDURE_CMD)
+	endCmd.WriteByte(1)
 	endCmd.WriteUint16(furnHandle)
-	endCmd.WriteUint32(newEndure)
-	endCmd.WriteByte(0)
-	player.CurrentMap.Broadcast(endCmd, 0)
+	endCmd.WriteByte(endureGrade)
+	endCmd.WriteByte(1)
+	if st != nil {
+		h.broadcastMiniHouse(st, endCmd)
+	} else {
+		player.CurrentMap.Broadcast(endCmd, 0)
+	}
 
 	sendAck(newEndure, 0x1A70)
 }

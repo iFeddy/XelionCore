@@ -14,28 +14,40 @@ import (
 	"github.com/iFeddy/XelionCore/pkg/protocol"
 )
 
+// miniHouseEmotionSeat registra qué mueble y asiento (pos) ocupa un jugador en una MiniHouse.
+type miniHouseEmotionSeat struct {
+	FurnitureHnd uint16
+	Pos          byte
+	EmoNo        byte
+}
+
 // miniHouseState mantiene el estado vivo en memoria de la MiniHouse de un dueño.
 type miniHouseState struct {
-	OwnerCharNo   int
-	OwnerName     string
-	HouseHandle   uint16
-	HouseID       uint16
-	Level         uint8
-	MaxGuests     uint8
-	Password      string
-	Title         string
-	Notify        string
-	ItemInfoClose uint8
-	ArrangeMode   bool
-	PortalOpen    bool
-	Active        bool
-	Guests        map[uint16]bool
-	Kicked        map[uint32]bool // charNo
-	PrevLocation  map[uint32]struct {
+	OwnerCharNo      int
+	OwnerName        string
+	HouseHandle      uint16
+	HouseID          uint16
+	Level            uint8
+	MaxGuests        uint8
+	Password         string
+	Title            string
+	Notify           string
+	ItemInfoClose    uint8
+	ArrangeMode      bool
+	PortalOpen       bool
+	OpenPortalItemID uint16
+	Active           bool
+	CastingEnd       time.Time
+	Guests           map[uint16]bool
+	Kicked           map[uint32]bool // charNo
+	PrevLocation     map[uint32]struct {
 		MapID string
 		X, Y  int
 	}
-	FurnitureLocs map[uint16][16]byte // furnitureHandle (slot/key low16) -> 16-byte transform
+	FurnitureLocs     map[uint16][16]byte             // furnitureHandle -> 16-byte SHINE_SPACE_TYPE
+	FurnitureItems    map[uint16]uint16               // furnitureHandle -> ItemID
+	FurnitureEndure   map[uint16]uint32               // furnitureHandle -> ShineDateTime expiry (0 = sin límite)
+	FurnitureEmotions map[uint16]miniHouseEmotionSeat // playerHandle -> active emotion/seat
 }
 
 var (
@@ -44,24 +56,42 @@ var (
 )
 
 func (h *Handler) getOrCreateMiniHouse(owner *ZonePlayer) *miniHouseState {
-	miniHousesMu.Lock()
-	defer miniHousesMu.Unlock()
+	miniHousesMu.RLock()
 	if st, ok := miniHouses[owner.Char.ID]; ok {
+		miniHousesMu.RUnlock()
 		return st
+	}
+	miniHousesMu.RUnlock()
+
+	// Resolver definición antes de tomar el write-lock para evitar re-entrada en currentMiniHouseOf
+	def := h.resolveActiveMiniHouseDef(owner)
+	var houseID uint16
+	if def != nil {
+		houseID = def.Handle
 	}
 	maxG := owner.MiniHouseMaxGuests
 	if maxG == 0 {
-		maxG = 10
+		if def != nil && def.Slots > 0 {
+			maxG = uint8(def.Slots)
+		} else {
+			maxG = 10
+		}
 	}
 	title := owner.MiniHouseTitle
 	if title == "" {
 		title = fmt.Sprintf("%s's House", owner.Char.Name)
 	}
+
+	miniHousesMu.Lock()
+	defer miniHousesMu.Unlock()
+	if st, ok := miniHouses[owner.Char.ID]; ok {
+		return st
+	}
 	st := &miniHouseState{
 		OwnerCharNo: owner.Char.ID,
 		OwnerName:   owner.Char.Name,
 		HouseHandle: owner.MapObjectID,
-		HouseID:     1,
+		HouseID:     houseID,
 		Level:       1,
 		MaxGuests:   maxG,
 		Password:    owner.MiniHousePassword,
@@ -72,10 +102,134 @@ func (h *Handler) getOrCreateMiniHouse(owner *ZonePlayer) *miniHouseState {
 			MapID string
 			X, Y  int
 		}),
-		FurnitureLocs: make(map[uint16][16]byte),
+		FurnitureLocs:     make(map[uint16][16]byte),
+		FurnitureItems:    make(map[uint16]uint16),
+		FurnitureEndure:   make(map[uint16]uint32),
+		FurnitureEmotions: make(map[uint16]miniHouseEmotionSeat),
 	}
 	miniHouses[owner.Char.ID] = st
 	return st
+}
+
+// clearPlayerFurnitureEmotion cancela cualquier emoción/asiento de mueble activo del jugador y difunde 0x8C67.
+func (h *Handler) clearPlayerFurnitureEmotion(st *miniHouseState, playerHnd uint16) {
+	if st == nil || playerHnd == 0 {
+		return
+	}
+	miniHousesMu.Lock()
+	_, had := st.FurnitureEmotions[playerHnd]
+	if had {
+		delete(st.FurnitureEmotions, playerHnd)
+	}
+	miniHousesMu.Unlock()
+	if had {
+		cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EMOTION_CANCEL_CMD)
+		cmd.WriteUint16(1)
+		cmd.WriteUint16(playerHnd)
+		h.broadcastMiniHouse(st, cmd)
+	}
+}
+
+// evictAllMiniHouseGuests expulsa y restaura la posición previa de todos los visitantes al cerrar/salir/desconectar el dueño.
+func (h *Handler) evictAllMiniHouseGuests(st *miniHouseState) {
+	if st == nil {
+		return
+	}
+	miniHousesMu.Lock()
+	st.Active = false
+	st.PortalOpen = false
+	guestHnds := make([]uint16, 0, len(st.Guests))
+	for gh := range st.Guests {
+		guestHnds = append(guestHnds, gh)
+	}
+	st.Guests = make(map[uint16]bool)
+	st.FurnitureEmotions = make(map[uint16]miniHouseEmotionSeat)
+	miniHousesMu.Unlock()
+
+	for _, gh := range guestHnds {
+		g := h.findPlayerByHandle(gh)
+		if g == nil || g.Char == nil || g.Char.ID == st.OwnerCharNo {
+			continue
+		}
+		g.InsideMiniHouseOwner = 0
+		if g.Client != nil {
+			kCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_KICKOUT_CMD)
+			kCmd.WriteByte(1)
+			_ = g.Client.SendPacket(kCmd)
+			outCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGOUTCOMPLETE_CMD)
+			outCmd.WriteUint16(g.MapObjectID)
+			_ = g.Client.SendPacket(outCmd)
+		}
+		miniHousesMu.RLock()
+		prev, okPrev := st.PrevLocation[uint32(g.Char.ID)]
+		miniHousesMu.RUnlock()
+		if okPrev && prev.MapID != "" && g.CurrentMap != nil && g.CurrentMap.MapID != prev.MapID {
+			h.WarpPlayer(g, prev.MapID, prev.X, prev.Y, g.Rotation)
+		}
+	}
+}
+
+// cleanupPlayerMiniHouseOnDisconnect limpia estado de MiniHouse al desconectar un dueño o visitante.
+func (h *Handler) cleanupPlayerMiniHouseOnDisconnect(player *ZonePlayer) {
+	if h == nil || player == nil || player.Char == nil {
+		return
+	}
+	// 1. Si era dueño de una MiniHouse activa, cerrarla y expulsar a todos los visitantes
+	miniHousesMu.RLock()
+	ownedSt := miniHouses[player.Char.ID]
+	miniHousesMu.RUnlock()
+	if ownedSt != nil && (ownedSt.Active || len(ownedSt.Guests) > 0) {
+		h.evictAllMiniHouseGuests(ownedSt)
+	}
+	// 2. Si era visitante dentro de la MiniHouse de otro jugador, quitarlo y notificar salida
+	if player.InsideMiniHouseOwner != 0 {
+		miniHousesMu.RLock()
+		visitSt := miniHouses[player.InsideMiniHouseOwner]
+		miniHousesMu.RUnlock()
+		if visitSt != nil {
+			h.clearPlayerFurnitureEmotion(visitSt, player.MapObjectID)
+			miniHousesMu.Lock()
+			delete(visitSt.Guests, player.MapObjectID)
+			miniHousesMu.Unlock()
+			outCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGOUTCOMPLETE_CMD)
+			outCmd.WriteUint16(player.MapObjectID)
+			h.broadcastMiniHouse(visitSt, outCmd)
+		}
+		player.InsideMiniHouseOwner = 0
+	}
+}
+
+// resolveFurnitureEndureGrade calcula nEndureGrade (0..4) desde MiniHouseFurniture.shn + MiniHouseEndure.shn.
+func (h *Handler) resolveFurnitureEndureGrade(st *miniHouseState, furHnd, itemID uint16) uint8 {
+	if h.dataStore == nil || h.dataStore.MiniHouseCatalog == nil {
+		return 0
+	}
+	fDef := h.dataStore.MiniHouseCatalog.Furniture[itemID]
+	if fDef == nil || fDef.KeepTimeEndure == 0 {
+		return 0
+	}
+	var expireRaw uint32
+	if st != nil {
+		miniHousesMu.RLock()
+		expireRaw = st.FurnitureEndure[furHnd]
+		miniHousesMu.RUnlock()
+	}
+	if expireRaw == 0 {
+		if fDef.KeepTimeHour > 0 {
+			return h.dataStore.MiniHouseCatalog.CalcEndureGrade(fDef.KeepTimeEndure, uint32(fDef.KeepTimeHour))
+		}
+		return 0
+	}
+	nowRaw := EncodeShineDateTime(time.Now())
+	if expireRaw <= nowRaw {
+		return 4
+	}
+	// Aproximación en horas desde la diferencia de ShineDateTime o fallback a KeepTimeHour
+	remainHours := uint32(fDef.KeepTimeHour)
+	if remainHours == 0 {
+		remainHours = 24
+	}
+	return h.dataStore.MiniHouseCatalog.CalcEndureGrade(fDef.KeepTimeEndure, remainHours)
 }
 
 func (h *Handler) findMiniHouseByHandle(mhHnd uint16) *miniHouseState {
@@ -293,10 +447,22 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 			if items, err := h.charRepo.GetItemsByStorage(player.Char.ID, 9); err == nil {
 				for _, it := range items {
 					if it.Storage == int16(slot) {
+						if selectedItem == nil {
+							selectedItem = it
+						}
 						mhDef = h.dataStore.MiniHouseCatalog.ByItemID[uint16(it.ItemID)]
 						break
 					}
 				}
+			}
+		}
+		// Validar Class == 18 (ItemClass MiniHouse) si se encontró ítem pero no es un diseño válido
+		if selectedItem != nil && mhDef == nil && h.itemStore != nil {
+			if info, okInfo := h.itemStore.GetItemInfo(selectedItem.ItemID); okInfo && info != nil && info.Class != 18 {
+				ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_ACTIV_ACK)
+				ack.WriteUint16(0x1002)
+				_ = client.SendPacket(ack)
+				return
 			}
 		}
 	}
@@ -331,6 +497,9 @@ func (h *Handler) handleMiniHouseActivReq(client *network.Client, pkt *protocol.
 }
 
 // handleMiniHouseBuildingReq maneja PROTO_NC_MINIHOUSE_BUILDING_REQ (0x8C03).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_BUILDING_REQ @ 0x005769D0:
+//   - Valida CanMapMiniHouse, estado válido del personaje (0x1193), casting desde MiniHouse.shn / MiniHouseDummy.shn
+//   - Emite PROTO_NC_MINIHOUSE_BUILDING_ACK (0x8C04) y PROTO_NC_MINIHOUSE_BUILDING_CMD (0x8C05, 66B).
 func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 32 {
@@ -340,6 +509,13 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	if !CanMapMiniHouse(player.CurrentMap) {
 		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_BUILDING_ACK)
 		ack.WriteUint16(1)
+		_ = client.SendPacket(ack)
+		return
+	}
+	// Zone.exe @ 0x00576AB3: estado inválido (muerto, montado, trade, booth) -> 0x1193
+	if player.State == 3 || player.State == 6 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_BUILDING_ACK)
+		ack.WriteUint16(0x1193)
 		_ = client.SendPacket(ack)
 		return
 	}
@@ -356,6 +532,22 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	}
 
 	st := h.getOrCreateMiniHouse(player)
+	mhDef := h.resolveActiveMiniHouseDef(player)
+	var dummyDef *MiniHouseDummyDef
+	if mhDef != nil {
+		st.HouseID = mhDef.Handle
+		player.TentID = mhDef.Handle
+		if mhDef.DummyType != "" && h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+			dummyDef = h.dataStore.MiniHouseCatalog.DummyByIndex[strings.ToLower(mhDef.DummyType)]
+		}
+		castMs := mhDef.Casting
+		if castMs == 0 && dummyDef != nil {
+			castMs = dummyDef.Casting
+		}
+		if castMs > 0 {
+			st.CastingEnd = time.Now().Add(time.Duration(castMs) * time.Millisecond)
+		}
+	}
 	if maxVis > 0 {
 		st.MaxGuests = maxVis
 		player.MiniHouseMaxGuests = maxVis
@@ -369,6 +561,7 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	}
 	st.ItemInfoClose = bInfoClose
 	st.Notify = notify
+	st.ArrangeMode = false
 	st.Active = true
 	st.HouseHandle = player.MapObjectID
 	if player.Pet != nil {
@@ -383,9 +576,25 @@ func (h *Handler) handleMiniHouseBuildingReq(client *network.Client, pkt *protoc
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_BUILDING_CMD)
 	cmd.WriteUint16(player.MapObjectID)
 	cmd.WriteUint16(st.HouseHandle)
-	// CHARBRIEFINFO_CAMP (12B): minihouse(u16) + dummy[10] (0xFF como en sp_MakeTentBriefInfo)
+	// CHARBRIEFINFO_CAMP (12B): minihouse(u16) + dummy[10] desde MiniHouseDummy.shn (0xFF si no aplica)
 	cmd.WriteUint16(st.HouseID)
-	cmd.Fill(10, 0xFF)
+	var dummyBytes [10]byte
+	for i := range dummyBytes {
+		dummyBytes[i] = 0xFF
+	}
+	if dummyDef != nil {
+		dummyBytes[0] = byte(dummyDef.No & 0xFF)
+		if dummyDef.HouseALoc > 0 {
+			dummyBytes[1] = byte(dummyDef.HouseALoc & 0xFF)
+		}
+		if dummyDef.HouseBLoc > 0 {
+			dummyBytes[2] = byte(dummyDef.HouseBLoc & 0xFF)
+		}
+		if dummyDef.HouseCLoc > 0 {
+			dummyBytes[3] = byte(dummyDef.HouseCLoc & 0xFF)
+		}
+	}
+	cmd.WriteBytes(dummyBytes[:])
 	// Name5 charid (20B)
 	writeFixedStr(cmd, player.Char.Name, 20)
 	// SHINE_COORD_TYPE coord (9B: x u32, y u32, dir u8)
@@ -419,7 +628,13 @@ func (h *Handler) handleMiniHouseLoginCompleteReq(client *network.Client, pkt *p
 	if st == nil {
 		st = h.getOrCreateMiniHouse(player)
 	}
+	miniHousesMu.Lock()
 	st.Guests[player.MapObjectID] = true
+	guestHnds := make([]uint16, 0, len(st.Guests))
+	for gh := range st.Guests {
+		guestHnds = append(guestHnds, gh)
+	}
+	miniHousesMu.Unlock()
 	player.InsideMiniHouseOwner = st.OwnerCharNo
 	if player.Pet != nil {
 		h.UnsummonPlayerPet(player, false)
@@ -430,21 +645,25 @@ func (h *Handler) handleMiniHouseLoginCompleteReq(client *network.Client, pkt *p
 		_ = h.charRepo.SetMiniHouseVisitors(st.OwnerCharNo, cnt+1)
 	}
 
-	// PROTO_NC_MINIHOUSE_LOGINCOMPLETE_ACK (140B header + guests*3B)
+	// PROTO_NC_MINIHOUSE_LOGINCOMPLETE_ACK (140B header + guests*3B: level u8 + handle u16)
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGINCOMPLETE_ACK)
 	ack.WriteInt32(0)
 	ack.WriteByte(st.MaxGuests)
 	ack.WriteByte(st.ItemInfoClose)
 	writeFixedStr(ack, st.Notify, 101)
 	writeFixedStr(ack, fmt.Sprintf("MH_%d", st.OwnerCharNo), 32)
-	ack.WriteByte(uint8(len(st.Guests)))
-	for gh := range st.Guests {
-		ack.WriteByte(1)
+	ack.WriteByte(uint8(len(guestHnds)))
+	for _, gh := range guestHnds {
+		lvl := byte(1)
+		if g := h.findPlayerByHandle(gh); g != nil && g.Char != nil && g.Char.Level > 0 {
+			lvl = g.Char.Level
+		}
+		ack.WriteByte(lvl)
 		ack.WriteUint16(gh)
 	}
 	_ = client.SendPacket(ack)
 
-	// Enviar muebles colocados en Box 12 (StorageType = 12)
+	// Enviar muebles colocados en Box 12 (StorageType = 12) con nEndureGrade real
 	if h.charRepo != nil {
 		if items, err := h.charRepo.GetItemsByStorage(st.OwnerCharNo, 12); err == nil {
 			furPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FUNICHER_CMD)
@@ -455,18 +674,43 @@ func (h *Handler) handleMiniHouseLoginCompleteReq(client *network.Client, pkt *p
 				if hnd == 0 {
 					hnd = uint16(it.Storage + 1)
 				}
+				miniHousesMu.Lock()
+				st.FurnitureItems[hnd] = uint16(it.ItemID)
+				loc, okLoc := st.FurnitureLocs[hnd]
+				miniHousesMu.Unlock()
 				furPkt.WriteUint16(hnd)
 				furPkt.WriteUint16(uint16(it.ItemID))
-				if loc, okLoc := st.FurnitureLocs[hnd]; okLoc {
+				if okLoc {
 					furPkt.WriteBytes(loc[:])
 				} else {
-					var loc [16]byte
-					binary.LittleEndian.PutUint16(loc[0:2], uint16(it.Storage))
-					furPkt.WriteBytes(loc[:])
+					var defLoc [16]byte
+					binary.LittleEndian.PutUint16(defLoc[0:2], uint16(it.Storage))
+					furPkt.WriteBytes(defLoc[:])
 				}
-				furPkt.WriteByte(100) // NEndureGrade
+				furPkt.WriteByte(h.resolveFurnitureEndureGrade(st, hnd, uint16(it.ItemID)))
 			}
 			_ = client.SendPacket(furPkt)
+		}
+
+		// Enviar inventario de muebles al dueño (PROTO_NC_MINIHOUSE_FUNICHERINVEN_CMD, 0x8C08)
+		if player.Char.ID == st.OwnerCharNo && h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+			if invItems, err := h.charRepo.GetItemsByStorage(st.OwnerCharNo, 9); err == nil {
+				var mhInven []*database.Item
+				for _, it := range invItems {
+					if _, isFur := h.dataStore.MiniHouseCatalog.Furniture[uint16(it.ItemID)]; isFur {
+						mhInven = append(mhInven, it)
+					}
+				}
+				if len(mhInven) > 0 {
+					invPkt := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FUNICHERINVEN_CMD)
+					invPkt.WriteByte(uint8(len(mhInven)))
+					for _, it := range mhInven {
+						invPkt.WriteUint16(uint16(it.ItemKey & 0xFFFF))
+						invPkt.WriteUint16(uint16(it.ItemID))
+					}
+					_ = client.SendPacket(invPkt)
+				}
+			}
 		}
 
 		// Enviar portales activos de tMinihouseGate
@@ -489,17 +733,26 @@ func (h *Handler) handleMiniHouseLoginCompleteReq(client *network.Client, pkt *p
 }
 
 // handleMiniHouseVisitReadyReq maneja PROTO_NC_MINIHOUSE_VISITREADY_REQ (0x8C0E).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_VISITREADY_REQ @ 0x005719F0 (0x1193 estado, 0x1187 no existe, 0x118D expulsado).
 func (h *Handler) handleMiniHouseVisitReadyReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 2 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
 	mhHnd, _ := pkt.Reader.ReadUint16()
 	st := h.findMiniHouseByHandle(mhHnd)
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_VISITREADY_ACK)
+	if player.State == 3 || player.ActiveTrade != nil || player.ActiveBooth != nil {
+		ack.WriteInt32(0x1193)
+		ack.WriteByte(0)
+		ack.WriteByte(0)
+		ack.WriteByte(0)
+		_ = client.SendPacket(ack)
+		return
+	}
 	if st == nil {
-		ack.WriteInt32(1) // no encontrado
+		ack.WriteInt32(0x1187) // MiniHouse not found
 		ack.WriteByte(0)
 		ack.WriteByte(0)
 		ack.WriteByte(0)
@@ -507,7 +760,7 @@ func (h *Handler) handleMiniHouseVisitReadyReq(client *network.Client, pkt *prot
 		return
 	}
 	if st.Kicked[uint32(player.Char.ID)] {
-		ack.WriteInt32(2) // expulsado
+		ack.WriteInt32(0x118D) // expulsado
 		ack.WriteByte(0)
 		ack.WriteByte(uint8(len(st.Guests)))
 		ack.WriteByte(st.MaxGuests)
@@ -631,16 +884,30 @@ func (h *Handler) handleMiniHouseKickoutCancelReq(client *network.Client, pkt *p
 		return
 	}
 	targetHnd, _ := pkt.Reader.ReadUint16()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_KICKOUTCANCEL_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	if target := h.findPlayerByHandle(targetHnd); target != nil && target.Char != nil {
 		delete(st.Kicked, uint32(target.Char.ID))
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_KICKOUTCANCEL_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
+
+	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_KICKOUTCANCEL_CMD)
+	cmd.WriteUint16(targetHnd)
+	h.broadcastMiniHouse(st, cmd)
 }
 
 // handleMiniHouseExitReq maneja PROTO_NC_MINIHOUSE_EXIT_REQ (0x8C18).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_EXIT_REQ @ 0x005728A0: si sale el dueño, expulsa a todos los visitantes.
 func (h *Handler) handleMiniHouseExitReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil {
@@ -648,14 +915,21 @@ func (h *Handler) handleMiniHouseExitReq(client *network.Client, pkt *protocol.P
 	}
 	st := h.currentMiniHouseOf(player)
 	if st != nil {
+		h.clearPlayerFurnitureEmotion(st, player.MapObjectID)
+		miniHousesMu.Lock()
 		delete(st.Guests, player.MapObjectID)
+		miniHousesMu.Unlock()
 		if st.OwnerCharNo == player.Char.ID {
-			st.Active = false
+			h.evictAllMiniHouseGuests(st)
+		} else {
+			outCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGOUTCOMPLETE_CMD)
+			outCmd.WriteUint16(player.MapObjectID)
+			h.broadcastMiniHouse(st, outCmd)
 		}
-		outCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_LOGOUTCOMPLETE_CMD)
-		outCmd.WriteUint16(player.MapObjectID)
-		h.broadcastMiniHouse(st, outCmd)
-		if prev, okPrev := st.PrevLocation[uint32(player.Char.ID)]; okPrev && prev.MapID != "" {
+		miniHousesMu.RLock()
+		prev, okPrev := st.PrevLocation[uint32(player.Char.ID)]
+		miniHousesMu.RUnlock()
+		if okPrev && prev.MapID != "" {
 			if player.CurrentMap != nil && player.CurrentMap.MapID != prev.MapID {
 				h.WarpPlayer(player, prev.MapID, prev.X, prev.Y, player.Rotation)
 			}
@@ -670,11 +944,20 @@ func (h *Handler) handleMiniHouseExitReq(client *network.Client, pkt *protocol.P
 // handleMiniHouseArrangeModeReq maneja PROTO_NC_MINIHOUSE_ARRANGEMODE_REQ (0x8C1A).
 func (h *Handler) handleMiniHouseArrangeModeReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 1 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	mode, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_ARRANGEMODE_ACK)
+		ack.WriteByte(0)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.ArrangeMode = mode != 0
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_ARRANGEMODE_ACK)
@@ -698,13 +981,38 @@ func (h *Handler) handleMiniHouseFurnitureInfoCompleteReq(client *network.Client
 }
 
 // handleMiniHouseRearrangeReq maneja PROTO_NC_MINIHOUSE_REARRANGE_REQ (0x8C1F).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_REARRANGE_REQ @ 0x00572D50: valida 0x1184, 0x1187, 0x1188, 0x11C1.
 func (h *Handler) handleMiniHouseRearrangeReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	cnt, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_REARRANGE_ACK)
+		ack.WriteUint16(0x1187)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if player.InsideMiniHouseOwner != st.OwnerCharNo {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_REARRANGE_ACK)
+		ack.WriteUint16(0x1184)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_REARRANGE_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if !st.ArrangeMode {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_REARRANGE_ACK)
+		ack.WriteUint16(0x11C1)
+		_ = client.SendPacket(ack)
+		return
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_REARRANGE_ACK)
 	ack.WriteUint16(0)
@@ -717,7 +1025,9 @@ func (h *Handler) handleMiniHouseRearrangeReq(client *network.Client, pkt *proto
 		locBytes, _ := pkt.Reader.ReadBytes(16)
 		var loc [16]byte
 		copy(loc[:], locBytes)
+		miniHousesMu.Lock()
 		st.FurnitureLocs[fHnd] = loc
+		miniHousesMu.Unlock()
 		cmd.WriteUint16(fHnd)
 		cmd.WriteBytes(loc[:])
 	}
@@ -725,18 +1035,44 @@ func (h *Handler) handleMiniHouseRearrangeReq(client *network.Client, pkt *proto
 }
 
 // handleMiniHouseCreateFurnitureReq maneja PROTO_NC_MINIHOUSE_CREATE_FURNITURE_REQ (0x8C22).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_CREATE_FURNITURE_REQ @ 0x00572BF0: valida 0x1184, 0x1187, 0x1188, 0x11C1 y MiniHouseFurniture.shn.
 func (h *Handler) handleMiniHouseCreateFurnitureReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	cnt, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CREATE_FURNITURE_ACK)
+		ack.WriteUint16(0x1187)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if player.InsideMiniHouseOwner != st.OwnerCharNo {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CREATE_FURNITURE_ACK)
+		ack.WriteUint16(0x1184)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CREATE_FURNITURE_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if !st.ArrangeMode {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CREATE_FURNITURE_ACK)
+		ack.WriteUint16(0x11C1)
+		_ = client.SendPacket(ack)
+		return
+	}
 
 	type placedItem struct {
-		hnd    uint16
-		itemID uint16
-		loc    [16]byte
+		hnd         uint16
+		itemID      uint16
+		loc         [16]byte
+		endureGrade uint8
 	}
 	var placed []placedItem
 
@@ -752,17 +1088,62 @@ func (h *Handler) handleMiniHouseCreateFurnitureReq(client *network.Client, pkt 
 		copy(loc[:], locBytes)
 
 		var furItemID uint16 = fHnd
+		var matchedItem *database.Item
 		for _, it := range box9 {
 			if uint16(it.Storage) == fHnd || uint16(it.ItemKey&0xFFFF) == fHnd {
 				furItemID = uint16(it.ItemID)
-				if h.charRepo != nil {
-					_ = h.charRepo.SetItemStorage(it.ItemKey, 12, it.Storage)
-				}
+				matchedItem = it
 				break
 			}
 		}
+		// Validar MiniHouseFurniture.shn (CanSet, superficies WALL/BOTTOM/CEILING, MaxSlot, Weight, KeepTime_Hour)
+		var fDef *MiniHouseFurnitureDef
+		if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+			fDef = h.dataStore.MiniHouseCatalog.Furniture[furItemID]
+			if fDef != nil {
+				if !fDef.CanSet || (!fDef.Wall && !fDef.Bottom && !fDef.Ceiling) {
+					continue
+				}
+				if fDef.MaxSlot > 0 {
+					sameCount := 0
+					miniHousesMu.RLock()
+					for _, existingID := range st.FurnitureItems {
+						if existingID == furItemID {
+							sameCount++
+						}
+					}
+					miniHousesMu.RUnlock()
+					if sameCount >= int(fDef.MaxSlot) {
+						continue
+					}
+				}
+				if fDef.Weight > 0 {
+					totalWeight := uint32(fDef.Weight)
+					miniHousesMu.RLock()
+					for _, existingID := range st.FurnitureItems {
+						if ef := h.dataStore.MiniHouseCatalog.Furniture[existingID]; ef != nil {
+							totalWeight += uint32(ef.Weight)
+						}
+					}
+					miniHousesMu.RUnlock()
+					if totalWeight > 65535 {
+						continue
+					}
+				}
+			}
+		}
+		if matchedItem != nil && h.charRepo != nil {
+			_ = h.charRepo.SetItemStorage(matchedItem.ItemKey, 12, matchedItem.Storage)
+		}
+		miniHousesMu.Lock()
 		st.FurnitureLocs[fHnd] = loc
-		placed = append(placed, placedItem{hnd: fHnd, itemID: furItemID, loc: loc})
+		st.FurnitureItems[fHnd] = furItemID
+		if fDef != nil && fDef.KeepTimeHour > 0 {
+			st.FurnitureEndure[fHnd] = EncodeShineDateTime(time.Now().Add(time.Duration(fDef.KeepTimeHour) * time.Hour))
+		}
+		miniHousesMu.Unlock()
+		grade := h.resolveFurnitureEndureGrade(st, fHnd, furItemID)
+		placed = append(placed, placedItem{hnd: fHnd, itemID: furItemID, loc: loc, endureGrade: grade})
 
 		if h.gameLogDispatcher != nil {
 			h.gameLogDispatcher.EnqueueTypeF(5, player.Char.ID, "", player.Char.XPos, player.Char.YPos, 0, int(furItemID), int64(fHnd), 1, 0, 0, 0)
@@ -780,19 +1161,44 @@ func (h *Handler) handleMiniHouseCreateFurnitureReq(client *network.Client, pkt 
 		cmd.WriteUint16(p.hnd)
 		cmd.WriteUint16(p.itemID)
 		cmd.WriteBytes(p.loc[:])
-		cmd.WriteByte(100)
+		cmd.WriteByte(p.endureGrade)
 	}
 	h.broadcastMiniHouse(st, cmd)
 }
 
 // handleMiniHouseDeleteFurnitureReq maneja PROTO_NC_MINIHOUSE_DELETE_FURNITURE_REQ (0x8C25).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_DELETE_FURNITURE_REQ @ 0x00572EB0: valida 0x1184, 0x1187, 0x1188, 0x11C1.
 func (h *Handler) handleMiniHouseDeleteFurnitureReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	cnt, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_DELETE_FURNITURE_ACK)
+		ack.WriteUint16(0x1187)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if player.InsideMiniHouseOwner != st.OwnerCharNo {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_DELETE_FURNITURE_ACK)
+		ack.WriteUint16(0x1184)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_DELETE_FURNITURE_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if !st.ArrangeMode {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_DELETE_FURNITURE_ACK)
+		ack.WriteUint16(0x11C1)
+		_ = client.SendPacket(ack)
+		return
+	}
 
 	var box12 []*database.Item
 	if h.charRepo != nil {
@@ -802,7 +1208,11 @@ func (h *Handler) handleMiniHouseDeleteFurnitureReq(client *network.Client, pkt 
 	var deleted []uint16
 	for i := 0; i < int(cnt) && pkt.Reader.Remaining() >= 2; i++ {
 		fHnd, _ := pkt.Reader.ReadUint16()
+		miniHousesMu.Lock()
 		delete(st.FurnitureLocs, fHnd)
+		delete(st.FurnitureItems, fHnd)
+		delete(st.FurnitureEndure, fHnd)
+		miniHousesMu.Unlock()
 		for _, it := range box12 {
 			if uint16(it.Storage) == fHnd || uint16(it.ItemKey&0xFFFF) == fHnd {
 				if h.charRepo != nil {
@@ -832,12 +1242,18 @@ func (h *Handler) handleMiniHouseDeleteFurnitureReq(client *network.Client, pkt 
 // handleMiniHouseCompulsionMoveToReq maneja PROTO_NC_MINIHOUSE_COMPULSIONMOVETO_REQ (0x8C28).
 func (h *Handler) handleMiniHouseCompulsionMoveToReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 10 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 10 {
 		return
 	}
 	hnd, _ := pkt.Reader.ReadUint16()
 	loc, _ := pkt.Reader.ReadUint64()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil || st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_COMPULSIONMOVETO_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_COMPULSIONMOVETO_ACK)
 	ack.WriteUint16(0)
@@ -887,11 +1303,20 @@ func (h *Handler) handleMiniHouseModifyPasswordReq(client *network.Client, pkt *
 // handleMiniHouseModifyTitleReq maneja PROTO_NC_MINIHOUSE_MODIFY_TITLE_REQ (0x8C2E).
 func (h *Handler) handleMiniHouseModifyTitleReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 21 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 21 {
 		return
 	}
 	title := readFixedStr(pkt.Reader, 21)
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_TITLE_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.Title = title
 	player.MiniHouseTitle = title
 
@@ -914,11 +1339,20 @@ func (h *Handler) handleMiniHouseModifyTitleReq(client *network.Client, pkt *pro
 // handleMiniHouseModifyMaxEnterNumReq maneja PROTO_NC_MINIHOUSE_MODIFY_MAXENTERNUM_REQ (0x8C32).
 func (h *Handler) handleMiniHouseModifyMaxEnterNumReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 1 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	maxVis, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_MAXENTERNUM_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.MaxGuests = maxVis
 	player.MiniHouseMaxGuests = maxVis
 
@@ -964,30 +1398,75 @@ func (h *Handler) handleMiniHouseOwnerBlogReq(client *network.Client, pkt *proto
 }
 
 // handleMiniHouseCharActionReq maneja PROTO_NC_MINIHOUSE_CHAR_ACTION_REQ (0x8C3D).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_CHAR_ACTION_REQ @ 0x00574750: consulta MiniHouseObjAni.shn.
 func (h *Handler) handleMiniHouseCharActionReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 4 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 4 {
 		return
 	}
 	hnd, _ := pkt.Reader.ReadUint16()
 	furHnd, _ := pkt.Reader.ReadUint16()
 	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CHAR_ACTION_ACK)
+		ack.WriteUint16(0x1184)
+		_ = client.SendPacket(ack)
+		return
+	}
+
+	preHandle := hnd
+	nextHandle := hnd
+	var actorIdx byte = 0
+	var acteeIdx byte = 0
+	if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+		miniHousesMu.RLock()
+		itemID := st.FurnitureItems[furHnd]
+		miniHousesMu.RUnlock()
+		if fDef := h.dataStore.MiniHouseCatalog.Furniture[itemID]; fDef != nil && !fDef.IsAnimation {
+			ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CHAR_ACTION_ACK)
+			ack.WriteUint16(0x1193)
+			_ = client.SendPacket(ack)
+			return
+		}
+		ani := h.dataStore.MiniHouseCatalog.ObjAniByHandle[hnd]
+		if ani == nil && itemID > 0 {
+			if list := h.dataStore.MiniHouseCatalog.ObjAniByItem[itemID]; len(list) > 0 {
+				ani = list[0]
+			}
+		}
+		if ani != nil {
+			preHandle = ani.Handle
+			if ani.NextAniHandle > 0 {
+				nextHandle = ani.NextAniHandle
+			}
+			if ani.ActorMaxNum > 0 {
+				actorIdx = 1
+			}
+			if ani.ActeeMaxNum > 0 {
+				acteeIdx = 1
+			}
+		}
+	}
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CHAR_ACTION_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
 
+	// PROTO_NC_MINIHOUSE_CHAR_ACTION_CMD (10B: PreHandle, NextHandle, nFurnitureHnd, ActorHnd, ActorIdx, ActeeIdx)
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_CHAR_ACTION_CMD)
-	cmd.WriteUint16(player.MapObjectID)
-	cmd.WriteUint16(hnd)
+	cmd.WriteUint16(preHandle)
+	cmd.WriteUint16(nextHandle)
 	cmd.WriteUint16(furHnd)
 	cmd.WriteUint16(player.MapObjectID)
-	cmd.WriteByte(1)
-	cmd.WriteByte(1)
+	cmd.WriteByte(actorIdx)
+	cmd.WriteByte(acteeIdx)
 	h.broadcastMiniHouse(st, cmd)
 }
 
 // handleMiniHouseFurnitureEffectReq maneja PROTO_NC_MINIHOUSE_FURNITURE_EFFECT_REQ (0x8C40).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_FURNITURE_EFFECT_REQ @ 0x00574A30:
+//   - Valida MiniHouseFurnitureObjEffect.shn (ApplyRange/UseRange por nEndureGrade, NeedItem, NeedMoney, EffectIndex).
+//   - Consume NeedItem y NeedMoney reales vía DeleteMiniHouseEffectResource y aplica el AbState/efecto a los jugadores en rango.
 func (h *Handler) handleMiniHouseFurnitureEffectReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 4 {
@@ -996,31 +1475,166 @@ func (h *Handler) handleMiniHouseFurnitureEffectReq(client *network.Client, pkt 
 	furHnd, _ := pkt.Reader.ReadUint16()
 	effHnd, _ := pkt.Reader.ReadUint16()
 	st := h.currentMiniHouseOf(player)
-
-	if h.charRepo != nil {
-		_ = h.charRepo.DeleteMiniHouseEffectResource(player.Char.ID, int64(furHnd), 0, 0, 0)
+	sendAck := func(errCode uint16) {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EFFECT_ACK)
+		ack.WriteUint16(effHnd)
+		ack.WriteUint16(errCode)
+		_ = client.SendPacket(ack)
+	}
+	if st == nil || player.InsideMiniHouseOwner == 0 {
+		sendAck(0x1184)
+		return
 	}
 
-	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EFFECT_ACK)
-	ack.WriteUint16(effHnd)
-	ack.WriteUint16(0)
-	_ = client.SendPacket(ack)
+	var effDef *MiniHouseFurnitureObjEffectDef
+	miniHousesMu.RLock()
+	furItemID := st.FurnitureItems[furHnd]
+	miniHousesMu.RUnlock()
+	if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+		effDef = h.dataStore.MiniHouseCatalog.ObjEffectByHnd[effHnd]
+		if effDef == nil && furItemID > 0 {
+			if list := h.dataStore.MiniHouseCatalog.ObjEffectByItem[furItemID]; len(list) > 0 {
+				effDef = list[0]
+				effHnd = effDef.Handle
+			}
+		}
+	}
+
+	var grade uint8
+	if furItemID > 0 {
+		grade = h.resolveFurnitureEndureGrade(st, furHnd, furItemID)
+	}
+	if grade > 4 {
+		grade = 4
+	}
+
+	var consumedItemKey int64
+	var consumedMoney int64
+	var remainLot int
+	if effDef != nil {
+		// Validar UseRange[grade] respecto a la posición del mueble si tiene coordenadas registradas
+		if useRange := effDef.UseRange[grade]; useRange > 0 {
+			miniHousesMu.RLock()
+			loc, hasLoc := st.FurnitureLocs[furHnd]
+			miniHousesMu.RUnlock()
+			if hasLoc {
+				fx := float64(binary.LittleEndian.Uint32(loc[0:4]))
+				fy := float64(binary.LittleEndian.Uint32(loc[4:8]))
+				if fx > 0 || fy > 0 {
+					dx := float64(player.Char.XPos) - fx
+					dy := float64(player.Char.YPos) - fy
+					if math.Hypot(dx, dy) > float64(useRange) && math.Hypot(dx, dy) < 100000 {
+						sendAck(0x1193)
+						return
+					}
+				}
+			}
+		}
+		// Validar y descontar NeedMoney
+		if effDef.NeedMoney > 0 {
+			if player.Char.TCharacterState.Money < int64(effDef.NeedMoney) {
+				sendAck(0x1193)
+				return
+			}
+			consumedMoney = int64(effDef.NeedMoney)
+		}
+		// Validar NeedItem en Box 9
+		var needItem *database.Item
+		if effDef.NeedItemID > 0 && h.charRepo != nil {
+			if box9, err := h.charRepo.GetItemsByStorage(player.Char.ID, 9); err == nil {
+				for _, it := range box9 {
+					if uint16(it.ItemID) == effDef.NeedItemID && it.Flags > 0 {
+						needItem = it
+						break
+					}
+				}
+			}
+			if needItem == nil {
+				sendAck(0x1193)
+				return
+			}
+			consumedItemKey = needItem.ItemKey
+			remainLot = int(needItem.Flags) - 1
+		}
+		if consumedMoney > 0 {
+			player.Char.TCharacterState.Money -= consumedMoney
+		}
+		if needItem != nil {
+			h.consumeItemUnits(player, needItem, 1)
+		}
+	}
+
+	if h.charRepo != nil && (consumedItemKey > 0 || consumedMoney > 0) {
+		_ = h.charRepo.DeleteMiniHouseEffectResource(player.Char.ID, consumedItemKey, consumedMoney, 0, remainLot)
+	}
+
+	// Recolectar jugadores dentro de ApplyRange[grade]
+	var applyRange uint32
+	if effDef != nil {
+		applyRange = effDef.ApplyRange[grade]
+	}
+	var targets []*ZonePlayer
+	miniHousesMu.RLock()
+	guestHnds := make([]uint16, 0, len(st.Guests))
+	for gh := range st.Guests {
+		guestHnds = append(guestHnds, gh)
+	}
+	miniHousesMu.RUnlock()
+	for _, gh := range guestHnds {
+		g := h.findPlayerByHandle(gh)
+		if g == nil || g.Char == nil {
+			continue
+		}
+		if applyRange > 0 && g.MapObjectID != player.MapObjectID {
+			dx := float64(g.Char.XPos - player.Char.XPos)
+			dy := float64(g.Char.YPos - player.Char.YPos)
+			if math.Hypot(dx, dy) > float64(applyRange) {
+				continue
+			}
+		}
+		targets = append(targets, g)
+	}
+	if len(targets) == 0 {
+		targets = append(targets, player)
+	}
+
+	// Aplicar EffectIndex (AbState oficial desde MiniHouseFurnitureObjEffect.shn)
+	if effDef != nil && effDef.EffectIndex != "" {
+		if abID, dur, _, sub, okAb := h.resolveAbStateInfo(effDef.EffectIndex, 1); okAb {
+			for _, t := range targets {
+				h.applyOneAbStateToPlayer(t, abID, effDef.EffectIndex, 1, dur, true, sub)
+			}
+		}
+	}
+
+	sendAck(0)
 
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EFFECT_CMD)
 	cmd.WriteUint16(effHnd)
-	cmd.WriteUint16(1)
-	cmd.WriteUint16(player.MapObjectID)
+	cmd.WriteUint16(uint16(len(targets)))
+	for _, t := range targets {
+		cmd.WriteUint16(t.MapObjectID)
+	}
 	h.broadcastMiniHouse(st, cmd)
 }
 
 // handleMiniHouseModifyItemInfoOpenReq maneja PROTO_NC_MINIHOUSE_MODIFY_ITEM_INFO_OPEN_REQ (0x8C43).
 func (h *Handler) handleMiniHouseModifyItemInfoOpenReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 1 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	flag, _ := pkt.Reader.ReadByte()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_ITEM_INFO_OPEN_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.ItemInfoClose = flag
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_ITEM_INFO_OPEN_ACK)
@@ -1035,13 +1649,22 @@ func (h *Handler) handleMiniHouseModifyItemInfoOpenReq(client *network.Client, p
 // handleMiniHouseModifyNotifyReq maneja PROTO_NC_MINIHOUSE_MODIFY_NOTIFY_REQ (0x8C48).
 func (h *Handler) handleMiniHouseModifyNotifyReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 1 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 1 {
 		return
 	}
 	nLen, _ := pkt.Reader.ReadByte()
 	msgBytes, _ := pkt.Reader.ReadBytes(int(math.Min(float64(nLen), float64(pkt.Reader.Remaining()))))
 	notify := strings.TrimRight(string(msgBytes), "\x00")
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_NOTIFY_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.Notify = notify
 
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_MODIFY_NOTIFY_ACK)
@@ -1062,7 +1685,20 @@ func (h *Handler) handleMiniHousePortalDelReq(client *network.Client, pkt *proto
 		return
 	}
 	portalItemID, _ := pkt.Reader.ReadUint16()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_DEL_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
+	if st.OpenPortalItemID == portalItemID {
+		st.PortalOpen = false
+		st.OpenPortalItemID = 0
+	}
 	if h.charRepo != nil {
 		_ = h.charRepo.DelMiniHouseGate(player.Char.ID, int(portalItemID))
 	}
@@ -1076,30 +1712,64 @@ func (h *Handler) handleMiniHousePortalDelReq(client *network.Client, pkt *proto
 }
 
 // handleMiniHousePortalOpenReq maneja PROTO_NC_MINIHOUSE_PORTAL_OPEN_REQ (0x8C50).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_PORTAL_OPEN_REQ @ 0x00573930: valida dueño (0x1188) y difunde 0x8C4C.
 func (h *Handler) handleMiniHousePortalOpenReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player.Char == nil || pkt.Reader.Remaining() < 2 {
 		return
 	}
 	portalItemID, _ := pkt.Reader.ReadUint16()
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_OPEN_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
+	keepHours := 24
+	if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+		if fDef := h.dataStore.MiniHouseCatalog.Furniture[portalItemID]; fDef != nil && fDef.KeepTimeHour > 0 {
+			keepHours = int(fDef.KeepTimeHour)
+		}
+	}
+	endDate := time.Now().Add(time.Duration(keepHours) * time.Hour)
 	st.PortalOpen = true
+	st.OpenPortalItemID = portalItemID
 	if h.charRepo != nil {
-		_ = h.charRepo.SetMiniHouseGate(player.Char.ID, int(portalItemID), 1, time.Now().Add(24*time.Hour), int64(portalItemID))
+		_ = h.charRepo.SetMiniHouseGate(player.Char.ID, int(portalItemID), 1, endDate, int64(portalItemID))
 	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_OPEN_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
+
+	// PROTO_NC_MINIHOUSE_PORTAL_ADD_CMD (0x8C4C, 6B: PORTAL_INFO = ItemID u16 + EndDate i32)
+	addCmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_ADD_CMD)
+	addCmd.WriteUint16(portalItemID)
+	addCmd.WriteInt32(int32(endDate.Unix()))
+	h.broadcastMiniHouse(st, addCmd)
 }
 
 // handleMiniHousePortalCloseReq maneja PROTO_NC_MINIHOUSE_PORTAL_CLOSE_REQ (0x8C53).
 func (h *Handler) handleMiniHousePortalCloseReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok {
+	if !ok || player.Char == nil {
 		return
 	}
-	st := h.getOrCreateMiniHouse(player)
+	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		st = h.getOrCreateMiniHouse(player)
+	}
+	if st.OwnerCharNo != player.Char.ID {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_CLOSE_ACK)
+		ack.WriteUint16(0x1188)
+		_ = client.SendPacket(ack)
+		return
+	}
 	st.PortalOpen = false
+	st.OpenPortalItemID = 0
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_CLOSE_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
@@ -1108,25 +1778,36 @@ func (h *Handler) handleMiniHousePortalCloseReq(client *network.Client, pkt *pro
 // handleMiniHousePortalEffectReq maneja PROTO_NC_MINIHOUSE_PORTAL_EFFECT_REQ (0x8C56).
 func (h *Handler) handleMiniHousePortalEffectReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok {
+	if !ok || player.Char == nil {
 		return
 	}
 	st := h.currentMiniHouseOf(player)
+	if st == nil {
+		ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_EFFECT_ACK)
+		ack.WriteUint16(0x1184)
+		_ = client.SendPacket(ack)
+		return
+	}
+	effHnd := st.OpenPortalItemID
+	if effHnd == 0 {
+		effHnd = 1
+	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_EFFECT_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)
 
 	cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_PORTAL_EFFECT_CMD)
-	cmd.WriteUint16(1)
+	cmd.WriteUint16(effHnd)
 	cmd.WriteUint16(1)
 	cmd.WriteUint16(player.MapObjectID)
 	h.broadcastMiniHouse(st, cmd)
 }
 
 // handleMiniHouseFurnitureEmotionReq maneja PROTO_NC_MINIHOUSE_FURNITURE_EMOTION_REQ (0x8C62).
+// Verificado en Zone.exe sp_NC_MINIHOUSE_FURNITURE_EMOTION_REQ @ 0x00575850: valida MHEmotionID, Grip y ocupación de asiento.
 func (h *Handler) handleMiniHouseFurnitureEmotionReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
-	if !ok || pkt.Reader.Remaining() < 4 {
+	if !ok || player.Char == nil || pkt.Reader.Remaining() < 4 {
 		return
 	}
 	furHnd, _ := pkt.Reader.ReadUint16()
@@ -1135,9 +1816,32 @@ func (h *Handler) handleMiniHouseFurnitureEmotionReq(client *network.Client, pkt
 	st := h.currentMiniHouseOf(player)
 
 	var errCode uint16
-	if h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil && len(h.dataStore.MiniHouseCatalog.ValidEmotes) > 0 {
-		if !h.dataStore.MiniHouseCatalog.ValidEmotes[uint16(emoNo)] && emoNo == 0 {
-			errCode = 1
+	if st == nil {
+		errCode = 0x1184
+	} else {
+		miniHousesMu.RLock()
+		furItemID := st.FurnitureItems[furHnd]
+		// Verificar si otro jugador ya ocupa este asiento (furHnd, pos)
+		for pHnd, seat := range st.FurnitureEmotions {
+			if pHnd != player.MapObjectID && seat.FurnitureHnd == furHnd && seat.Pos == pos {
+				errCode = 0x1193
+				break
+			}
+		}
+		miniHousesMu.RUnlock()
+
+		if errCode == 0 && h.dataStore != nil && h.dataStore.MiniHouseCatalog != nil {
+			cat := h.dataStore.MiniHouseCatalog
+			if fDef := cat.Furniture[furItemID]; fDef != nil {
+				if fDef.Grip > 0 && pos >= fDef.Grip {
+					errCode = 0x1193
+				}
+				if errCode == 0 && emoNo != 0 && fDef.MHEmotionID > 0 && fDef.MHEmotionID != emoNo && !cat.ValidEmotes[uint16(emoNo)] {
+					errCode = 1
+				}
+			} else if emoNo == 0 || (len(cat.ValidEmotes) > 0 && !cat.ValidEmotes[uint16(emoNo)]) {
+				errCode = 1
+			}
 		}
 	}
 
@@ -1148,7 +1852,15 @@ func (h *Handler) handleMiniHouseFurnitureEmotionReq(client *network.Client, pkt
 	ack.WriteUint16(errCode)
 	_ = client.SendPacket(ack)
 
-	if errCode == 0 {
+	if errCode == 0 && st != nil {
+		miniHousesMu.Lock()
+		st.FurnitureEmotions[player.MapObjectID] = miniHouseEmotionSeat{
+			FurnitureHnd: furHnd,
+			Pos:          pos,
+			EmoNo:        emoNo,
+		}
+		miniHousesMu.Unlock()
+
 		cmd := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EMOTION_CMD)
 		cmd.WriteUint16(1)
 		cmd.WriteUint16(player.MapObjectID)
@@ -1166,6 +1878,11 @@ func (h *Handler) handleMiniHouseFurnitureEmotionCancelReq(client *network.Clien
 		return
 	}
 	st := h.currentMiniHouseOf(player)
+	if st != nil {
+		miniHousesMu.Lock()
+		delete(st.FurnitureEmotions, player.MapObjectID)
+		miniHousesMu.Unlock()
+	}
 	ack := protocol.NewPacketWriter(protocol.PROTO_NC_MINIHOUSE_FURNITURE_EMOTION_CANCEL_ACK)
 	ack.WriteUint16(0)
 	_ = client.SendPacket(ack)

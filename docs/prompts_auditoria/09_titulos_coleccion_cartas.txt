@@ -6,8 +6,12 @@ Hacé una auditoría exhaustiva del departamento de **Títulos de Arma, Títulos
   ```bash
   python3 scripts/audit_dept_fast.py --depts NC_WT,NC_CT,NC_COLLECT --shns data/WeaponTitleData.shn,data/CharacterTitleData.shn,data/CharacterTitleStateServer.shn,data/View/CharacterTitleStateView.shn,data/CollectCard.shn,data/CollectCardDropRate.shn,data/CollectCardGroupDesc.shn,data/CollectCardMobGroup.shn,data/CollectCardReward.shn,data/CollectCardStarRate.shn,data/CollectCardTitle.shn,data/View/CollectCardView.shn --go pkg/server/zone/titles_collect.go,pkg/server/zone/minihouse_pet_wt.go,pkg/server/zone/phase15_catalogs.go --max-pdb 35
   ```
-- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `character.go` (2k líneas), `drops.go` (1.6k líneas), `item_attr.go` (1.4k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Ubicá con `rg -n` únicamente las funciones de `WeaponTitle`, `CharacterTitle`, `CollectCard`, `RecalculateEquipmentStatsWithDetails` y los SPs de títulos/cartas, y leé solo esos rangos.
+- **Prohibido leer archivos masivos enteros con `read_file`:** NUNCA abras completos `pkg/server/zone/handler.go` (5.7k líneas), `character.go` (2k líneas), `drops.go` (1.6k líneas), `item_attr.go` (1.4k líneas), `docs/Servicios/*.md` (27k líneas), `database/procedures_character.sql` (16k líneas) ni `re/client/Fiesta.bin.asm` (128 MB). Ubicá con `grep -nE` únicamente las funciones de `WeaponTitle`, `CharacterTitle`, `CollectCard`, `RecalculateEquipmentStatsWithDetails` y los SPs de títulos/cartas, y leé solo esos rangos.
 - **Desensamblado quirúrgico:** Usá `python3 scripts/disasm_pdb_handler.py zone <símbolo> 384` sobre los handlers `sp_NC_WT_*`, `sp_NC_CT_*` y `sp_NC_COLLECT_*` devueltos en el Turno 1, agrupando varios por comando.
+- **REGLAS ANTI-FALSO-100% (OBLIGATORIAS en auditoría y al cerrar fixes):**
+  1. **No confundir "cargado en RAM" con "usado en runtime" (Chequeo Inverso):** `audit_dept_fast.py` marca columnas como referenciadas solo por aparecer en el loader (`phase15_catalogs.go`). Ejecutá siempre un chequeo inverso (`python3`/`grep`) sobre **todos los campos de los structs del catálogo WT/CT/Collect** contra los archivos de handlers de runtime (excluyendo el loader) y reportá explícitamente cualquier campo server-side con `0` usos reales.
+  2. **Cero suposiciones en sub-structs o paquetes no expandidos en `Zone.md`:** Si un paquete C2S/S2C contiene un sub-struct o array opaco (`Foo[0]`, `*_INFO`), **PROHIBIDO asumir sus bytes** a partir del código Go existente. Desensamblá el constructor del paquete en `re/XelZone.exe` hasta el `mov word ptr [...], <opcode>` + `push <len>` exactos y validá `len(Payload)` con un test unitario byte a byte al implementar.
+  3. **Limpieza en desconexión y cero deadlocks:** Verificá que ningún mapa/mutex global tenga re-entrada de locks y que `OnClientDisconnect` / `WarpPlayer` limpie cualquier estado en memoria del departamento.
 
 ---
 
@@ -17,8 +21,8 @@ Hacé una auditoría exhaustiva del departamento de **Títulos de Arma, Títulos
    - **CollectCard:** `data/CollectCard.shn`, `data/CollectCardDropRate.shn`, `data/CollectCardGroupDesc.shn`, `data/CollectCardMobGroup.shn`, `data/CollectCardReward.shn`, `data/CollectCardStarRate.shn`, `data/CollectCardTitle.shn`, `data/View/CollectCardView.shn`
 
 2. **Código Go y DB a auditar:**
-   - `pkg/server/zone/titles_collect.go`, `minihouse_pet_wt.go` (sección WeaponTitle), `character.go` (solo `RecalculateEquipmentStatsWithDetails` / bonos WT y CT vía `rg -n`), `drops.go` (solo drop de cartas `Class 30` y kills WT/CT vía `rg -n`), `phase15_catalogs.go` (catálogos WT/CT/Collect), `item_attr.go` (solo `Class 16`, `Class 30`, `Class 31`, `Class 5` mobkills/title vía `rg -n`)
-   - `pkg/database/` y `database/procedures_character.sql` (solo tablas y SPs de títulos y colección de cartas vía `rg -n`)
+   - `pkg/server/zone/titles_collect.go`, `minihouse_pet_wt.go` (sección WeaponTitle), `character.go` (solo `RecalculateEquipmentStatsWithDetails` / bonos WT y CT vía `grep -nE`), `drops.go` (solo drop de cartas `Class 30` y kills WT/CT vía `grep -nE`), `phase15_catalogs.go` (catálogos WT/CT/Collect), `item_attr.go` (solo `Class 16`, `Class 30`, `Class 31`, `Class 5` mobkills/title vía `grep -nE`)
+   - `pkg/database/` y `database/procedures_character.sql` (solo tablas y SPs de títulos y colección de cartas vía `grep -nE`)
 
 3. **Qué chequear sin omitir nada:**
    - **WeaponTitle (`NC_WT`):** que al equipar un arma con título activo se apliquen realmente los bonos de `WeaponTitleData.shn` (`MinAdd`/`MaxAdd` y `SP1..3_Reference/Type/Value`) en `RecalculateEquipmentStatsWithDetails` y en combate contra el `MobID` correspondiente; además verificar cambio de título, título personalizado (`UserTitle` 21B) y limpieza con `LicenceClear`.
