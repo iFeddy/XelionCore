@@ -425,7 +425,15 @@ type ZonePlayer struct {
 	SubLayer             byte
 	LayerMain            uint32
 	PartyID              int
+	PartyLootMode        byte
+	PartyLootGrade       byte
+	PartyLooterCharID    int
 	RaidID               int
+	RaidLootMode         byte
+	RaidLootGrade        byte
+	RaidLeaderCharID     int
+	RaidLooterCharID     int
+	HolyPromiseUpCharID  int
 	GuildID              int
 	GuildWarEnemyGuildID int
 	DuelOpponentHandle   uint16

@@ -116,6 +116,67 @@ func New_PROTO_NC_FRIEND_FIND_FRIENDS_ACK(errCode uint16, results []FriendEntry)
 	return pw
 }
 
+// New_PROTO_NC_FRIEND_REFUSE_CMD notifica al solicitante que su petición de amistad fue rechazada (OpCode 0x540B).
+func New_PROTO_NC_FRIEND_REFUSE_CMD(refuserName string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_REFUSE_CMD)
+	pw.WriteString(refuserName, 20)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_DEL_CMD notifica a un amigo que fue removido de la lista (OpCode 0x540C).
+func New_PROTO_NC_FRIEND_DEL_CMD(removerName string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_DEL_CMD)
+	pw.WriteString(removerName, 20)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_MAP_CMD notifica cambio de mapa de un amigo (OpCode 0x540D).
+func New_PROTO_NC_FRIEND_MAP_CMD(charName, mapName string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_MAP_CMD)
+	pw.WriteString(charName, 20)
+	pw.WriteString(mapName, 12)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_PARTY_CMD notifica cambio de estado de party de un amigo (OpCode 0x540E).
+func New_PROTO_NC_FRIEND_PARTY_CMD(charName string, isParty byte) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_PARTY_CMD)
+	pw.WriteString(charName, 20)
+	pw.WriteByte(isParty)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_LEVEL_CMD notifica subida de nivel de un amigo (OpCode 0x540F).
+func New_PROTO_NC_FRIEND_LEVEL_CMD(charName string, level byte) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_LEVEL_CMD)
+	pw.WriteString(charName, 20)
+	pw.WriteByte(level)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_CLASS_CHANGE_CMD notifica cambio de clase de un amigo (OpCode 0x5418).
+func New_PROTO_NC_FRIEND_CLASS_CHANGE_CMD(charName string, classID byte) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_CLASS_CHANGE_CMD)
+	pw.WriteString(charName, 20)
+	pw.WriteByte(classID)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_GET_DIFF_FRIEND_POINT_CMD notifica incremento de puntos de amistad (OpCode 0x5425).
+func New_PROTO_NC_FRIEND_GET_DIFF_FRIEND_POINT_CMD(diffPoints uint16) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_GET_DIFF_FRIEND_POINT_CMD)
+	pw.WriteUint16(diffPoints)
+	return pw
+}
+
+// New_PROTO_NC_FRIEND_SOMEONE_GET_SPECIALITEM_WORLD_CMD notifica a amigos la obtención de un ítem especial (OpCode 0x5424).
+func New_PROTO_NC_FRIEND_SOMEONE_GET_SPECIALITEM_WORLD_CMD(charName string, itemID uint16) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_FRIEND_SOMEONE_GET_SPECIALITEM_WORLD_CMD)
+	pw.WriteString(charName, 20)
+	pw.WriteUint16(itemID)
+	return pw
+}
+
 // ============================================================================
 // Estructuras Oficiales C++ (#pragma pack(push, 1))
 // ============================================================================

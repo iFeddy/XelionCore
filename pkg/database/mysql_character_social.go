@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // GetFriends recupera la lista de amistades del personaje invocando p_Friend_GetAll2.
@@ -36,12 +37,23 @@ func (r *MySQLCharacterRepository) GetFriends(charNo int) ([]*FriendInfo, error)
 	return friends, nil
 }
 
-// AddFriend registra un nuevo amigo en tFriend invocando p_Friend_Set.
+// AddFriend registra un nuevo amigo en tFriend invocando p_Friend_Set con límite base 50.
 func (r *MySQLCharacterRepository) AddFriend(charNo, friendCharNo int) error {
+	return r.AddFriendWithMax(charNo, friendCharNo, 50)
+}
+
+// AddFriendWithMax registra un nuevo amigo en tFriend respetando el límite dinámico (50 + ExtraFriendSlots).
+func (r *MySQLCharacterRepository) AddFriendWithMax(charNo, friendCharNo, maxFriends int) error {
+	if maxFriends <= 0 {
+		maxFriends = 50
+	}
 	var ret int
-	err := r.db.QueryRow("CALL p_Friend_Set(50, ?, ?, 0, @out_nRet)", charNo, friendCharNo).Scan(&ret)
+	err := r.db.QueryRow("CALL p_Friend_Set(?, ?, ?, 0, @out_nRet)", maxFriends, charNo, friendCharNo).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Friend_Set: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_Friend_Set failed with code %d", ret)
 	}
 	return nil
 }
@@ -52,6 +64,9 @@ func (r *MySQLCharacterRepository) RemoveFriend(charNo, friendCharNo int) error 
 	err := r.db.QueryRow("CALL p_Friend_Del(?, ?, @out_nRet)", charNo, friendCharNo).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Friend_Del: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_Friend_Del failed with code %d", ret)
 	}
 	return nil
 }
@@ -78,7 +93,25 @@ func (r *MySQLCharacterRepository) SetFriendPoints(charNo int, points int) error
 	if err != nil {
 		return fmt.Errorf("error calling usp_Character_setFriendpoint: %w", err)
 	}
+	if ret != 0 {
+		return fmt.Errorf("usp_Character_setFriendpoint failed with code %d", ret)
+	}
 	return nil
+}
+
+// GetDiffFriendPoints consulta el delta de puntos de amistad invocando usp_Character_GetDiffFriendpoint.
+func (r *MySQLCharacterRepository) GetDiffFriendPoints(charNo int) (int, error) {
+	rows, err := r.db.Query("CALL usp_Character_GetDiffFriendpoint(?, @out_nRet)", charNo)
+	if err != nil {
+		return 0, fmt.Errorf("error calling usp_Character_GetDiffFriendpoint(%d): %w", charNo, err)
+	}
+	defer rows.Close()
+
+	var diff int
+	if rows.Next() {
+		_ = rows.Scan(&diff)
+	}
+	return diff, nil
 }
 
 // GetKingdomQuests recupera todas las definiciones de Kingdom Quests invocando p_KingdomQuest_GetAll.
@@ -375,6 +408,9 @@ func (r *MySQLCharacterRepository) RemovePartyMember(partyNo int, charNo int) er
 	if err != nil {
 		return fmt.Errorf("error calling p_Party_RemoveMember: %w", err)
 	}
+	if ret != 0 {
+		return fmt.Errorf("p_Party_RemoveMember failed with code %d", ret)
+	}
 	return nil
 }
 
@@ -384,6 +420,9 @@ func (r *MySQLCharacterRepository) SetPartyMaster(partyNo int, masterCharNo int)
 	err := r.db.QueryRow("CALL p_Party_SetMaster(?, ?, @out_nRet)", partyNo, masterCharNo).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Party_SetMaster: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_Party_SetMaster failed with code %d", ret)
 	}
 	return nil
 }
@@ -395,6 +434,9 @@ func (r *MySQLCharacterRepository) SetPartyFlags(partyNo int, flags int) error {
 	if err != nil {
 		return fmt.Errorf("error calling p_Party_SetFlags: %w", err)
 	}
+	if ret != 0 {
+		return fmt.Errorf("p_Party_SetFlags failed with code %d", ret)
+	}
 	return nil
 }
 
@@ -404,6 +446,9 @@ func (r *MySQLCharacterRepository) DeleteParty(partyNo int) error {
 	err := r.db.QueryRow("CALL p_Party_Delete(?, @out_nRet)", partyNo).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_Party_Delete: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_Party_Delete failed with code %d", ret)
 	}
 	return nil
 }
@@ -591,6 +636,9 @@ func (r *MySQLCharacterRepository) SetHolyPromise(charNo, upCharNo int, flags by
 	if err != nil {
 		return fmt.Errorf("error calling p_HolyPromise_Set: %w", err)
 	}
+	if ret != 0 {
+		return fmt.Errorf("p_HolyPromise_Set failed with code %d", ret)
+	}
 	return nil
 }
 
@@ -601,6 +649,9 @@ func (r *MySQLCharacterRepository) DelHolyPromise(charNo, upCharNo int) error {
 	if err != nil {
 		return fmt.Errorf("error calling p_HolyPromise_Del: %w", err)
 	}
+	if ret != 0 {
+		return fmt.Errorf("p_HolyPromise_Del failed with code %d", ret)
+	}
 	return nil
 }
 
@@ -610,6 +661,9 @@ func (r *MySQLCharacterRepository) DelHolyPromiseChar(charNo int) error {
 	err := r.db.QueryRow("CALL p_HolyPromise_DelChar(?, @out_nRet)", charNo).Scan(&ret)
 	if err != nil {
 		return fmt.Errorf("error calling p_HolyPromise_DelChar: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_HolyPromise_DelChar failed with code %d", ret)
 	}
 	return nil
 }
@@ -631,7 +685,74 @@ func (r *MySQLCharacterRepository) GetHolyPromise(charNo int) (*HolyPromiseData,
 		if err := rows.Scan(&hp.UpCharNo, &hp.Flags, &regDate, &rejoinDate, &acceptDate, &sID, &level, &lastLogin); err != nil {
 			return nil, fmt.Errorf("error scanning p_HolyPromise_Get: %w", err)
 		}
+		if sID.Valid {
+			hp.UpCharName = sID.String
+		}
+		if level.Valid {
+			hp.UpLevel = byte(level.Int64)
+		}
+		if rejoinDate.Valid {
+			hp.RejoinableDate = rejoinDate.Time
+		}
+		if acceptDate.Valid {
+			hp.MemberAcceptableDate = acceptDate.Time
+		}
 		return hp, nil
 	}
 	return nil, nil
+}
+
+// GetHolyPromiseMembers recupera los aprendices del maestro invocando p_HolyPromise_GetMember.
+func (r *MySQLCharacterRepository) GetHolyPromiseMembers(charNo int) ([]*HolyPromiseMemberInfo, error) {
+	rows, err := r.db.Query("CALL p_HolyPromise_GetMember(?, @out_nNumOfMember)", charNo)
+	if err != nil {
+		return nil, fmt.Errorf("error calling p_HolyPromise_GetMember(%d): %w", charNo, err)
+	}
+	defer rows.Close()
+
+	var members []*HolyPromiseMemberInfo
+	for rows.Next() {
+		m := &HolyPromiseMemberInfo{}
+		var sID sql.NullString
+		var level sql.NullInt64
+		var flags byte
+		var lastLogin sql.NullTime
+		if err := rows.Scan(&m.CharNo, &flags, &sID, &level, &lastLogin); err == nil {
+			m.Flags = flags
+			if sID.Valid {
+				m.CharName = sID.String
+			}
+			if level.Valid {
+				m.Level = byte(level.Int64)
+			}
+			if lastLogin.Valid {
+				m.LastLogin = lastLogin.Time
+			}
+			members = append(members, m)
+		}
+	}
+	return members, nil
+}
+
+// GetHolyPromiseMemberCount consulta la cantidad de aprendices invocando p_HolyPromise_GetMemberCount.
+func (r *MySQLCharacterRepository) GetHolyPromiseMemberCount(charNo int) (int, error) {
+	var count int
+	err := r.db.QueryRow("CALL p_HolyPromise_GetMemberCount(?, @out_nNumOfMember)", charNo).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("error calling p_HolyPromise_GetMemberCount(%d): %w", charNo, err)
+	}
+	return count, nil
+}
+
+// SetHolyPromiseDate actualiza fechas de penalidad/cooldown invocando p_HolyPromise_SetDate.
+func (r *MySQLCharacterRepository) SetHolyPromiseDate(charNo int, rejoinableDate, acceptableDate time.Time) error {
+	var ret int
+	err := r.db.QueryRow("CALL p_HolyPromise_SetDate(?, ?, ?, @out_nRet)", charNo, rejoinableDate, acceptableDate).Scan(&ret)
+	if err != nil {
+		return fmt.Errorf("error calling p_HolyPromise_SetDate: %w", err)
+	}
+	if ret != 0 {
+		return fmt.Errorf("p_HolyPromise_SetDate failed with code %d", ret)
+	}
+	return nil
 }

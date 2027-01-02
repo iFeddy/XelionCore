@@ -599,11 +599,18 @@ func New_PROTO_NC_RAID_CHAT_ACK(errCode uint16) *PacketWriter {
 }
 
 func New_PROTO_NC_RAID_CHAT_BROAD_CMD(talker string, chat string) *PacketWriter {
+	return New_PROTO_NC_RAID_CHAT_BROAD_CMD_WithLinks(talker, chat, 0, nil)
+}
+
+func New_PROTO_NC_RAID_CHAT_BROAD_CMD_WithLinks(talker string, chat string, itemLinkCount byte, linkData []byte) *PacketWriter {
 	pw := NewPacketWriter(PROTO_NC_RAID_CHAT_BROAD_CMD)
-	pw.WriteByte(0) // ItemLinkDataCount
+	pw.WriteByte(itemLinkCount)
 	pw.WriteString(talker, 20)
 	pw.WriteByte(byte(len(chat)))
 	pw.WriteBytes([]byte(chat))
+	if itemLinkCount > 0 && len(linkData) > 0 {
+		pw.WriteBytes(linkData)
+	}
 	return pw
 }
 
@@ -614,10 +621,67 @@ func New_PROTO_NC_RAID_WARNING_ACK(errCode uint16) *PacketWriter {
 }
 
 func New_PROTO_NC_RAID_WARNING_BROAD_CMD(talker string, warning string) *PacketWriter {
+	return New_PROTO_NC_RAID_WARNING_BROAD_CMD_WithLinks(talker, warning, 0, nil)
+}
+
+func New_PROTO_NC_RAID_WARNING_BROAD_CMD_WithLinks(talker string, warning string, itemLinkCount byte, linkData []byte) *PacketWriter {
 	pw := NewPacketWriter(PROTO_NC_RAID_WARNING_BROAD_CMD)
-	pw.WriteByte(0) // ItemLinkDataCount
+	pw.WriteByte(itemLinkCount)
 	pw.WriteString(talker, 20)
 	pw.WriteByte(byte(len(warning)))
 	pw.WriteBytes([]byte(warning))
+	if itemLinkCount > 0 && len(linkData) > 0 {
+		pw.WriteBytes(linkData)
+	}
+	return pw
+}
+
+// New_PROTO_NC_RAID_DISMISS_BROAD_CMD notifica la disolución de la banda (OpCode 0xB006).
+func New_PROTO_NC_RAID_DISMISS_BROAD_CMD(raidNo uint16) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_RAID_DISMISS_BROAD_CMD)
+	pw.WriteUint16(raidNo)
+	return pw
+}
+
+// New_PROTO_NC_RAID_LOGININFO_CMD notifica reconexión de un miembro de la banda (OpCode 0xB01E).
+func New_PROTO_NC_RAID_LOGININFO_CMD(charName string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_RAID_LOGININFO_CMD)
+	pw.WriteString(charName, 20)
+	return pw
+}
+
+// New_PROTO_NC_RAID_LOGOUTINFO_CMD notifica desconexión de un miembro de la banda (OpCode 0xB020).
+func New_PROTO_NC_RAID_LOGOUTINFO_CMD(charName string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_RAID_LOGOUTINFO_CMD)
+	pw.WriteString(charName, 20)
+	return pw
+}
+
+// RaidMemberListSlot modela un miembro en PROTO_NC_RAID_MEMBER_LIST_CMD (0xB005).
+type RaidMemberListSlot struct {
+	PartyIndex   byte
+	SlotIndex    byte
+	CharName     string
+	MemberStatus byte
+	CharClass    byte
+}
+
+// New_PROTO_NC_RAID_MEMBER_LIST_CMD envía la lista completa de la banda al reconectar (OpCode 0xB005).
+func New_PROTO_NC_RAID_MEMBER_LIST_CMD(raidNo uint16, partyNos [4]uint16, lootType, itemGrade byte, members []RaidMemberListSlot) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_RAID_MEMBER_LIST_CMD)
+	pw.WriteUint16(raidNo)
+	for i := 0; i < 4; i++ {
+		pw.WriteUint16(partyNos[i])
+	}
+	pw.WriteByte(itemGrade)
+	pw.WriteByte(lootType)
+	pw.WriteByte(byte(len(members)))
+	for _, m := range members {
+		pw.WriteByte(m.PartyIndex)
+		pw.WriteByte(m.SlotIndex)
+		pw.WriteString(m.CharName, 20)
+		pw.WriteByte(m.MemberStatus)
+		pw.WriteByte(m.CharClass)
+	}
 	return pw
 }

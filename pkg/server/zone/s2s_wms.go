@@ -413,6 +413,210 @@ func defaultWMSHandlerFor(sym string) WMSHandlerFunc {
 					h.WarpPlayer(student, master.CurrentMap.MapID, int(master.Char.XPos), int(master.Char.YPos), 0)
 				}
 			}
+		case "wms_NC_PARTY_FUNDAMENTAL_CMD":
+			partyID, _ := payloadInt(ev.Payload, "party_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			if rawIDs, ok := ev.Payload["member_ids"].([]int); ok {
+				for _, cid := range rawIDs {
+					if p, found := h.GetPlayerByCharID(cid); found && p != nil {
+						p.PartyID = partyID
+						p.PartyLootMode = byte(lootType)
+						p.PartyLootGrade = byte(itemGrade)
+					}
+				}
+			} else if rawAny, ok := ev.Payload["member_ids"].([]interface{}); ok {
+				for _, v := range rawAny {
+					if cid, ok := payloadInt(map[string]interface{}{"id": v}, "id"); ok && cid > 0 {
+						if p, found := h.GetPlayerByCharID(cid); found && p != nil {
+							p.PartyID = partyID
+							p.PartyLootMode = byte(lootType)
+							p.PartyLootGrade = byte(itemGrade)
+						}
+					}
+				}
+			}
+		case "wms_NC_PARTY_JOIN_CMD", "wms_NC_PARTY_LOGIN_CMD":
+			partyID, _ := payloadInt(ev.Payload, "party_id")
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			looterID, _ := payloadInt(ev.Payload, "looter_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.PartyID = partyID
+					p.PartyLootMode = byte(lootType)
+					p.PartyLootGrade = byte(itemGrade)
+					p.PartyLooterCharID = looterID
+				}
+			}
+		case "wms_NC_PARTY_LEAVE_CMD", "wms_NC_PARTY_KICKOFF_CMD", "wms_NC_PARTY_LOGOUT_CMD":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.PartyID = 0
+					p.PartyLootMode = 0
+					p.PartyLootGrade = 0
+					p.PartyLooterCharID = 0
+				}
+			}
+		case "wms_NC_PARTY_DISMISS_CMD":
+			partyID, _ := payloadInt(ev.Payload, "party_id")
+			if partyID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.PartyID == partyID {
+						p.PartyID = 0
+						p.PartyLootMode = 0
+						p.PartyLootGrade = 0
+						p.PartyLooterCharID = 0
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_PARTY_ITEM_LOOTING_ZONE_CMD", "wms_NC_PARTY_ITEM_LOOTING_ZONE_C":
+			partyID, _ := payloadInt(ev.Payload, "party_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			if partyID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.PartyID == partyID {
+						p.PartyLootMode = byte(lootType)
+						p.PartyLootGrade = byte(itemGrade)
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_PARTY_ZONE_SET_LOOTER_CMD":
+			partyID, _ := payloadInt(ev.Payload, "party_id")
+			looterID, _ := payloadInt(ev.Payload, "looter_id")
+			if partyID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.PartyID == partyID {
+						p.PartyLooterCharID = looterID
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_RAID_ZONE_MAKE_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			leaderID, _ := payloadInt(ev.Payload, "leader_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			if rawIDs, ok := ev.Payload["member_ids"].([]int); ok {
+				for _, cid := range rawIDs {
+					if p, found := h.GetPlayerByCharID(cid); found && p != nil {
+						p.PartyID = 0
+						p.RaidID = raidID
+						p.RaidLeaderCharID = leaderID
+						p.RaidLootMode = byte(lootType)
+						p.RaidLootGrade = byte(itemGrade)
+					}
+				}
+			} else if rawAny, ok := ev.Payload["member_ids"].([]interface{}); ok {
+				for _, v := range rawAny {
+					if cid, ok := payloadInt(map[string]interface{}{"id": v}, "id"); ok && cid > 0 {
+						if p, found := h.GetPlayerByCharID(cid); found && p != nil {
+							p.PartyID = 0
+							p.RaidID = raidID
+							p.RaidLeaderCharID = leaderID
+							p.RaidLootMode = byte(lootType)
+							p.RaidLootGrade = byte(itemGrade)
+						}
+					}
+				}
+			}
+		case "wms_NC_RAID_ZONE_MEMBER_JOIN_CMD", "wms_NC_RAID_ZONE_LOGIN_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			leaderID, _ := payloadInt(ev.Payload, "leader_id")
+			looterID, _ := payloadInt(ev.Payload, "looter_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.PartyID = 0
+					p.RaidID = raidID
+					p.RaidLootMode = byte(lootType)
+					p.RaidLootGrade = byte(itemGrade)
+					p.RaidLeaderCharID = leaderID
+					p.RaidLooterCharID = looterID
+				}
+			}
+		case "wms_NC_RAID_ZONE_LEAVE_CMD", "wms_NC_RAID_ZONE_VANISH_CMD", "wms_NC_RAID_ZONE_LOGOUT_CMD":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.RaidID = 0
+					p.RaidLootMode = 0
+					p.RaidLootGrade = 0
+					p.RaidLeaderCharID = 0
+					p.RaidLooterCharID = 0
+				}
+			}
+		case "wms_NC_RAID_ZONE_DISMISS_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			if raidID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.RaidID == raidID {
+						p.RaidID = 0
+						p.RaidLootMode = 0
+						p.RaidLootGrade = 0
+						p.RaidLeaderCharID = 0
+						p.RaidLooterCharID = 0
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_RAID_ZONE_LOOTING_TYPE_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			lootType, _ := payloadInt(ev.Payload, "loot_type")
+			itemGrade, _ := payloadInt(ev.Payload, "item_grade")
+			if raidID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.RaidID == raidID {
+						p.RaidLootMode = byte(lootType)
+						p.RaidLootGrade = byte(itemGrade)
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_RAID_ZONE_SET_LEADER_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			leaderID, _ := payloadInt(ev.Payload, "leader_id")
+			if raidID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.RaidID == raidID {
+						p.RaidLeaderCharID = leaderID
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_RAID_ZONE_SET_LOOTER_CMD":
+			raidID, _ := payloadInt(ev.Payload, "raid_id")
+			looterID, _ := payloadInt(ev.Payload, "looter_id")
+			if raidID > 0 {
+				h.mu.RLock()
+				for _, p := range h.players {
+					if p != nil && p.RaidID == raidID {
+						p.RaidLooterCharID = looterID
+					}
+				}
+				h.mu.RUnlock()
+			}
+		case "wms_NC_HOLY_PROMISE_MY_UP_ZONE", "wms_NC_HOLY_PROMISE_MYUPPER_ACK":
+			charID, _ := payloadInt(ev.Payload, "char_id")
+			upCharID, _ := payloadInt(ev.Payload, "up_char_id")
+			if charID > 0 {
+				if p, found := h.GetPlayerByCharID(charID); found && p != nil {
+					p.HolyPromiseUpCharID = upCharID
+				}
+			}
 		case "wms_NC_GUILD_ACADEMY_ZONE_GUILD_BUFF_CMD", "wms_NC_GUILD_ACADEMY_ZONE_GUILD_ACADEMY_MASTER_BUFF_CMD":
 			guildID, _ := payloadInt(ev.Payload, "guild_id")
 			buffName := payloadString(ev.Payload, "buff_name")

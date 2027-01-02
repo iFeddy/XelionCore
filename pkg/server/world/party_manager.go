@@ -42,14 +42,28 @@ type PartyFinderAd struct {
 
 // PartyManager administra la coordinación global de grupos en WorldService.
 type PartyManager struct {
-	mu            sync.RWMutex
-	charRepo      database.CharacterRepository
-	nextPartyID   uint16
-	parties       map[uint16]*Party
-	charToParty   map[int]uint16
-	onlineChars   map[string]*PartyMember // CharName (lowercase) -> PartyMember
-	pendingInvites map[int]int            // TargetCharID -> InviterCharID
-	finderAds     map[uint16]*PartyFinderAd
+	mu             sync.RWMutex
+	charRepo       database.CharacterRepository
+	nextPartyID    uint16
+	parties        map[uint16]*Party
+	charToParty    map[int]uint16
+	onlineChars    map[string]*PartyMember // CharName (lowercase) -> PartyMember
+	pendingInvites map[int]int             // TargetCharID -> InviterCharID
+	finderAds      map[uint16]*PartyFinderAd
+	onWMSEvent     func(symbol string, payload map[string]interface{})
+}
+
+// SetWMSEmitter conecta PartyManager con el bus S2S World -> Zone.
+func (pm *PartyManager) SetWMSEmitter(fn func(symbol string, payload map[string]interface{})) {
+	pm.mu.Lock()
+	pm.onWMSEvent = fn
+	pm.mu.Unlock()
+}
+
+func (pm *PartyManager) emitWMSLocked(symbol string, payload map[string]interface{}) {
+	if pm.onWMSEvent != nil {
+		pm.onWMSEvent(symbol, payload)
+	}
 }
 
 // NewPartyManager inicializa el administrador de grupos con persistencia en Base de Datos.
@@ -99,6 +113,13 @@ func (pm *PartyManager) RegisterOnline(client *network.Client, charID int, charN
 					_ = m.Client.SendPacket(loginInfo)
 				}
 			}
+			pm.emitWMSLocked("wms_NC_PARTY_LOGIN_CMD", map[string]interface{}{
+				"party_id":   int(party.ID),
+				"char_id":    charID,
+				"loot_type":  int(party.LootingType),
+				"item_grade": int(party.ItemGrade),
+				"looter_id":  party.LooterID,
+			})
 			pm.broadcastMemberListLocked(party)
 		}
 	}
@@ -191,6 +212,10 @@ func (pm *PartyManager) UnregisterOnline(charID int) {
 			}
 		}
 	}
+	pm.emitWMSLocked("wms_NC_PARTY_LOGOUT_CMD", map[string]interface{}{
+		"party_id": int(party.ID),
+		"char_id":  charID,
+	})
 
 	// Si el desconectado era el líder, transferir liderazgo al primer miembro online y moverlo al índice 0
 	if party.MasterID == charID && firstOnline != nil {
@@ -345,14 +370,24 @@ func (pm *PartyManager) AcceptInvite(target *network.Client) {
 
 		if pm.charRepo != nil {
 			pID, err := pm.charRepo.CreateParty(inviterMember.CharID, 0)
-			if err == nil && pID > 0 {
+			if err == nil && pID > 0 && uint16(pID) != newID {
+				delete(pm.parties, newID)
 				newID = uint16(pID)
 				party.ID = newID
 				pm.parties[newID] = party
+				pm.charToParty[inviterID] = newID
+				pm.charToParty[targetID] = newID
 			}
 			_ = pm.charRepo.AddPartyMember(int(newID), inviterMember.CharID, 1)
 			_ = pm.charRepo.AddPartyMember(int(newID), targetMember.CharID, 0)
 		}
+		pm.emitWMSLocked("wms_NC_PARTY_FUNDAMENTAL_CMD", map[string]interface{}{
+			"party_id":   int(party.ID),
+			"master_id":  party.MasterID,
+			"member_ids": []int{inviterID, targetID},
+			"loot_type":  int(party.LootingType),
+			"item_grade": int(party.ItemGrade),
+		})
 	} else {
 		party = pm.parties[partyID]
 		if len(party.Members) >= 5 {
@@ -365,6 +400,13 @@ func (pm *PartyManager) AcceptInvite(target *network.Client) {
 		if pm.charRepo != nil {
 			_ = pm.charRepo.AddPartyMember(int(partyID), targetMember.CharID, 0)
 		}
+		pm.emitWMSLocked("wms_NC_PARTY_JOIN_CMD", map[string]interface{}{
+			"party_id":   int(party.ID),
+			"char_id":    targetID,
+			"loot_type":  int(party.LootingType),
+			"item_grade": int(party.ItemGrade),
+			"looter_id":  party.LooterID,
+		})
 	}
 
 	log.Printf("[Party] '%s' joined party %d (Total: %d members)",
@@ -433,6 +475,10 @@ func (pm *PartyManager) LeaveParty(client *network.Client) {
 		leaverName = leaver.CharName
 	}
 	_ = client.SendPacket(protocol.New_PROTO_NC_PARTY_LEAVE_ACK(leaverName, 0))
+	pm.emitWMSLocked("wms_NC_PARTY_LEAVE_CMD", map[string]interface{}{
+		"party_id": int(party.ID),
+		"char_id":  charID,
+	})
 
 	// Si queda 1 o 0 miembros, disolver grupo
 	if len(party.Members) <= 1 {
@@ -440,11 +486,27 @@ func (pm *PartyManager) LeaveParty(client *network.Client) {
 		return
 	}
 
-	// Si salió el líder, promover al primero
+	// Si salió el líder, promover al primero, persistir y notificar CHANGEMASTER_CMD
 	if party.MasterID == charID && len(party.Members) > 0 {
-		party.Members[0].IsMaster = true
-		party.MasterID = party.Members[0].CharID
-		party.MasterName = party.Members[0].CharName
+		newMaster := party.Members[0]
+		newMaster.IsMaster = true
+		party.MasterID = newMaster.CharID
+		party.MasterName = newMaster.CharName
+		if pm.charRepo != nil {
+			_ = pm.charRepo.SetPartyMaster(int(partyID), newMaster.CharID)
+		}
+		cmCmd := protocol.NewPacketWriter(protocol.PROTO_NC_PARTY_CHANGEMASTER_CMD)
+		cmCmd.WriteUint16(party.ID)
+		cmCmd.WriteUint32(uint32(newMaster.CharID))
+		for _, m := range party.Members {
+			if m.Client != nil {
+				_ = m.Client.SendPacket(cmCmd)
+			}
+		}
+		pm.emitWMSLocked("wms_NC_PARTY_CHANGEMASTER_CMD", map[string]interface{}{
+			"party_id":  int(party.ID),
+			"master_id": newMaster.CharID,
+		})
 	}
 
 	pm.broadcastMemberListLocked(party)
@@ -492,6 +554,10 @@ func (pm *PartyManager) KickMember(master *network.Client, targetName string) {
 		_ = kickedMember.Client.SendPacket(protocol.New_PROTO_NC_PARTY_LEAVE_ACK(kickedMember.CharName, 0))
 	}
 	_ = master.SendPacket(protocol.New_PROTO_NC_PARTY_KICKOFF_ACK(targetName, 0))
+	pm.emitWMSLocked("wms_NC_PARTY_KICKOFF_CMD", map[string]interface{}{
+		"party_id": int(party.ID),
+		"char_id":  kickedMember.CharID,
+	})
 
 	if len(party.Members) <= 1 {
 		pm.dissolvePartyLocked(party)
@@ -550,6 +616,10 @@ func (pm *PartyManager) ChangeMaster(master *network.Client, newMasterName strin
 	}
 
 	_ = master.SendPacket(protocol.New_PROTO_NC_PARTY_CHANGEMASTER_ACK(newMaster.CharName, 0))
+	pm.emitWMSLocked("wms_NC_PARTY_CHANGEMASTER_CMD", map[string]interface{}{
+		"party_id":  int(party.ID),
+		"master_id": newMaster.CharID,
+	})
 	pm.broadcastMemberListLocked(party)
 }
 
@@ -582,6 +652,11 @@ func (pm *PartyManager) SetLooting(master *network.Client, lootType, itemGrade b
 			_ = m.Client.SendPacket(cmd)
 		}
 	}
+	pm.emitWMSLocked("wms_NC_PARTY_ITEM_LOOTING_ZONE_CMD", map[string]interface{}{
+		"party_id":   int(party.ID),
+		"loot_type":  int(lootType),
+		"item_grade": int(itemGrade),
+	})
 }
 
 // SetLooter asigna al recolector oficial del grupo (0x385A PROTO_NC_PARTY_SET_LOOTER_REQ).
@@ -626,6 +701,10 @@ func (pm *PartyManager) SetLooter(master *network.Client, looterName string) {
 			_ = m.Client.SendPacket(broadCmd)
 		}
 	}
+	pm.emitWMSLocked("wms_NC_PARTY_ZONE_SET_LOOTER_CMD", map[string]interface{}{
+		"party_id":  int(party.ID),
+		"looter_id": targetMember.CharID,
+	})
 }
 
 // AddFinderAd publica un anuncio en el buscador de grupos (0x3850).
@@ -752,6 +831,39 @@ func (pm *PartyManager) broadcastMemberListLocked(party *Party) {
 	}
 }
 
+// ExtractPartyForRaid convierte una Party existente en el grupo 0 de una nueva Raid,
+// limpiando su registro de Party (sin enviar DISMISS de error al cliente) y devolviendo sus miembros y configuración de loot.
+func (pm *PartyManager) ExtractPartyForRaid(leaderCharID int) ([]*PartyMember, byte, byte, bool) {
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	partyID, inParty := pm.charToParty[leaderCharID]
+	if !inParty {
+		return nil, 0, 0, false
+	}
+	party, exists := pm.parties[partyID]
+	if !exists || party == nil || party.MasterID != leaderCharID {
+		return nil, 0, 0, false
+	}
+	members := make([]*PartyMember, len(party.Members))
+	copy(members, party.Members)
+	lootType := party.LootingType
+	itemGrade := party.ItemGrade
+
+	if pm.charRepo != nil {
+		_ = pm.charRepo.DeleteParty(int(party.ID))
+	}
+	for _, m := range party.Members {
+		delete(pm.charToParty, m.CharID)
+	}
+	delete(pm.parties, party.ID)
+	delete(pm.finderAds, party.ID)
+	pm.emitWMSLocked("wms_NC_PARTY_DISMISS_CMD", map[string]interface{}{
+		"party_id": int(party.ID),
+	})
+	return members, lootType, itemGrade, true
+}
+
 func (pm *PartyManager) dissolvePartyLocked(party *Party) {
 	if pm.charRepo != nil {
 		_ = pm.charRepo.DeleteParty(int(party.ID))
@@ -766,5 +878,8 @@ func (pm *PartyManager) dissolvePartyLocked(party *Party) {
 	}
 	delete(pm.parties, party.ID)
 	delete(pm.finderAds, party.ID)
+	pm.emitWMSLocked("wms_NC_PARTY_DISMISS_CMD", map[string]interface{}{
+		"party_id": int(party.ID),
+	})
 	log.Printf("[Party] Party %d dissolved", party.ID)
 }

@@ -163,6 +163,74 @@ func (h *Handler) HandleZoneEvent(zoneNo uint16, ev s2s.Event) {
 			})
 		}
 
+	case "wms_NC_CT_ADD_FRIEND_CMD":
+		if h.friendMgr != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			extra, _ := s2sInt(ev.Payload, "extra_slots")
+			if charID > 0 {
+				h.friendMgr.SetExtraFriendSlots(charID, extra)
+			}
+		}
+
+	case "wms_NC_HOLY_PROMISE_MYUPPER_REQ":
+		if h.holyPromiseMgr != nil && h.charRepo != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			if charID > 0 {
+				var upCharNo int
+				if hp, err := h.charRepo.GetHolyPromise(charID); err == nil && hp != nil {
+					upCharNo = hp.UpCharNo
+				}
+				h.BroadcastToZones("wms_NC_HOLY_PROMISE_MYUPPER_ACK", map[string]interface{}{
+					"char_id":    charID,
+					"up_char_id": upCharNo,
+				})
+			}
+		}
+
+	case "wms_NC_FRIEND_SOMEONE_GET_SPECIALITEM_ZONE_CMD":
+		if h.friendMgr != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			itemID, _ := s2sInt(ev.Payload, "item_id")
+			charName := s2sString(ev.Payload, "char_name")
+			if charID > 0 && itemID > 0 && charName != "" {
+				h.friendMgr.BroadcastSpecialItem(charID, charName, uint16(itemID))
+			}
+		}
+
+	case "wms_NC_FRIEND_LEVEL_CMD":
+		charID, _ := s2sInt(ev.Payload, "char_id")
+		level, _ := s2sInt(ev.Payload, "level")
+		classID, _ := s2sInt(ev.Payload, "class_id")
+		charName := s2sString(ev.Payload, "char_name")
+		if charID > 0 && level > 0 && charName != "" {
+			if h.friendMgr != nil {
+				h.friendMgr.BroadcastLevelUp(charID, charName, byte(level))
+			}
+			if h.holyPromiseMgr != nil {
+				h.holyPromiseMgr.OnMemberLevelUp(charID, charName, byte(classID), byte(level), h.findOnlineClientByCharID)
+			}
+		}
+
+	case "wms_NC_FRIEND_MAP_CMD":
+		if h.friendMgr != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			charName := s2sString(ev.Payload, "char_name")
+			mapName := s2sString(ev.Payload, "map_name")
+			if charID > 0 && charName != "" && mapName != "" {
+				h.friendMgr.BroadcastMapChange(charID, charName, mapName)
+			}
+		}
+
+	case "wms_NC_FRIEND_CLASS_CHANGE_CMD":
+		if h.friendMgr != nil {
+			charID, _ := s2sInt(ev.Payload, "char_id")
+			classID, _ := s2sInt(ev.Payload, "class_id")
+			charName := s2sString(ev.Payload, "char_name")
+			if charID > 0 && charName != "" {
+				h.friendMgr.BroadcastClassChange(charID, charName, byte(classID))
+			}
+		}
+
 	case "wms_NC_KQ_Z2W_MAKE_ACK", "PROTO_NC_KQ_Z2W_MAKE_ACK":
 		if h.kqMgr != nil {
 			handle, okH := s2sInt(ev.Payload, "handle")
@@ -312,6 +380,9 @@ func (h *Handler) handleZoneLogoutSync(accID, charID int, logoutType byte) {
 		if h.partyMgr != nil {
 			h.partyMgr.LeavePartyByCharID(charID)
 		}
+		if h.raidMgr != nil {
+			h.raidMgr.UnregisterOnline(charID)
+		}
 		if h.guildMgr != nil {
 			h.guildMgr.UnregisterOnline(charID)
 		}
@@ -321,6 +392,9 @@ func (h *Handler) handleZoneLogoutSync(accID, charID int, logoutType byte) {
 		}
 		if h.friendMgr != nil && charName != "" {
 			h.friendMgr.BroadcastLogout(charID, charName)
+		}
+		if h.holyPromiseMgr != nil && charName != "" {
+			h.holyPromiseMgr.BroadcastLogout(charID, charName, h.findOnlineClientByCharID)
 		}
 	}
 

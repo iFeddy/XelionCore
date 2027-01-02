@@ -78,6 +78,9 @@ func NewHandler(
 	})
 	rm := NewRaidManager(charRepo, pm)
 	hpm := NewHolyPromiseManager(charRepo)
+	if dataStore != nil {
+		hpm.LoadRewardSHN(dataStore.HolyPromiseReward, dataStore.ItemInfo)
+	}
 	h := &Handler{
 		charRepo:        charRepo,
 		transfers:       transfers,
@@ -96,6 +99,9 @@ func NewHandler(
 		indunRankStore:  NewIndunRankStore(),
 	}
 	gm.SetZoneNotifier(h.BroadcastToZones)
+	pm.SetWMSEmitter(h.BroadcastToZones)
+	rm.SetWMSEmitter(h.BroadcastToZones)
+	hpm.SetWMSEmitter(h.BroadcastToZones)
 	return h
 }
 
@@ -116,6 +122,20 @@ func (h *Handler) SetAccountRepo(repo database.AccountRepository) {
 // SetWorldID asigna el ID de mundo correspondiente a este WorldServer.
 func (h *Handler) SetWorldID(id byte) {
 	h.worldID = id
+}
+
+func (h *Handler) findOnlineClientByCharID(charID int) *network.Client {
+	if h == nil || charID <= 0 {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.activeClients {
+		if c != nil && c.CharacterID == charID {
+			return c
+		}
+	}
+	return nil
 }
 
 // SetGameLogDispatcher inyecta el despachador de logs de auditoría para WorldService.
@@ -844,6 +864,10 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 
 	// Subsistema Oficial de Bandas (Raid - Dept: 44)
 	case protocol.PROTO_NC_RAID_MAKE_REQ:
+		if !h.canClientUseParty(client) {
+			_ = client.SendPacket(protocol.New_PROTO_NC_RAID_MAKE_ACK(0, 5))
+			break
+		}
 		h.raidMgr.HandleMake(client)
 
 	case protocol.PROTO_NC_RAID_LOOTING_TYPE_REQ:
@@ -853,6 +877,10 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 
 	case protocol.PROTO_NC_RAID_INVITATION_REQ:
 		targetName, _ := pkt.Reader.ReadString(20)
+		if !h.canClientUseParty(client) || !h.canCharNameUseParty(targetName) {
+			_ = client.SendPacket(protocol.New_PROTO_NC_RAID_INVITATION_ACK(targetName, 5))
+			break
+		}
 		h.raidMgr.HandleInvitation(client, targetName)
 
 	case protocol.PROTO_NC_RAID_INVITATION_ANSWER_REQ:
@@ -891,16 +919,34 @@ func (h *Handler) HandlePacket(client *network.Client, pkt *protocol.Packet) {
 		h.raidMgr.HandleSetLooter(client, looterName)
 
 	case protocol.PROTO_NC_RAID_CHAT_REQ:
-		_, _ = pkt.Reader.ReadByte()
+		itemLinkCount, _ := pkt.Reader.ReadByte()
 		lenByte, _ := pkt.Reader.ReadByte()
 		chatBytes, _ := pkt.Reader.ReadBytes(int(lenByte))
-		h.raidMgr.HandleChat(client, string(chatBytes))
+		var linkData []byte
+		if itemLinkCount > 0 {
+			expected := int(itemLinkCount) * 103
+			if pkt.Reader.Remaining() >= expected {
+				linkData, _ = pkt.Reader.ReadBytes(expected)
+			} else {
+				itemLinkCount = 0
+			}
+		}
+		h.raidMgr.HandleChatWithLinks(client, string(chatBytes), itemLinkCount, linkData)
 
 	case protocol.PROTO_NC_RAID_WARNING_REQ:
-		_, _ = pkt.Reader.ReadByte()
+		itemLinkCount, _ := pkt.Reader.ReadByte()
 		lenByte, _ := pkt.Reader.ReadByte()
 		warningBytes, _ := pkt.Reader.ReadBytes(int(lenByte))
-		h.raidMgr.HandleWarning(client, string(warningBytes))
+		var linkData []byte
+		if itemLinkCount > 0 {
+			expected := int(itemLinkCount) * 103
+			if pkt.Reader.Remaining() >= expected {
+				linkData, _ = pkt.Reader.ReadBytes(expected)
+			} else {
+				itemLinkCount = 0
+			}
+		}
+		h.raidMgr.HandleWarningWithLinks(client, string(warningBytes), itemLinkCount, linkData)
 
 	default:
 		log.Printf("[World][%s] Unhandled OpCode: 0x%04X (Dept=%d, Cmd=%d)",
@@ -1413,7 +1459,9 @@ func (h *Handler) handleBackToWorldSelect(client *network.Client, pkt *protocol.
 	if client.CharacterID > 0 {
 		charName := h.activeCharName(client)
 		h.partyMgr.UnregisterOnline(client.CharacterID)
+		h.raidMgr.UnregisterOnline(client.CharacterID)
 		h.friendMgr.BroadcastLogout(client.CharacterID, charName)
+		h.holyPromiseMgr.BroadcastLogout(client.CharacterID, charName, h.findOnlineClientByCharID)
 		h.guildMgr.UnregisterOnline(client.CharacterID)
 		h.kqMgr.UnregisterOnline(client.CharacterID)
 		if h.charRepo != nil {
@@ -1769,6 +1817,7 @@ func (h *Handler) handleCharSelect(client *network.Client, pkt *protocol.Packet)
 	client.CharName = selected.Name
 	client.Slot = slot
 	h.partyMgr.RegisterOnline(client, selected.ID, selected.Name, selected.Job, selected.Level)
+	h.raidMgr.RegisterOnline(client, selected.ID, selected.Name, selected.Job, selected.Level)
 
 	randomID := client.RandomID
 	if randomID == 0 {
@@ -2151,17 +2200,25 @@ func (h *Handler) handleGotIngame(client *network.Client, pkt *protocol.Packet) 
 	h.kqMgr.OnLinkEnd(client, currentMap)
 	h.kqMgr.HandleRefresh(client)
 
-	// 2. Despachar lista oficial de amigos del jugador desde tFriend (0x5407)
+	// 2. Despachar lista oficial de amigos del jugador desde tFriend (0x5407) + delta FriendPoints (0x5425)
 	h.friendMgr.SendFriendList(client)
+	h.friendMgr.SendDiffFriendPoints(client)
 	h.friendMgr.BroadcastLogin(client, charName, currentMap)
+
+	// 2b. Despachar lista de Holy Promise (0x9414), saldo de Cen (0x9445), presencia (0x9416) y sync MY_UP_ZONE
+	h.holyPromiseMgr.SendHolyPromiseList(client, func(cid int) bool {
+		return h.findOnlineClientByCharID(cid) != nil
+	})
+	h.holyPromiseMgr.BroadcastLogin(client.CharacterID, charName, h.findOnlineClientByCharID)
 
 	// 3. Registrar en GuildManager y enviar información de gremio si pertenece a uno
 	h.guildMgr.RegisterOnline(client, client.CharacterID, charName)
 	h.guildMgr.HandleMyGuildInfo(client)
 	h.guildMgr.HandleMemberList(client)
 
-	// 3b. Reenviar lista de Party activa (0x3809) ahora que el cliente ya cargó la UI in-game
+	// 3b. Reenviar lista de Party activa (0x3809) y Raid activa (0xB005) ahora que el cliente ya cargó la UI in-game
 	h.partyMgr.SendMemberListToClient(client)
+	h.raidMgr.SendMemberListToClient(client)
 
 	// 4. Packet PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD (0x0845, 37 bytes: tm[36], nTimeZone[1])
 	p4 := protocol.NewPacketWriter(protocol.PROTO_NC_MISC_SERVER_TIME_NOTIFY_CMD)

@@ -344,3 +344,86 @@ func New_PROTO_NC_HOLY_PROMISE_DEL_CMD(charID string, delCmdType byte) *PacketWr
 	pw.WriteByte(delCmdType)
 	return pw
 }
+
+func writeHolyPromiseInfo(pw *PacketWriter, info HolyPromiseUpInfo) {
+	pw.WriteString(info.PromiseCharID, 20)
+	pw.WriteUint32(info.LogonInfo)
+	pw.WriteByte(info.Level)
+	pw.WriteByte(info.Flags)
+	pw.WriteInt32(0) // ResetableDateTime
+	pw.WriteBytes(make([]byte, 36))
+}
+
+// New_PROTO_NC_HOLY_PROMISE_LIST_CMD envía la lista oficial de maestro y aprendices (OpCode 0x9414).
+func New_PROTO_NC_HOLY_PROMISE_LIST_CMD(upInfo HolyPromiseUpInfo, part byte, members []HolyPromiseUpInfo) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_LIST_CMD)
+	writeHolyPromiseInfo(pw, upInfo)
+	pw.WriteByte(part)
+	pw.WriteUint16(uint16(len(members)))
+	for _, m := range members {
+		writeHolyPromiseInfo(pw, m)
+	}
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_ADD_CMD notifica al maestro la incorporación de un nuevo aprendiz (OpCode 0x9415).
+func New_PROTO_NC_HOLY_PROMISE_ADD_CMD(member HolyPromiseUpInfo) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_ADD_CMD)
+	writeHolyPromiseInfo(pw, member)
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_LOGIN_CMD notifica conexión de maestro/aprendiz (OpCode 0x9416).
+func New_PROTO_NC_HOLY_PROMISE_LOGIN_CMD(charID string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_LOGIN_CMD)
+	pw.WriteString(charID, 20)
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_LOGOUT_CMD notifica desconexión de maestro/aprendiz (OpCode 0x9417).
+func New_PROTO_NC_HOLY_PROMISE_LOGOUT_CMD(charID string) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_LOGOUT_CMD)
+	pw.WriteString(charID, 20)
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_LEVEL_CMD notifica subida de nivel de maestro/aprendiz (OpCode 0x9419).
+func New_PROTO_NC_HOLY_PROMISE_LEVEL_CMD(charID string, level byte) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_LEVEL_CMD)
+	pw.WriteString(charID, 20)
+	pw.WriteByte(level)
+	return pw
+}
+
+// HolyPromiseRewardItemEntry modela un ítem otorgado en PROTO_NC_HOLY_PROMISE_REWARD_ITEM_CMD (0x941A).
+type HolyPromiseRewardItemEntry struct {
+	ItemID  uint16
+	Lot     uint16
+	Upgrade byte
+}
+
+// New_PROTO_NC_HOLY_PROMISE_REWARD_ITEM_CMD notifica ítems de recompensa de HolyPromiseReward.shn (OpCode 0x941A).
+func New_PROTO_NC_HOLY_PROMISE_REWARD_ITEM_CMD(items []HolyPromiseRewardItemEntry) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_REWARD_ITEM_CMD)
+	pw.WriteByte(byte(len(items)))
+	for _, it := range items {
+		pw.WriteUint16(it.ItemID)
+		pw.WriteUint16(it.Lot)
+		pw.WriteByte(it.Upgrade)
+	}
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_REWARD_MONEY_CMD notifica recompensa de dinero (OpCode 0x941B).
+func New_PROTO_NC_HOLY_PROMISE_REWARD_MONEY_CMD(money uint64) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_REWARD_MONEY_CMD)
+	pw.WriteUint64(money)
+	return pw
+}
+
+// New_PROTO_NC_HOLY_PROMISE_CLIENT_GET_REMAIN_MONEY_CMD informa el saldo de Cen acumulado (OpCode 0x9445).
+func New_PROTO_NC_HOLY_PROMISE_CLIENT_GET_REMAIN_MONEY_CMD(remainMoney uint64) *PacketWriter {
+	pw := NewPacketWriter(PROTO_NC_HOLY_PROMISE_CLIENT_GET_REMAIN_MONEY_CMD)
+	pw.WriteUint64(remainMoney)
+	return pw
+}

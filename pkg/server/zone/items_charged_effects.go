@@ -174,7 +174,14 @@ func (h *Handler) recalcPlayerChargedBuffs(player *ZonePlayer) {
 		}
 	}
 
+	prevExtraFriends := player.ChargedBonuses.ExtraFriendSlots
 	player.ChargedBonuses = b
+	if b.ExtraFriendSlots != prevExtraFriends && player.Char != nil {
+		h.PublishOutboundWMS("wms_NC_CT_ADD_FRIEND_CMD", map[string]interface{}{
+			"char_id":     player.Char.ID,
+			"extra_slots": b.ExtraFriendSlots,
+		})
+	}
 
 	// Sincronizar AbStates de EffectEnum 31 (EE_SETABSTATE): aplicar nuevos y remover expirados
 	for rawAbID := range prevAbStates {

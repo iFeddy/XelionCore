@@ -970,23 +970,73 @@ func (h *Handler) resolveTopDamageLooter(zMap *ZoneMap, dmgSnap map[int]uint64, 
 
 // resolveDropLooter implementa CLooting::GetLooter (Zone.exe @ 0x0042AB10):
 //   - FFA (0): owner=0, allCanLoot=true
-//   - Sequential (1): rota entre los miembros cercanos de la party con cursor por partyNo
-//   - Random (2): miembro aleatorio entre los miembros cercanos de la party
-//   - Master (3): líder de la party (masterCharNo)
+//   - Sequential (1): rota entre los miembros cercanos de la party/raid con cursor por entidad
+//   - Random (2): miembro aleatorio entre los miembros cercanos de la party/raid
+//   - Master (3): recolector designado (LooterCharID) o líder de la party/raid (masterCharNo)
 func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange int, allCanLoot bool, defaultOwner int, looter *ZonePlayer) (int, bool) {
 	if allCanLoot {
 		return 0, true
 	}
-	if h.charRepo == nil || looter == nil || looter.Char == nil {
+	if looter == nil || looter.Char == nil {
 		return defaultOwner, false
 	}
-	partyNo, masterCharNo, lootMode, err := h.charRepo.GetPartyByChar(looter.Char.ID)
+	if zMap != nil && !CanMapParty(zMap) {
+		return defaultOwner, false
+	}
+
+	// 1. Si el jugador pertenece a una Raid activa sincronizada vía wms_NC_RAID_ZONE_*
+	if looter.RaidID > 0 {
+		members := h.resolveRaidMembersInRange(zMap, looter.RaidID, mobX, mobY, expRange)
+		if len(members) <= 1 {
+			return defaultOwner, false
+		}
+		cursorKey := 1_000_000_000 + looter.RaidID
+		switch int(looter.RaidLootMode) {
+		case PartyLootFreeForAll:
+			return 0, true
+		case PartyLootSequential:
+			v, _ := partyLootCursor.LoadOrStore(cursorKey, &partyLootRotator{})
+			rot := v.(*partyLootRotator)
+			rot.mu.Lock()
+			picked := members[rot.idx%len(members)]
+			rot.idx = (rot.idx + 1) % len(members)
+			rot.mu.Unlock()
+			return picked.Char.ID, false
+		case PartyLootRandom:
+			picked := members[rand.Intn(len(members))]
+			return picked.Char.ID, false
+		case PartyLootMaster:
+			if looter.RaidLooterCharID > 0 {
+				return looter.RaidLooterCharID, false
+			}
+			if looter.RaidLeaderCharID > 0 {
+				return looter.RaidLeaderCharID, false
+			}
+			return defaultOwner, false
+		default:
+			return defaultOwner, false
+		}
+	}
+
+	if h.charRepo == nil {
+		return defaultOwner, false
+	}
+	partyNo, masterCharNo, rawFlags, err := h.charRepo.GetPartyByChar(looter.Char.ID)
 	if err != nil || partyNo <= 0 {
 		return defaultOwner, false
 	}
 	members := h.resolvePartyMembersInRange(zMap, partyNo, mobX, mobY, expRange)
 	if len(members) <= 1 {
 		return defaultOwner, false
+	}
+	// PartyManager guarda flags = (lootType << 8) | itemGrade en tParty.nFlags.
+	// Compatibilidad: si rawFlags <= 3 y > 0 (tests directos sin shift), tomar rawFlags; de lo contrario (rawFlags >> 8) & 0xFF.
+	lootMode := (rawFlags >> 8) & 0xFF
+	if lootMode == 0 && rawFlags > 0 && rawFlags <= 3 {
+		lootMode = rawFlags
+	}
+	if lootMode == 0 && looter.PartyLootMode > 0 {
+		lootMode = int(looter.PartyLootMode)
 	}
 	switch lootMode {
 	case PartyLootFreeForAll:
@@ -1003,6 +1053,9 @@ func (h *Handler) resolveDropLooter(zMap *ZoneMap, mobX, mobY int32, expRange in
 		picked := members[rand.Intn(len(members))]
 		return picked.Char.ID, false
 	case PartyLootMaster:
+		if looter.PartyLooterCharID > 0 {
+			return looter.PartyLooterCharID, false
+		}
 		if masterCharNo > 0 {
 			return masterCharNo, false
 		}

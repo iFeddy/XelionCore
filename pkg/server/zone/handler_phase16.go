@@ -2,6 +2,7 @@ package zone
 
 import (
 	"log"
+	"math/rand"
 	"strings"
 	"time"
 
@@ -543,7 +544,139 @@ func (h *Handler) handleCharSaveUIStateSaveReq(client *network.Client, pkt *prot
 	_ = client.SendPacket(ack)
 }
 
-// handleFriendUseFriendPointReq implementa sp_NC_FRIEND_UES_FRIEND_POINT_REQ (0x5421 -> usp_Character_getFriendpoint/setFriendpoint).
+// FriendPointRewardEntry modela una fila de data/FriendPointReward.shn (3 columnas: InxName, Lot, FPR_Rate).
+type FriendPointRewardEntry struct {
+	InxName string
+	Lot     uint32
+	FPRRate uint32
+	ItemID  uint16
+}
+
+// rollFriendPointReward selecciona una recompensa ponderada por FPR_Rate desde data/FriendPointReward.shn.
+func (h *Handler) rollFriendPointReward() (uint16, uint8, bool) {
+	if h == nil || h.dataStore == nil {
+		return 0, 0, false
+	}
+	shnFile := h.dataStore.GetSHN("FriendPointReward")
+	if shnFile == nil || len(shnFile.Rows) == 0 {
+		return 0, 0, false
+	}
+
+	var entries []FriendPointRewardEntry
+	var totalRate uint64
+	for _, row := range shnFile.Rows {
+		inx := strings.TrimSpace(row.GetString("InxName"))
+		lot := row.GetUint32("Lot")
+		rate := row.GetUint32("FPR_Rate")
+		if inx == "" || inx == "-" || rate == 0 {
+			continue
+		}
+		if lot == 0 {
+			lot = 1
+		}
+		var itemID uint16
+		if ii := h.dataStore.GetSHN("ItemInfo"); ii != nil {
+			for _, r2 := range ii.Rows {
+				if strings.EqualFold(strings.TrimSpace(r2.GetString("InxName")), inx) {
+					itemID = uint16(r2.GetInt("ID"))
+					break
+				}
+			}
+		}
+		if itemID == 0 {
+			continue
+		}
+		entries = append(entries, FriendPointRewardEntry{
+			InxName: inx,
+			Lot:     lot,
+			FPRRate: rate,
+			ItemID:  itemID,
+		})
+		totalRate += uint64(rate)
+	}
+	if len(entries) == 0 || totalRate == 0 {
+		return 0, 0, false
+	}
+
+	roll := uint64(rand.Int63n(int64(totalRate)))
+	var acc uint64
+	for _, e := range entries {
+		acc += uint64(e.FPRRate)
+		if roll < acc {
+			lotByte := uint8(e.Lot)
+			if e.Lot > 255 {
+				lotByte = 255
+			}
+			return e.ItemID, lotByte, true
+		}
+	}
+	last := entries[len(entries)-1]
+	return last.ItemID, uint8(last.Lot), true
+}
+
+// AwardHolyPromiseCenReward implementa zls_NC_HOLY_PROMISE_CENTRANSFER_RNG (Zone.pdb @ 0x004839B0):
+// acumula el bono de Cen para el maestro (HolyPromiseUpCharID) invocando usp_HolyPromise_setMoney.
+func (h *Handler) AwardHolyPromiseCenReward(pupil *ZonePlayer, rewardMoney int64, levelGap int) bool {
+	if h == nil || h.charRepo == nil || pupil == nil || pupil.Char == nil || pupil.HolyPromiseUpCharID <= 0 || rewardMoney <= 0 {
+		return false
+	}
+	if err := h.charRepo.SetHolyPromiseMoney(pupil.HolyPromiseUpCharID, rewardMoney, levelGap); err != nil {
+		return false
+	}
+	return true
+}
+
+// syncRaidMemberVitalsToPeers sincroniza 0xB022 (Inform), 0xB023 (Class) y 0xB026 (Location) a los miembros de la Raid.
+func (h *Handler) syncRaidMemberVitalsToPeers(player *ZonePlayer) {
+	if h == nil || player == nil || player.Char == nil || player.RaidID <= 0 {
+		return
+	}
+	informCmd := protocol.NewPacketWriter(protocol.PROTO_NC_RAID_MEMBERINFORM_CMD)
+	informCmd.WriteByte(1)
+	informCmd.WriteString(player.Char.Name, 20)
+	informCmd.WriteUint32(uint32(player.Char.CurHP))
+	informCmd.WriteUint32(uint32(player.Char.CurSP))
+	informCmd.WriteUint32(uint32(player.CurLP))
+
+	px, py := player.GetPosition()
+	locCmd := protocol.NewPacketWriter(protocol.PROTO_NC_RAID_LOCATION_CMD)
+	locCmd.WriteByte(1)
+	locCmd.WriteString(player.Char.Name, 20)
+	locCmd.WriteInt32(int32(px))
+	locCmd.WriteInt32(int32(py))
+
+	h.mu.RLock()
+	peers := make([]*ZonePlayer, 0, 20)
+	for _, p := range h.players {
+		if p != nil && p != player && p.RaidID == player.RaidID && p.Client != nil {
+			peers = append(peers, p)
+		}
+	}
+	h.mu.RUnlock()
+
+	for _, peer := range peers {
+		sameMap := byte(0)
+		if peer.CurrentMap != nil && peer.CurrentMap == player.CurrentMap {
+			sameMap = 1
+		}
+		classCmd := protocol.NewPacketWriter(protocol.PROTO_NC_RAID_MEMBERCLASS_CMD)
+		classCmd.WriteByte(1)
+		classCmd.WriteString(player.Char.Name, 20)
+		classCmd.WriteByte(player.Char.Job)
+		classCmd.WriteByte(player.Char.Level)
+		classCmd.WriteUint32(player.EffectiveMaxHP())
+		classCmd.WriteUint32(player.EffectiveMaxSP())
+		classCmd.WriteUint32(uint32(player.EffectiveMaxLP()))
+		classCmd.WriteByte(sameMap)
+		_ = peer.Client.SendPacket(classCmd)
+		_ = peer.Client.SendPacket(informCmd)
+		if sameMap == 1 {
+			_ = peer.Client.SendPacket(locCmd)
+		}
+	}
+}
+
+// handleFriendUseFriendPointReq implementa sp_NC_FRIEND_UES_FRIEND_POINT_REQ (0x5421 -> FriendPointReward.shn + usp_Character_getFriendpoint/setFriendpoint).
 func (h *Handler) handleFriendUseFriendPointReq(client *network.Client, pkt *protocol.Packet) {
 	player, ok := h.getPlayer(client)
 	if !ok || player == nil || player.Char == nil || h.charRepo == nil {
@@ -575,8 +708,14 @@ func (h *Handler) handleFriendUseFriendPointReq(client *network.Client, pkt *pro
 			remPts = uint16(curPts)
 		} else {
 			remPts = uint16(newPts)
-			rewardItem = 8004
-			rewardNum = 1
+			if rItem, rLot, okRoll := h.rollFriendPointReward(); okRoll {
+				rewardItem = rItem
+				rewardNum = rLot
+			} else {
+				// Fallback seguro solo para tests sin DataStore/SHNs cargados
+				rewardItem = 8004
+				rewardNum = 1
+			}
 			itemKey := gmItemKeySeq.Add(1)
 			if slot, err := h.charRepo.CreateItemUseEmptyStorage(itemKey, player.Char.ID, 9, int(rewardItem), int(rewardNum)); err == nil && slot >= 0 {
 				it := h.findItemAt(player.Char.ID, 9, slot)

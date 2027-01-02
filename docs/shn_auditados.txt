@@ -198,6 +198,13 @@ data/GuildLevelScoreData.shn         # 3 filas     | 6B       (2/2 cols: CheckLe
 data/GuildAcademy.shn                # 1 fila      | 40B      (4/4 cols: BuffName, LeastJoinTime, RankAggregationTime[2] -> AcademyConfig + HandleAcademyMemberLevelUp)
 data/GuildAcademyLevelUp.shn         # 51 filas    | 11B      (3/3 cols: Level, Point, BuffTime -> AcademyLevelUpReward en world/guild_shn_catalog.go)
 data/GuildAcademyRank.shn            # 4 filas     | 40B      (4/4 cols: Rank, RankEnd, Point, BuffName -> AcademyRankBuff en world/guild_shn_catalog.go)
+
+## Departamento de Party, Raid, Amigos y Padrinazgo (NC_PARTY Dept 14, NC_RAID Dept 44, NC_FRIEND Dept 21, NC_HOLY_PROMISE Dept 37)
+# Nota: Auditoría 1:1 contra re/XelZone.exe + re/pdo/Zone.pdb + re/pdo/WorldManager.pdb + docs/Servicios/WorldManager.md + database/procedures_character.sql (TestSocialDept_RaidConvertSlotMoveAndCharName, TestSocialDept_FriendExtraSlotsAndFilter, TestSocialDept_HolyPromiseRewardSHNAndValidations, TestSocialDept_FriendPointRewardSHNAndPartyLootShiftAndRaidWMS).
+# Tablas compartidas ya listadas arriba (sin duplicar): data/PartyBonusByMember.shn, data/PartyBonusByLvDiff.shn, data/PartyBonusLimit.shn, data/BelongDice.shn.
+
+data/FriendPointReward.shn           # 97 filas    | 42B      (3/3 cols: InxName, Lot, FPR_Rate -> rollFriendPointReward ponderado en zone/handler_phase16.go sp_NC_FRIEND_UES_FRIEND_POINT_REQ 0x5421)
+data/HolyPromiseReward.shn           # 275 filas   | 72B      (13/13 cols: Level, Class, ItemIndex, Lot, Upgrade, IO_Str/Con/Dex/Int/Men, Res1..3 -> HolyPromiseManager.LoadRewardSHN/LookupRewards/OnMemberLevelUp en world/holy_promise_manager.go)
 data/GuildTournament.shn             # 7 filas     | 31B      (18/18 cols: isActive..Match_2 -> TournamentScheduleTimestamps en HandleTournamentListReq/MatchTimeReq)
 data/GuildTournamentLvGap.shn        # 6 filas     | 10B      (3/3 cols: MAP_TYPE, LvGap, PointRate -> GTCatalog.KillScore en zone/phase15_catalogs.go)
 data/GuildTournamentMasterBuff.shn   # 1 fila      | 36B      (2/2 cols: MAP_TYPE, StateName -> GTCatalog.MasterBuffName aplicado al Maestro en handleGuildTournamentRecallEnterReq)

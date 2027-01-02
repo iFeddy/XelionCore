@@ -302,9 +302,22 @@ type MasterPupilData struct {
 
 // HolyPromiseData modela relación de promesa sagrada en tHolyPromise.
 type HolyPromiseData struct {
-	CharNo   int  `json:"char_no"`
-	UpCharNo int  `json:"up_char_no"`
-	Flags    byte `json:"flags"`
+	CharNo               int       `json:"char_no"`
+	UpCharNo             int       `json:"up_char_no"`
+	UpCharName           string    `json:"up_char_name,omitempty"`
+	UpLevel              byte      `json:"up_level,omitempty"`
+	Flags                byte      `json:"flags"`
+	RejoinableDate       time.Time `json:"rejoinable_date,omitempty"`
+	MemberAcceptableDate time.Time `json:"member_acceptable_date,omitempty"`
+}
+
+// HolyPromiseMemberInfo modela un aprendiz (down-member) devuelto por p_HolyPromise_GetMember.
+type HolyPromiseMemberInfo struct {
+	CharNo    int       `json:"char_no"`
+	CharName  string    `json:"char_name"`
+	Level     byte      `json:"level"`
+	Flags     byte      `json:"flags"`
+	LastLogin time.Time `json:"last_login,omitempty"`
 }
 
 // PartyData modela un grupo en tParty.
@@ -803,9 +816,11 @@ type GuildRepository interface {
 type WorldSocialRepository interface {
 	GetFriends(charNo int) ([]*FriendInfo, error)
 	AddFriend(charNo, friendCharNo int) error
+	AddFriendWithMax(charNo, friendCharNo, maxFriends int) error
 	RemoveFriend(charNo, friendCharNo int) error
 	GetFriendPoints(charNo int) (int, error)
 	SetFriendPoints(charNo int, points int) error
+	GetDiffFriendPoints(charNo int) (int, error)
 	GetKingdomQuests() ([]*KingdomQuestData, error)
 	GetKingdomQuest(questNo int) (*KingdomQuestData, error)
 	SetKingdomQuest(questNo int, data string) error
@@ -815,6 +830,9 @@ type WorldSocialRepository interface {
 	DelHolyPromise(charNo, upCharNo int) error
 	DelHolyPromiseChar(charNo int) error
 	GetHolyPromise(charNo int) (*HolyPromiseData, error)
+	GetHolyPromiseMembers(charNo int) ([]*HolyPromiseMemberInfo, error)
+	GetHolyPromiseMemberCount(charNo int) (int, error)
+	SetHolyPromiseDate(charNo int, rejoinableDate, acceptableDate time.Time) error
 	GetMasterPupils(charNo int) ([]*MasterPupilData, error)
 	SetMaster(charNo int, masterCharNo int) error
 	SetPupil(charNo int, pupilCharNo int) error
@@ -1097,7 +1115,8 @@ type MemoryCharacterRepository struct {
 	tutorialSkip  map[int]bool
 	skills        map[int][]*CharacterSkill
 	options       map[int]*CharacterOptions
-	friends       map[int][]*FriendInfo
+	friends             map[int][]*FriendInfo
+	holyPromises        map[int]*HolyPromiseData
 	friendPts     map[int]int
 	guilds        map[int]*GuildData
 	guildMbrs     map[int][]*GuildMemberData
@@ -1165,6 +1184,7 @@ func NewMemoryCharacterRepositoryWithFile(filePath string) *MemoryCharacterRepos
 		skills:              make(map[int][]*CharacterSkill),
 		options:             make(map[int]*CharacterOptions),
 		friends:             make(map[int][]*FriendInfo),
+		holyPromises:        make(map[int]*HolyPromiseData),
 		friendPts:           make(map[int]int),
 		titles:              make(map[int][]*CharacterTitleData),
 		autoPick:            make(map[int]bool),
@@ -3569,15 +3589,38 @@ func (r *MemoryCharacterRepository) GetFriends(charNo int) ([]*FriendInfo, error
 }
 
 func (r *MemoryCharacterRepository) AddFriend(charNo, friendCharNo int) error {
+	return r.AddFriendWithMax(charNo, friendCharNo, 50)
+}
+
+func (r *MemoryCharacterRepository) AddFriendWithMax(charNo, friendCharNo, maxFriends int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if maxFriends <= 0 {
+		maxFriends = 50
+	}
+	for _, existing := range r.friends[charNo] {
+		if existing != nil && existing.CharNo == friendCharNo {
+			return fmt.Errorf("already friends")
+		}
+	}
+	if len(r.friends[charNo]) >= maxFriends {
+		return fmt.Errorf("friend list full (%d/%d)", len(r.friends[charNo]), maxFriends)
+	}
 	fName := fmt.Sprintf("Friend_%d", friendCharNo)
+	var fClass, fLevel byte
+	var fMap string
 	if fChar, ok := r.characters[friendCharNo]; ok {
 		fName = fChar.Name
+		fClass = fChar.Job
+		fLevel = fChar.Level
+		fMap = fChar.TownName
 	}
 	r.friends[charNo] = append(r.friends[charNo], &FriendInfo{
 		CharNo:    friendCharNo,
 		CharName:  fName,
+		Class:     fClass,
+		Level:     fLevel,
+		Map:       fMap,
 		CreatedAt: time.Now(),
 	})
 	return nil
@@ -3609,6 +3652,12 @@ func (r *MemoryCharacterRepository) SetFriendPoints(charNo int, points int) erro
 	return nil
 }
 
+func (r *MemoryCharacterRepository) GetDiffFriendPoints(charNo int) (int, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.friendPts[charNo], nil
+}
+
 func (r *MemoryCharacterRepository) GetKingdomQuests() ([]*KingdomQuestData, error) {
 	return nil, nil
 }
@@ -3626,6 +3675,22 @@ func (r *MemoryCharacterRepository) DelKingdomQuest(questNo int) error {
 }
 
 func (r *MemoryCharacterRepository) CheckHolyPromiseRing(charNo, upCharNo int) (bool, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if charNo == upCharNo {
+		return true, nil
+	}
+	cur := upCharNo
+	for depth := 0; depth < 32 && cur > 0; depth++ {
+		hp := r.holyPromises[cur]
+		if hp == nil || hp.UpCharNo == 0 {
+			break
+		}
+		if hp.UpCharNo == charNo {
+			return true, nil
+		}
+		cur = hp.UpCharNo
+	}
 	return false, nil
 }
 
@@ -3713,12 +3778,100 @@ func (r *MemoryCharacterRepository) SetMiniHouseVisitors(charNo int, visitors in
 }
 
 func (r *MemoryCharacterRepository) SetHolyPromise(charNo, upCharNo int, flags byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.holyPromises == nil {
+		r.holyPromises = make(map[int]*HolyPromiseData)
+	}
+	upName := ""
+	var upLevel byte
+	if ch, ok := r.characters[upCharNo]; ok && ch != nil {
+		upName = ch.Name
+		upLevel = ch.Level
+	}
+	r.holyPromises[charNo] = &HolyPromiseData{
+		CharNo:     charNo,
+		UpCharNo:   upCharNo,
+		UpCharName: upName,
+		UpLevel:    upLevel,
+		Flags:      flags,
+	}
 	return nil
 }
-func (r *MemoryCharacterRepository) DelHolyPromise(charNo, upCharNo int) error { return nil }
-func (r *MemoryCharacterRepository) DelHolyPromiseChar(charNo int) error       { return nil }
+
+func (r *MemoryCharacterRepository) DelHolyPromise(charNo, upCharNo int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if hp, ok := r.holyPromises[charNo]; ok && hp != nil {
+		if upCharNo == 0 || hp.UpCharNo == upCharNo {
+			hp.UpCharNo = 0
+			hp.UpCharName = ""
+			hp.UpLevel = 0
+		}
+	}
+	return nil
+}
+
+func (r *MemoryCharacterRepository) DelHolyPromiseChar(charNo int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.holyPromises, charNo)
+	for _, hp := range r.holyPromises {
+		if hp != nil && hp.UpCharNo == charNo {
+			hp.UpCharNo = 0
+			hp.UpCharName = ""
+			hp.UpLevel = 0
+		}
+	}
+	return nil
+}
+
 func (r *MemoryCharacterRepository) GetHolyPromise(charNo int) (*HolyPromiseData, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if hp, ok := r.holyPromises[charNo]; ok && hp != nil {
+		cp := *hp
+		return &cp, nil
+	}
 	return &HolyPromiseData{CharNo: charNo, UpCharNo: 0, Flags: 0}, nil
+}
+
+func (r *MemoryCharacterRepository) GetHolyPromiseMembers(charNo int) ([]*HolyPromiseMemberInfo, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*HolyPromiseMemberInfo
+	for cNo, hp := range r.holyPromises {
+		if hp != nil && hp.UpCharNo == charNo {
+			info := &HolyPromiseMemberInfo{CharNo: cNo, Flags: hp.Flags}
+			if ch, ok := r.characters[cNo]; ok && ch != nil {
+				info.CharName = ch.Name
+				info.Level = ch.Level
+			}
+			out = append(out, info)
+		}
+	}
+	return out, nil
+}
+
+func (r *MemoryCharacterRepository) GetHolyPromiseMemberCount(charNo int) (int, error) {
+	members, err := r.GetHolyPromiseMembers(charNo)
+	return len(members), err
+}
+
+func (r *MemoryCharacterRepository) SetHolyPromiseDate(charNo int, rejoinableDate, acceptableDate time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.holyPromises == nil {
+		r.holyPromises = make(map[int]*HolyPromiseData)
+	}
+	hp := r.holyPromises[charNo]
+	if hp == nil {
+		hp = &HolyPromiseData{CharNo: charNo}
+		r.holyPromises[charNo] = hp
+	}
+	hp.RejoinableDate = rejoinableDate
+	hp.MemberAcceptableDate = acceptableDate
+	return nil
 }
 
 func (r *MemoryCharacterRepository) CreateParty(masterCharNo int, flags int) (int, error) {
